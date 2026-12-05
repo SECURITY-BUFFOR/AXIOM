@@ -1,0 +1,25 @@
+# Reference WebAssembly plugin: an API route, a page, settings, key-value storage, API calls and
+# event hooks. Build: ./build.sh (needs the wasm32-unknown-unknown Rust target).
+id = "53c38b8f-206b-4f0c-bafe-ecab1063dfa9"
+name = "demoplugin"
+version = "1.0.0"
+description = "Demonstrates the AXIOM WebAssembly plugin API"
+min_axiom_version = "0.1"
+
+[backend]
+kind = "wasm"
+module = "backend/plugin.wasm"
+timeout_ms = 5000
+
+[frontend]
+entry = "plugin.js"
+
+[[configuration]]
+id = "PLUGIN_DEMOPLUGIN_GREETING"
+type = "string"
+label = "Greeting"
+default = "Hello"
+help_text = "Greeting used by the demo plugin"
+
+[hooks]
+events = ["project.*", "finding.created"]

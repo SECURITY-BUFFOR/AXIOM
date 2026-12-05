@@ -1,0 +1,47 @@
+[package]
+publish = false
+name = "axiom-plugins"
+description = "Plugin system: manifests, loader, WASM host, sidecar proxy, builtin plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-config.workspace = true
+axiom-core.workspace = true
+axiom-crypto.workspace = true
+axiom-db.workspace = true
+axiom-fields.workspace = true
+axiom-cvss.workspace = true
+axiom-http.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+hmac.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+mime_guess.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+toml = "0.8"
+extism = "1"
+roxmltree = "0.20"
+flate2 = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+axiom-crypto = { workspace = true, features = ["testing"] }
+cookie.workspace = true
+tower-http.workspace = true
+tracing-subscriber.workspace = true
+tokio-tungstenite = "0.26"

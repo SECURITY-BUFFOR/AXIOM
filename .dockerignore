@@ -1,0 +1,15 @@
+# Build outputs and local state never go into images.
+target
+**/node_modules
+web/dist
+web/*/dist
+web/test-results
+web/playwright-report
+plugins/*/backend/target
+data
+deploy/.env
+deploy/app.env
+deploy/backups
+**/__pycache__
+.git
+.env

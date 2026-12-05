@@ -1,0 +1,63 @@
+<?xml version="1.0" ?>
+<NessusClientData_v2 xmlns:cm="http://www.nessus.org/cm">
+  <Policy>
+    <policyName>Synthetic policy</policyName>
+    <Preferences><ServerPreferences><preference><name>max_hosts</name><value>5</value></preference></ServerPreferences></Preferences>
+  </Policy>
+  <Report name="Synthetic extended scan" xmlns:cm="http://www.nessus.org/cm">
+    <ReportHost name="web01.example.test">
+      <HostProperties>
+        <tag name="HOST_END">Thu Dec  3 10:12:00 2026</tag>
+        <tag name="host-ip">192.0.2.10</tag>
+        <tag name="host-fqdn">web01.example.test</tag>
+      </HostProperties>
+      <ReportItem port="8443" svc_name="https" protocol="tcp" severity="2" pluginID="51192" pluginName="SSL Certificate Cannot Be Trusted" pluginFamily="General">
+        <synopsis>The certificate of the service is not trusted.</synopsis>
+        <description>The X.509 certificate chain of this service is not signed by a recognised certificate authority.</description>
+        <solution>Purchase or generate a proper certificate for this service.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_vector>CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N</cvss3_vector>
+        <cvss3_base_score>9.1</cvss3_base_score>
+        <see_also>https://www.itu.int/rec/T-REC-X.509/en
+https://en.wikipedia.org/wiki/X.509</see_also>
+        <plugin_output>The following certificate was at the top of the certificate
+chain sent by the remote host, but it is signed by an unknown
+certificate authority :
+
+|-Subject : CN=web01.example.test
+|-Issuer  : CN=Synthetic CA</plugin_output>
+      </ReportItem>
+      <ReportItem port="80" svc_name="www" protocol="tcp" severity="0" pluginID="10107" pluginName="HTTP Server Type and Version" pluginFamily="Web Servers">
+        <synopsis>A web server is running on the remote host.</synopsis>
+        <description>This plugin attempts to determine the type and the version of the remote web server.</description>
+        <solution>n/a</solution>
+        <risk_factor>None</risk_factor>
+        <cvss_vector>CVSS2#AV:N/AC:L/Au:N/C:P/I:N/A:N</cvss_vector>
+        <plugin_output>The remote web server type is :
+
+nginx</plugin_output>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="1" pluginID="21157" pluginName="Unix Compliance Checks" pluginFamily="Policy Compliance">
+        <cm:compliance-result>FAILED</cm:compliance-result>
+        <description>"1.1 Syslog" : [FAILED]</description>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="">
+      <HostProperties>
+        <tag name="host-ip">192.0.2.20</tag>
+      </HostProperties>
+      <ReportItem port="9090" svc_name="" protocol="tcp" severity="4" pluginID="200001" pluginName="Admin console remote code execution" pluginFamily="CGI abuses">
+        <synopsis>Remote code execution in the &lt;admin&gt; console.</synopsis>
+        <description>An unauthenticated attacker can run commands.</description>
+        <solution>Upgrade to version 2.0 or later.</solution>
+        <cvss4_vector>CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N</cvss4_vector>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H</cvss3_vector>
+      </ReportItem>
+      <ReportItem port="9090" svc_name="" protocol="tcp" severity="1" pluginID="200002" pluginName="Verbose error messages" pluginFamily="CGI abuses">
+        <description>Stack traces are shown to users.</description>
+        <cvss3_vector>CVSS:3.0/AV:X/bogus</cvss3_vector>
+        <cwe>16</cwe>
+      </ReportItem>
+    </ReportHost>
+  </Report>
+</NessusClientData_v2>

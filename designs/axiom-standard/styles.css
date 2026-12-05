@@ -1,0 +1,82 @@
+/* AXIOM Standard Report: starter design shipped with AXIOM (AGPL-3.0-or-later). */
+@import "/assets/global/base.css";
+
+:root {
+  --accent: #1f4e79;
+  --accent-light: #e8eef5;
+  --critical: #7a1f2b;
+  --high: #c0392b;
+  --medium: #d68910;
+  --low: #2e86c1;
+  --info: #7f8c8d;
+}
+
+@page {
+  size: A4;
+  margin: 2.4cm 2cm 2.2cm 2cm;
+  @top-left { content: string(report-title); font-size: 8pt; color: #666; }
+  @top-right { content: "Confidential"; font-size: 8pt; color: #666; }
+  @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #666; }
+}
+@page :first {
+  margin: 0;
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-right { content: none; }
+}
+
+html { font-size: 10pt; line-height: 1.4; color: #111; }
+h1, h2, h3, h4 { margin: 1.2em 0 0.5em; }
+table, th, td { border-color: #c8ccd0; }
+th, td { padding: 0.3em 0.5em; text-align: left; vertical-align: top; }
+th { background: #eceff1; }
+td { word-break: normal; }
+caption, figcaption { font-weight: normal; font-style: italic; margin-top: 0.3em; }
+code { background: #f3f4f6; }
+h1, h2, h3 { color: var(--accent); }
+h1 { font-size: 1.8em; border-bottom: 2px solid var(--accent); padding-bottom: 0.15em; }
+h3 { font-size: 1.1em; margin-top: 1em; }
+.mono { font-family: "Noto Sans Mono", "DejaVu Sans Mono", monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+
+/* Cover */
+.cover { height: 29.7cm; position: relative; break-after: page; }
+.cover-band { position: absolute; top: 0; left: 0; right: 0; height: 7cm; background: var(--accent); }
+.cover-body { position: absolute; top: 9cm; left: 2cm; right: 2cm; }
+.cover-kicker { text-transform: uppercase; letter-spacing: 0.15em; color: var(--accent); font-weight: 700; margin: 0; }
+.cover-title { font-size: 2.6em; border: 0; margin: 0.2em 0; string-set: report-title content(); }
+.cover-customer { font-size: 1.4em; margin: 0 0 2em; }
+.cover-meta { color: #555; }
+.cover-class { position: absolute; bottom: 2cm; left: 2cm; text-transform: uppercase; letter-spacing: 0.1em; color: #888; }
+
+/* Contents */
+.toc { list-style: none; padding: 0; }
+.toc li { margin: 0.25em 0; }
+.toc a::after { content: leader(".") target-counter(attr(href), page); }
+.toc-level-1 { font-weight: 700; margin-top: 0.6em; }
+.toc-level-2 { padding-left: 1.2em; }
+.toc-level-3 { padding-left: 2.4em; }
+
+/* Severity */
+.sev { display: inline-block; padding: 0.05em 0.5em; border-radius: 3px; color: #fff; font-size: 0.85em; font-weight: 700; text-transform: uppercase; }
+.sev-critical { background: var(--critical); }
+.sev-high { background: var(--high); }
+.sev-medium { background: var(--medium); }
+.sev-low { background: var(--low); }
+.sev-info { background: var(--info); }
+
+/* Overview */
+.overview { display: flex; align-items: center; gap: 1cm; margin: 0.5em 0 1em; }
+.stats { width: auto; }
+.stats th { width: 3cm; }
+.stats td { text-align: right; width: 1.5cm; }
+.stats .total th, .stats .total td { font-weight: 700; }
+.findings-table td:first-child { width: 0.8cm; }
+.findings-table td:nth-child(3) { width: 2.4cm; }
+table.meta th, table.finding-meta th { width: 3.5cm; background: var(--accent-light); }
+table.rating { width: auto; }
+
+/* Findings */
+.finding { break-before: page; }
+.findings-heading + .finding { break-before: auto; }
+.finding h2 { margin-top: 0; }
+.references li { overflow-wrap: anywhere; }

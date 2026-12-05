@@ -1,0 +1,48 @@
+[package]
+publish = false
+name = "axiom-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "webpki-roots", "hostname", "ring"] }
+webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation"] }
+axiom-config.workspace = true
+axiom-crypto.workspace = true
+axiom-db.workspace = true
+axiom-fields.workspace = true
+axiom-cvss.workspace = true
+axiom-render.workspace = true
+axiom-ot.workspace = true
+futures-util.workspace = true
+axiom-storage.workspace = true
+mime_guess.workspace = true
+urlencoding.workspace = true
+regex.workspace = true
+tar = "0.4"
+jsonschema = { version = "0.26", default-features = false }
+flate2 = "1"
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+argon2.workspace = true
+pbkdf2.workspace = true
+password-hash.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+unicode-normalization.workspace = true
+rand.workspace = true
+subtle.workspace = true
+aes-gcm.workspace = true
+zeroize.workspace = true
+base64.workspace = true
+totp-rs.workspace = true
+redis.workspace = true
+tokio.workspace = true
+form_urlencoded.workspace = true

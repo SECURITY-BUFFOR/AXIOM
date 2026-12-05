@@ -1,0 +1,3035 @@
+{
+ "about": "Shared CVSS test vectors for crates/axiom-cvss (Rust) and web/app/src/util/cvss.ts. Expected scores come from FIRST: the examples in the CVSS v2.0 guide (section 3.3), the CVSS v3.0/v3.1/v4.0 example documents (first.org/cvss/*/examples, which also print CVSS v2 base scores), and FIRST's online calculators (first.org/cvss/calculator/3.0, 3.1, 4.0); v2 base scores without a FIRST source come from NVD (no FIRST v2 calculator exists). temporal/environmental are null when the vector defines no metric of that group; for v4.0 the single score is reported as base and final.",
+ "counts": {
+  "CVSS:3.1": 64,
+  "CVSS:3.0": 60,
+  "CVSS:4.0": 86,
+  "CVSS:2.0": 89
+ },
+ "vectors": [
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:N",
+   "version": "CVSS:3.1",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "first-examples-3.1: 3. MySQL Stored SQL Injection (CVE-2013-0375) (page base score 6.4; FIRST calculator 6.4)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+   "version": "CVSS:3.1",
+   "base": 3.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.1,
+   "level": "low",
+   "source": "first-examples-3.1: 4. SSLv3 POODLE Vulnerability (CVE-2014-3566) (page base score 3.1; FIRST calculator 3.1)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 9.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.9,
+   "level": "critical",
+   "source": "first-examples-3.1: 5. VMware Guest to Host Escape Vulnerability (CVE-2012-1516) (page base score 9.9; FIRST calculator 9.9)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:L/I:L/A:L",
+   "version": "CVSS:3.1",
+   "base": 4.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.2,
+   "level": "medium",
+   "source": "first-examples-3.1: 6. Apache Tomcat XML Parser Vulnerability (CVE-2009-0783) (page base score 4.2; FIRST calculator 4.2)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 7.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.2,
+   "level": "high",
+   "source": "first-examples-3.1: 7. Cisco IOS Arbitrary Command Execution Vulnerability (CVE-2012-0384) (page base score 7.2; FIRST calculator 7.2)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 7.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.8,
+   "level": "high",
+   "source": "first-examples-3.1: 8. Apple iWork Denial of Service Vulnerability (CVE-2015-1098) (page base score 7.8; FIRST calculator 7.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+   "version": "CVSS:3.1",
+   "base": 7.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.5,
+   "level": "high",
+   "source": "first-examples-3.1: 9. OpenSSL Heartbleed Vulnerability (CVE-2014-0160) (page base score 7.5; FIRST calculator 7.5)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 9.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.8,
+   "level": "critical",
+   "source": "first-examples-3.1: 10. GNU Bourne-Again Shell (Bash) ‘Shellshock’ Vulnerability (CVE-2014-6271) (page base score 9.8; FIRST calculator 9.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:N/I:H/A:N",
+   "version": "CVSS:3.1",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-3.1: 11. DNS Kaminsky Bug (CVE-2008-1447) (page base score 6.8; FIRST calculator 6.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-3.1: 12. Sophos Login Screen Bypass Vulnerability (CVE-2014-2005) (page base score 6.8; FIRST calculator 6.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:N/A:N",
+   "version": "CVSS:3.1",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "first-examples-3.1: 13. Joomla Directory Traversal Vulnerability (CVE-2010-0467) (page base score 5.8; FIRST calculator 5.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:N",
+   "version": "CVSS:3.1",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "first-examples-3.1: 14. Cisco Access Control Bypass Vulnerability (CVE-2012-1342) (page base score 5.8; FIRST calculator 5.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:H/I:N/A:H",
+   "version": "CVSS:3.1",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-examples-3.1: 15. Juniper Proxy ARP Denial of Service Vulnerability (CVE-2013-6014) (page base score 9.3; FIRST calculator 9.3)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 9,
+   "temporal": null,
+   "environmental": null,
+   "final": 9,
+   "level": "critical",
+   "source": "first-examples-3.1: 16. Cantemo Portal Stored Cross-site Scripting Vulnerability (CVE-2019-7551) (page base score 9.0; FIRST calculator 9)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 8.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.8,
+   "level": "high",
+   "source": "first-examples-3.1: 18. Microsoft Windows Bluetooth Remote Code Execution Vulnerability (CVE-2011-1265) (page base score 8.8; FIRST calculator 8.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+   "version": "CVSS:3.1",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-examples-3.1: 19. Apple iOS Security Control Bypass Vulnerability (CVE-2014-2019) (page base score 4.6; FIRST calculator 4.6)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 8.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.8,
+   "level": "high",
+   "source": "first-examples-3.1: 20. SearchBlox Cross-Site Request Forgery Vulnerability (CVE-2015-0970) (page base score 8.8; FIRST calculator 8.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+   "version": "CVSS:3.1",
+   "base": 7.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.4,
+   "level": "high",
+   "source": "first-examples-3.1: 21. SSL/TLS MITM Vulnerability (CVE-2014-0224) (page base score 7.4; FIRST calculator 7.4)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 9.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.6,
+   "level": "critical",
+   "source": "first-examples-3.1: 22. Google Chrome Sandbox Bypass vulnerability (CVE-2012-5376) (page base score 9.6; FIRST calculator 9.6)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N",
+   "version": "CVSS:3.1",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-3.1: 24. SAMR/LSAD Privilege Escalation via Protocol Downgrade Vulnerability (“Badlock”) (CVE-2016-0128 and CVE-2016-2118) (page base score 6.8; FIRST calculator 6.8)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+   "version": "CVSS:3.1",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.1,
+   "level": "medium",
+   "source": "first-examples-3.1: 25. WordPress Mail Plugin Reflected Cross-site Scripting Vulnerability (CVE-2017-5942) (page base score 6.1; FIRST calculator 6.1)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:L",
+   "version": "CVSS:3.1",
+   "base": 8.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.6,
+   "level": "high",
+   "source": "first-examples-3.1: 27. Remote Code Execution in Oracle Outside in Technology (CVE-2016-5558) (page base score 8.6; FIRST calculator 8.6)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 8.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.2,
+   "level": "high",
+   "source": "first-examples-3.1: 28. Lenovo ThnkPwn Exploit (CVE-2016-5729) (page base score 8.2; FIRST calculator 8.2)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 6,
+   "temporal": null,
+   "environmental": null,
+   "final": 6,
+   "level": "medium",
+   "source": "first-examples-3.1: 29. Failure to Lock Flash on Resume from sleep (CVE-2015-2890) (page base score 6.0; FIRST calculator 6)"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.1",
+   "base": 7.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.6,
+   "level": "high",
+   "source": "first-examples-3.1: 30. Intel DCI Issue (CVE-2018-3652) (page base score 7.6; FIRST calculator 7.6)"
+  },
+  {
+   "vector": "CVSS:3.1/A:H/I:H/C:H/S:U/UI:N/PR:N/AC:L/AV:N",
+   "version": "CVSS:3.1",
+   "base": 9.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.8,
+   "level": "critical",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:X/RL:X/RC:X/CR:X/MAV:X",
+   "version": "CVSS:3.1",
+   "base": 9.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.8,
+   "level": "critical",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+   "version": "CVSS:3.1",
+   "base": 0,
+   "temporal": null,
+   "environmental": null,
+   "final": 0,
+   "level": "info",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:H/E:H/RC:C",
+   "version": "CVSS:3.1",
+   "base": 6.8,
+   "temporal": 6.8,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:R/S:C/C:N/I:N/A:L/E:F/RL:T/RC:R",
+   "version": "CVSS:3.1",
+   "base": 3.4,
+   "temporal": 3.1,
+   "environmental": null,
+   "final": 3.1,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:H/PR:L/UI:N/S:C/C:H/I:L/A:L/E:F/RL:W",
+   "version": "CVSS:3.1",
+   "base": 7.1,
+   "temporal": 6.7,
+   "environmental": null,
+   "final": 6.7,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:C/C:L/I:N/A:L/E:P/RL:T/RC:C",
+   "version": "CVSS:3.1",
+   "base": 4.4,
+   "temporal": 4,
+   "environmental": null,
+   "final": 4,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:L/UI:R/S:U/C:N/I:L/A:N/E:H/RL:U/RC:C",
+   "version": "CVSS:3.1",
+   "base": 1.9,
+   "temporal": 1.9,
+   "environmental": null,
+   "final": 1.9,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:L/E:F/RC:R",
+   "version": "CVSS:3.1",
+   "base": 3.3,
+   "temporal": 3.1,
+   "environmental": null,
+   "final": 3.1,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:R/S:U/C:L/I:N/A:L/E:H/RL:T",
+   "version": "CVSS:3.1",
+   "base": 4.1,
+   "temporal": 4,
+   "environmental": null,
+   "final": 4,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:H/UI:N/S:C/C:H/I:L/A:L/E:H/RL:T/RC:R",
+   "version": "CVSS:3.1",
+   "base": 7.5,
+   "temporal": 7,
+   "environmental": null,
+   "final": 7,
+   "level": "high",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:N/I:L/A:N/E:P/RL:T/RC:U",
+   "version": "CVSS:3.1",
+   "base": 2.5,
+   "temporal": 2.1,
+   "environmental": null,
+   "final": 2.1,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:L/A:L/RC:R",
+   "version": "CVSS:3.1",
+   "base": 2.7,
+   "temporal": 2.6,
+   "environmental": null,
+   "final": 2.6,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:H/E:F/RL:O/RC:C",
+   "version": "CVSS:3.1",
+   "base": 5.9,
+   "temporal": 5.5,
+   "environmental": null,
+   "final": 5.5,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:U/C:L/I:L/A:H/E:H/RL:U",
+   "version": "CVSS:3.1",
+   "base": 6.8,
+   "temporal": 6.8,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:H/PR:H/UI:N/S:C/C:H/I:N/A:N/CR:H/MAV:P/MAC:H",
+   "version": "CVSS:3.1",
+   "base": 4.7,
+   "temporal": null,
+   "environmental": 6.8,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:C/C:H/I:N/A:N/AR:L/MAV:L/MAC:L/MPR:L/MS:U/MA:L",
+   "version": "CVSS:3.1",
+   "base": 7.1,
+   "temporal": null,
+   "environmental": 5.8,
+   "final": 5.8,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:H/I:L/A:N/CR:M/IR:L/AR:H/MAV:P/MAC:L/MUI:N/MS:U/MA:N",
+   "version": "CVSS:3.1",
+   "base": 4.8,
+   "temporal": null,
+   "environmental": 4.2,
+   "final": 4.2,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:L/I:H/A:N/IR:M/AR:H/MAV:P/MAC:L/MUI:N/MS:C/MI:H/MA:L",
+   "version": "CVSS:3.1",
+   "base": 7.5,
+   "temporal": null,
+   "environmental": 7,
+   "final": 7,
+   "level": "high",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:H/UI:N/S:C/C:N/I:H/A:N/CR:H/IR:H/MAC:H/MPR:N/MS:U",
+   "version": "CVSS:3.1",
+   "base": 4.9,
+   "temporal": null,
+   "environmental": 6,
+   "final": 6,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:H/UI:N/S:U/C:L/I:L/A:N/IR:M/AR:L/MPR:L/MC:L/MI:L",
+   "version": "CVSS:3.1",
+   "base": 3.5,
+   "temporal": null,
+   "environmental": 4.6,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:N/I:H/A:H/IR:L/AR:H/MAV:L/MAC:H/MPR:H/MI:H",
+   "version": "CVSS:3.1",
+   "base": 8.7,
+   "temporal": null,
+   "environmental": 7.5,
+   "final": 7.5,
+   "level": "high",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:R/S:C/C:N/I:N/A:N/IR:H/MAC:L/MPR:N/MUI:N/MS:U/MI:L",
+   "version": "CVSS:3.1",
+   "base": 0,
+   "temporal": null,
+   "environmental": 3.1,
+   "final": 3.1,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:R/S:U/C:H/I:H/A:N/IR:L/AR:L/MUI:N/MC:H",
+   "version": "CVSS:3.1",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": 5.7,
+   "final": 5.7,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:C/C:H/I:N/A:N/IR:H/MAV:A/MI:N",
+   "version": "CVSS:3.1",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": 5.1,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:C/C:L/I:L/A:L/CR:L/IR:M/AR:H/MAC:L/MUI:R/MS:U/MC:H",
+   "version": "CVSS:3.1",
+   "base": 5.2,
+   "temporal": null,
+   "environmental": 5.9,
+   "final": 5.9,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:R/S:C/C:L/I:H/A:H/IR:L/MAC:L/MI:N",
+   "version": "CVSS:3.1",
+   "base": 8.3,
+   "temporal": null,
+   "environmental": 6.9,
+   "final": 6.9,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:P/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N/E:H/RL:T/CR:L/IR:M/AR:M/MAV:L/MPR:H/MUI:R/MA:N",
+   "version": "CVSS:3.1",
+   "base": 3.7,
+   "temporal": 3.6,
+   "environmental": 3.4,
+   "final": 3.4,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:L/A:H/RL:U/RC:U/AR:H/MC:H/MA:H",
+   "version": "CVSS:3.1",
+   "base": 9.9,
+   "temporal": 9.2,
+   "environmental": 9.2,
+   "final": 9.2,
+   "level": "critical",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N/E:P/RL:U/RC:U/IR:L/AR:M/MAC:L/MPR:L/MUI:R/MS:U/MC:L",
+   "version": "CVSS:3.1",
+   "base": 5.1,
+   "temporal": 4.5,
+   "environmental": 3,
+   "final": 3,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:C/C:N/I:L/A:L/RL:U/CR:H/AR:H/MAV:N/MUI:N/MS:U/MA:N",
+   "version": "CVSS:3.1",
+   "base": 4.1,
+   "temporal": 4.1,
+   "environmental": 3.7,
+   "final": 3.7,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:N/I:H/A:L/RL:W/IR:L/AR:L/MS:C/MC:N/MI:H",
+   "version": "CVSS:3.1",
+   "base": 7.3,
+   "temporal": 7.1,
+   "environmental": 4.8,
+   "final": 4.8,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:H/PR:L/UI:N/S:U/C:N/I:H/A:L/E:P/RL:T/RC:R/CR:H/AR:M/MAV:N/MPR:L/MUI:N/MS:C/MI:N/MA:L",
+   "version": "CVSS:3.1",
+   "base": 5.4,
+   "temporal": 4.7,
+   "environmental": 3.1,
+   "final": 3.1,
+   "level": "low",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:C/C:L/I:H/A:H/E:U/RL:W/RC:C/AR:L/MC:N",
+   "version": "CVSS:3.1",
+   "base": 8.1,
+   "temporal": 7.2,
+   "environmental": 6.1,
+   "final": 6.1,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:C/C:L/I:H/A:N/E:F/RL:T/RC:C/MAC:H/MPR:H/MUI:R/MC:H/MI:N/MA:H",
+   "version": "CVSS:3.1",
+   "base": 7.6,
+   "temporal": 7.1,
+   "environmental": 6.8,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:C/C:N/I:N/A:L/E:F/RC:C/IR:L/AR:H/MAV:L/MC:L/MI:H/MA:N",
+   "version": "CVSS:3.1",
+   "base": 4.1,
+   "temporal": 4,
+   "environmental": 5.4,
+   "final": 5.4,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:L/I:H/A:N/E:H/RL:W/RC:R/AR:L/MAV:L/MS:U/MC:N/MI:H",
+   "version": "CVSS:3.1",
+   "base": 5.1,
+   "temporal": 4.8,
+   "environmental": 4.1,
+   "final": 4.1,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:L/RL:W/RC:U/CR:L/AR:M/MAV:P/MPR:L/MUI:N/MI:N/MA:N",
+   "version": "CVSS:3.1",
+   "base": 4,
+   "temporal": 3.6,
+   "environmental": 0,
+   "final": 0,
+   "level": "info",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:C/C:L/I:N/A:N/E:F/RC:R/MPR:L/MUI:N/MS:C/MA:L",
+   "version": "CVSS:3.1",
+   "base": 3,
+   "temporal": 2.8,
+   "environmental": 4.6,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-calculator-3.1"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+   "version": "CVSS:3.0",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.1,
+   "level": "medium",
+   "source": "first-examples-3.0: 1. phpMyAdmin Reflected Cross-site Scripting Vulnerability (CVE-2013-1937) (page base score 6.1; FIRST calculator 6.1)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:L/A:N",
+   "version": "CVSS:3.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "first-examples-3.0: 2. MySQL Stored SQL Injection (CVE-2013-0375) (page base score 6.4; FIRST calculator 6.4)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+   "version": "CVSS:3.0",
+   "base": 3.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.1,
+   "level": "low",
+   "source": "first-examples-3.0: 3. SSLv3 POODLE Vulnerability (CVE-2014-3566) (page base score 3.1; FIRST calculator 3.1)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 9.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.9,
+   "level": "critical",
+   "source": "first-examples-3.0: 4. VMware Guest to Host Escape Vulnerability (CVE-2012-1516) (page base score 9.9; FIRST calculator 9.9)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:L/PR:H/UI:N/S:U/C:L/I:L/A:L",
+   "version": "CVSS:3.0",
+   "base": 4.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.2,
+   "level": "medium",
+   "source": "first-examples-3.0: 5. Apache Tomcat XML Parser Vulnerability (CVE-2009-0783) (page base score 4.2; FIRST calculator 4.2)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 8.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.8,
+   "level": "high",
+   "source": "first-examples-3.0: 6. Cisco IOS Arbitrary Command Execution Vulnerability (CVE-2012-0384) (page base score 8.8; FIRST calculator 8.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 7.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.8,
+   "level": "high",
+   "source": "first-examples-3.0: 7. Apple iWork Denial of Service Vulnerability (CVE-2015-1098) (page base score 7.8; FIRST calculator 7.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+   "version": "CVSS:3.0",
+   "base": 7.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.5,
+   "level": "high",
+   "source": "first-examples-3.0: 8. OpenSSL Heartbleed Vulnerability (CVE-2014-0160) (page base score 7.5; FIRST calculator 7.5)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 9.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.8,
+   "level": "critical",
+   "source": "first-examples-3.0: 9. GNU Bourne-Again Shell (Bash) 'Shellshock' Vulnerability (CVE-2014-6271) (page base score 9.8; FIRST calculator 9.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:C/C:N/I:H/A:N",
+   "version": "CVSS:3.0",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-3.0: 10. DNS Kaminsky Bug (CVE-2008-1447) (page base score 6.8; FIRST calculator 6.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-3.0: 11. Sophos Login Screen Bypass Vulnerability (CVE-2014-2005) (page base score 6.8; FIRST calculator 6.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:N/A:N",
+   "version": "CVSS:3.0",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "first-examples-3.0: 12. Joomla Directory Traversal Vulnerability (CVE-2010-0467) (page base score 5.8; FIRST calculator 5.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:N",
+   "version": "CVSS:3.0",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "first-examples-3.0: 13. Cisco Access Control Bypass Vulnerability (CVE-2012-1342) (page base score 5.8; FIRST calculator 5.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:L/PR:N/UI:N/S:C/C:H/I:N/A:H",
+   "version": "CVSS:3.0",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-examples-3.0: 14. Juniper Proxy ARP Denial of Service Vulnerability (CVE-2013-6014) (page base score 9.3; FIRST calculator 9.3)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+   "version": "CVSS:3.0",
+   "base": 5.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.4,
+   "level": "medium",
+   "source": "first-examples-3.0: 15. DokuWiki Reflected Cross-site Scripting Attack (CVE-2014-9253) (page base score 5.4; FIRST calculator 5.4)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 8.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.8,
+   "level": "high",
+   "source": "first-examples-3.0: 17. Microsoft Windows Bluetooth Remote Code Execution Vulnerability (CVE-2011-1265) (page base score 8.8; FIRST calculator 8.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+   "version": "CVSS:3.0",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-examples-3.0: 18. Apple iOS Security Control Bypass Vulnerability (CVE-2014-2019) (page base score 4.6; FIRST calculator 4.6)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 8.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.8,
+   "level": "high",
+   "source": "first-examples-3.0: 19. SearchBlox Cross-Site Request Forgery Vulnerability (CVE-2015-0970) (page base score 8.8; FIRST calculator 8.8)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+   "version": "CVSS:3.0",
+   "base": 7.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.4,
+   "level": "high",
+   "source": "first-examples-3.0: 20. SSL/TLS MITM Vulnerability (CVE-2014-0224) (page base score 7.4; FIRST calculator 7.4)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+   "version": "CVSS:3.0",
+   "base": 9.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.6,
+   "level": "critical",
+   "source": "first-examples-3.0: 21. Google Chrome Sandbox Bypass vulnerability (CVE-2012-5376) (page base score 9.6; FIRST calculator 9.6)"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N",
+   "version": "CVSS:3.0",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-3.0: 23. SAMR/LSAD Privilege Escalation via Protocol Downgrade Vulnerability (“Badlock”) (CVE-2016-0128 and CVE-2016-2118) (page base score 6.8; FIRST calculator 6.8)"
+  },
+  {
+   "vector": "CVSS:3.0/A:H/I:H/C:H/S:U/UI:N/PR:N/AC:L/AV:N",
+   "version": "CVSS:3.0",
+   "base": 9.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.8,
+   "level": "critical",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:X/RL:X/RC:X/CR:X/MAV:X",
+   "version": "CVSS:3.0",
+   "base": 9.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.8,
+   "level": "critical",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+   "version": "CVSS:3.0",
+   "base": 0,
+   "temporal": null,
+   "environmental": null,
+   "final": 0,
+   "level": "info",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N/E:U/RL:O/RC:U",
+   "version": "CVSS:3.0",
+   "base": 5.9,
+   "temporal": 4.7,
+   "environmental": null,
+   "final": 4.7,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:R/S:C/C:N/I:N/A:H/RL:W",
+   "version": "CVSS:3.0",
+   "base": 6.8,
+   "temporal": 6.6,
+   "environmental": null,
+   "final": 6.6,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:H/E:H/RL:T/RC:C",
+   "version": "CVSS:3.0",
+   "base": 4.9,
+   "temporal": 4.8,
+   "environmental": null,
+   "final": 4.8,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:L/UI:N/S:C/C:N/I:N/A:N/RC:C",
+   "version": "CVSS:3.0",
+   "base": 0,
+   "temporal": 0,
+   "environmental": null,
+   "final": 0,
+   "level": "info",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:L/E:H/RL:U/RC:C",
+   "version": "CVSS:3.0",
+   "base": 3.5,
+   "temporal": 3.5,
+   "environmental": null,
+   "final": 3.5,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:H/PR:N/UI:R/S:C/C:N/I:N/A:H/E:P/RL:W/RC:C",
+   "version": "CVSS:3.0",
+   "base": 5.5,
+   "temporal": 5.1,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:H/UI:N/S:C/C:H/I:N/A:L/RL:T",
+   "version": "CVSS:3.0",
+   "base": 5.5,
+   "temporal": 5.3,
+   "environmental": null,
+   "final": 5.3,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:L/UI:R/S:U/C:N/I:L/A:N/E:P/RL:W",
+   "version": "CVSS:3.0",
+   "base": 1.9,
+   "temporal": 1.8,
+   "environmental": null,
+   "final": 1.8,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:U/RC:C",
+   "version": "CVSS:3.0",
+   "base": 8.8,
+   "temporal": 8.6,
+   "environmental": null,
+   "final": 8.6,
+   "level": "high",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:H/UI:N/S:C/C:L/I:L/A:N",
+   "version": "CVSS:3.0",
+   "base": 3.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.6,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:H/PR:L/UI:R/S:U/C:N/I:H/A:L/RL:O/RC:C",
+   "version": "CVSS:3.0",
+   "base": 5,
+   "temporal": 4.8,
+   "environmental": null,
+   "final": 4.8,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N/E:U/RC:C",
+   "version": "CVSS:3.0",
+   "base": 6.5,
+   "temporal": 6,
+   "environmental": null,
+   "final": 6,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H/IR:L/AR:M/MUI:N/MS:C",
+   "version": "CVSS:3.0",
+   "base": 6.2,
+   "temporal": null,
+   "environmental": 7.1,
+   "final": 7.1,
+   "level": "high",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:L/UI:N/S:C/C:L/I:N/A:N/CR:M/MAC:H/MPR:L/MUI:N",
+   "version": "CVSS:3.0",
+   "base": 2.1,
+   "temporal": null,
+   "environmental": 2.1,
+   "final": 2.1,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:H/AR:M/MUI:R/MS:C/MC:L/MA:N",
+   "version": "CVSS:3.0",
+   "base": 7.6,
+   "temporal": null,
+   "environmental": 5.4,
+   "final": 5.4,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:L/UI:R/S:C/C:L/I:H/A:N/CR:H/IR:M/MAC:H/MPR:L/MUI:N/MI:L",
+   "version": "CVSS:3.0",
+   "base": 6.5,
+   "temporal": null,
+   "environmental": 5.6,
+   "final": 5.6,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:H/CR:L/IR:M/MAV:A/MPR:H/MUI:N/MC:H",
+   "version": "CVSS:3.0",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": 6.5,
+   "final": 6.5,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:H/PR:H/UI:N/S:U/C:L/I:L/A:N/AR:L/MPR:L/MC:H/MA:N",
+   "version": "CVSS:3.0",
+   "base": 3.1,
+   "temporal": null,
+   "environmental": 5.4,
+   "final": 5.4,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:H/PR:N/UI:R/S:U/C:L/I:H/A:L/CR:M/IR:H/AR:H/MAC:H",
+   "version": "CVSS:3.0",
+   "base": 5.9,
+   "temporal": null,
+   "environmental": 7.1,
+   "final": 7.1,
+   "level": "high",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:H/UI:R/S:U/C:N/I:N/A:L/CR:H/AR:H/MPR:N/MS:C/MC:N/MI:L/MA:H",
+   "version": "CVSS:3.0",
+   "base": 2.4,
+   "temporal": null,
+   "environmental": 9.6,
+   "final": 9.6,
+   "level": "critical",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:R/S:C/C:H/I:H/A:L/MAC:L/MUI:N/MS:C",
+   "version": "CVSS:3.0",
+   "base": 8.2,
+   "temporal": null,
+   "environmental": 10,
+   "final": 10,
+   "level": "critical",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:H/UI:R/S:U/C:N/I:H/A:L/CR:M/IR:M/MUI:R/MI:N/MA:N",
+   "version": "CVSS:3.0",
+   "base": 4.8,
+   "temporal": null,
+   "environmental": 0,
+   "final": 0,
+   "level": "info",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:H/PR:H/UI:R/S:C/C:N/I:L/A:N/CR:M/IR:M/MAC:L/MPR:N/MUI:N/MC:L",
+   "version": "CVSS:3.0",
+   "base": 2.4,
+   "temporal": null,
+   "environmental": 6.1,
+   "final": 6.1,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:H/PR:H/UI:R/S:C/C:H/I:L/A:L/IR:L/MAV:L/MS:U/MC:L/MI:H/MA:H",
+   "version": "CVSS:3.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": 5.2,
+   "final": 5.2,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:L/UI:N/S:C/C:N/I:L/A:L/E:H/RL:T/CR:H/AR:M/MC:H/MI:N/MA:L",
+   "version": "CVSS:3.0",
+   "base": 4.9,
+   "temporal": 4.8,
+   "environmental": 8.2,
+   "final": 8.2,
+   "level": "high",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:H/PR:H/UI:N/S:C/C:L/I:L/A:L/RL:T/RC:U/AR:H/MAV:N/MAC:H/MS:U",
+   "version": "CVSS:3.0",
+   "base": 5,
+   "temporal": 4.5,
+   "environmental": 4.1,
+   "final": 4.1,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:L/AC:L/PR:L/UI:R/S:U/C:L/I:L/A:N/E:F/RL:T/RC:R/MAC:L/MPR:H/MS:U",
+   "version": "CVSS:3.0",
+   "base": 3.9,
+   "temporal": 3.5,
+   "environmental": 2.8,
+   "final": 2.8,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:H/E:U/RC:U/CR:M/IR:M/AR:L/MAV:N/MPR:H/MUI:N/MS:C/MC:L",
+   "version": "CVSS:3.0",
+   "base": 7,
+   "temporal": 5.9,
+   "environmental": 6.2,
+   "final": 6.2,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:L/RC:C/IR:L/MAV:P/MAC:H/MS:U/MC:L/MI:H/MA:L",
+   "version": "CVSS:3.0",
+   "base": 7.1,
+   "temporal": 7.1,
+   "environmental": 3.8,
+   "final": 3.8,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:H/A:L/E:P/CR:M/IR:H/MAV:N/MAC:H/MPR:L/MS:U/MC:L",
+   "version": "CVSS:3.0",
+   "base": 4.9,
+   "temporal": 4.7,
+   "environmental": 6.6,
+   "final": 6.6,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:H/UI:R/S:C/C:L/I:H/A:N/CR:L/IR:M/AR:M/MAV:A/MPR:N/MUI:R/MI:H/MA:N",
+   "version": "CVSS:3.0",
+   "base": 5.4,
+   "temporal": null,
+   "environmental": 6,
+   "final": 6,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:L/E:P/RC:U/CR:H/MAC:L/MPR:H/MUI:N/MI:H",
+   "version": "CVSS:3.0",
+   "base": 6.3,
+   "temporal": 5.5,
+   "environmental": 5.4,
+   "final": 5.4,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:L/UI:R/S:C/C:L/I:N/A:N/RL:O/IR:M/AR:H/MAV:L/MAC:H/MUI:N/MS:U/MI:N/MA:N",
+   "version": "CVSS:3.0",
+   "base": 3,
+   "temporal": 2.9,
+   "environmental": 2.4,
+   "final": 2.4,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:P/AC:H/PR:N/UI:R/S:C/C:H/I:N/A:L/E:F/RL:U/RC:U/CR:M/IR:M/MAV:L/MUI:N/MS:U/MI:L",
+   "version": "CVSS:3.0",
+   "base": 5.6,
+   "temporal": 5,
+   "environmental": 5.6,
+   "final": 5.6,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:N/AC:H/PR:L/UI:R/S:C/C:L/I:L/A:N/E:U/RL:W/RC:R/MAV:A/MAC:H/MS:C/MI:N",
+   "version": "CVSS:3.0",
+   "base": 4.4,
+   "temporal": 3.8,
+   "environmental": 2.3,
+   "final": 2.3,
+   "level": "low",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:3.0/AV:A/AC:H/PR:L/UI:N/S:U/C:L/I:H/A:H/E:H/RL:O/RC:U/CR:H/MAC:H/MPR:N/MC:L",
+   "version": "CVSS:3.0",
+   "base": 6.7,
+   "temporal": 5.9,
+   "environmental": 6.4,
+   "final": 6.4,
+   "level": "medium",
+   "source": "first-calculator-3.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 7.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.3,
+   "level": "high",
+   "source": "first-examples-4.0: CVE-2022-41741 (page score 7.3; FIRST calculator 7.3)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 7.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.7,
+   "level": "high",
+   "source": "first-examples-4.0: CVE-2020-3549 (page score 7.7; FIRST calculator 7.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U",
+   "version": "CVSS:4.0",
+   "base": 5.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.2,
+   "level": "medium",
+   "source": "first-examples-4.0: CVE-2020-3549 (page score 5.2; FIRST calculator 5.2)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:L/VA:L/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 8.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.3,
+   "level": "high",
+   "source": "first-examples-4.0: CVE-2023-3089 (page score 8.3; FIRST calculator 8.3)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:L/VA:L/SC:N/SI:N/SA:N/CR:H/IR:L/AR:L/MAV:N/MAC:H/MVC:H/MVI:L/MVA:L",
+   "version": "CVSS:4.0",
+   "base": 8.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.1,
+   "level": "high",
+   "source": "first-examples-4.0: CVE-2023-3089 (page score 8.1; FIRST calculator 8.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-examples-4.0: CVE-2021-44714 (page score 4.6; FIRST calculator 4.6)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N",
+   "version": "CVSS:4.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-examples-4.0: CVE-2022-21830 (page score 5.1; FIRST calculator 5.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N",
+   "version": "CVSS:4.0",
+   "base": 6.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.9,
+   "level": "medium",
+   "source": "first-examples-4.0: CVE-2022-22186 (page score 6.9; FIRST calculator 6.9)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:N/VI:N/VA:N/SC:H/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 5.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.9,
+   "level": "medium",
+   "source": "first-examples-4.0: CVE-2023-21989 (page score 5.9; FIRST calculator 5.9)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+   "version": "CVSS:4.0",
+   "base": 9.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.4,
+   "level": "critical",
+   "source": "first-examples-4.0: CVE-2020-3947 (page score 9.4; FIRST calculator 9.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:H/SI:H/SA:H",
+   "version": "CVSS:4.0",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-examples-4.0: CVE-2023-48228 (page score 9.4; FIRST calculator 9.3)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:H/SA:N/S:P/V:D",
+   "version": "CVSS:4.0",
+   "base": 8.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.3,
+   "level": "high",
+   "source": "first-examples-4.0: CVE-2023-30560 (page score 8.3; FIRST calculator 8.3)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:A",
+   "version": "CVSS:4.0",
+   "base": 8.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.6,
+   "level": "high",
+   "source": "first-examples-4.0: CVE-2026-96656 (page score 8.6; FIRST calculator 8.6)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N/E:A",
+   "version": "CVSS:4.0",
+   "base": 8.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.7,
+   "level": "high",
+   "source": "first-examples-4.0: OpenSSL Heartbleed Vulnerability (CVE-2014-0160) (page score 8.7; FIRST calculator 8.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:A",
+   "version": "CVSS:4.0",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-examples-4.0: Apache log4j JNDI Command Execution “log4shell” Vulnerability (CVE-2021-44228) (page score 9.3; FIRST calculator 9.3)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:P/MAC:L/MAT:N/MVC:N/MVI:N/MVA:L",
+   "version": "CVSS:4.0",
+   "base": 5.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.5,
+   "level": "medium",
+   "source": "first-examples-4.0: Apache log4j JNDI Command Execution “log4shell” Vulnerability (CVE-2021-44228) (page score 5.5; FIRST calculator 5.5)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:H/SI:N/SA:H",
+   "version": "CVSS:4.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "first-examples-4.0: Juniper Proxy ARP Denial of Service Vulnerability (CVE-2013-6014) (page score 6.4; FIRST calculator 6.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/R:I",
+   "version": "CVSS:4.0",
+   "base": 8.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.4,
+   "level": "high",
+   "source": "first-examples-4.0: Lenovo ThnkPwn Exploit (CVE-2016-5729) (page score 9.3; FIRST calculator 8.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:P/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/R:I",
+   "version": "CVSS:4.0",
+   "base": 7.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.1,
+   "level": "high",
+   "source": "first-examples-4.0: Failure to Lock Flash on Resume from sleep (CVE-2015-2890) (page score 8.7; FIRST calculator 7.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 7,
+   "temporal": null,
+   "environmental": null,
+   "final": 7,
+   "level": "high",
+   "source": "first-examples-4.0: Intel DCI Issue (CVE-2018-3652) (page score 8.6; FIRST calculator 7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:P",
+   "version": "CVSS:4.0",
+   "base": 8.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.2,
+   "level": "high",
+   "source": "first-examples-4.0: Intel DCI Issue (CVE-2018-3652) (page score 8.2; FIRST calculator 8.2)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 7.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.1,
+   "level": "high",
+   "source": "first-examples-4.0: Intel DCI Issue (CVE-2018-3652) (page score 7.1; FIRST calculator 7.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 8.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.2,
+   "level": "high",
+   "source": "first-examples-4.0: Intel DCI Issue (CVE-2018-3652) (page score 8.2; FIRST calculator 8.2)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:L/E:U/MVA:H/MSA:N",
+   "version": "CVSS:4.0",
+   "base": 6.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.6,
+   "level": "medium",
+   "source": "first-examples-4.0: Memory leak due to receipt of specially crafted SIP calls (CVE-2023-22394) (page score 6.6; FIRST calculator 6.6)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N",
+   "version": "CVSS:4.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-examples-4.0: Memory leak due to receipt of specially crafted SIP calls (CVE-2023-22394) (page score 5.1; FIRST calculator 5.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N",
+   "version": "CVSS:4.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-examples-4.0: Memory leak due to receipt of specially crafted SIP calls (CVE-2023-22394) (page score 5.1; FIRST calculator 5.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:A/VC:H/VI:H/VA:H/SC:L/SI:L/SA:N",
+   "version": "CVSS:4.0",
+   "base": 8.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.5,
+   "level": "high",
+   "source": "first-examples-4.0: Memory leak due to receipt of specially crafted SIP calls (CVE-2023-22394) (page score 8.5; FIRST calculator 8.5)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-examples-4.0: Memory leak due to receipt of specially crafted SIP calls (CVE-2023-22394) (page score 5.1; FIRST calculator 5.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 7.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.7,
+   "level": "high",
+   "source": "first-examples-4.0: Cisco Adaptive Security Appliance Firepower Threat Defense (FTD) Privilege Escalation Vulnerability (CVE-2022-20759) (page score 7.7; FIRST calculator 7.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 8.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.5,
+   "level": "high",
+   "source": "first-examples-4.0: Remote Code Execution (CVE-2023-28311) (page score 8.5; FIRST calculator 8.5)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U/MUI:A",
+   "version": "CVSS:4.0",
+   "base": 5.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.7,
+   "level": "medium",
+   "source": "first-examples-4.0: Remote Code Execution (CVE-2023-28311) (page score 5.7; FIRST calculator 5.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:A",
+   "version": "CVSS:4.0",
+   "base": 9.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.2,
+   "level": "critical",
+   "source": "first-examples-4.0: Remote Code Execution (CVE-2023-28311) (page score 9.2; FIRST calculator 9.2)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 5.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.4,
+   "level": "medium",
+   "source": "first-examples-4.0: Physical Access (CVE-2022-20826) (page score 5.4; FIRST calculator 5.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 8.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.7,
+   "level": "high",
+   "source": "first-examples-4.0: Physical Access (CVE-2022-20826) (page score 8.7; FIRST calculator 8.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 6.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.9,
+   "level": "medium",
+   "source": "first-examples-4.0: Physical Access (CVE-2022-20826) (page score 6.9; FIRST calculator 6.9)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-examples-4.0: Atlassian Confluence Server and Data Center OGNL Injection Vulnerability (CVE-2022-26134) (page score 9.3; FIRST calculator 9.3)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:L/SA:N/E:U/CR:L/IR:L/AR:L",
+   "version": "CVSS:4.0",
+   "base": 2.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.7,
+   "level": "low",
+   "source": "first-examples-4.0: ACL Bypass (CVE-2023-20245) (page score 6.9; FIRST calculator 2.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:L/SI:N/SA:H",
+   "version": "CVSS:4.0",
+   "base": 7.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.8,
+   "level": "high",
+   "source": "first-examples-4.0: ACL Bypass (CVE-2023-20245) (page score 7.8; FIRST calculator 7.8)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:L/SI:L/SA:L",
+   "version": "CVSS:4.0",
+   "base": 6.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.9,
+   "level": "medium",
+   "source": "first-examples-4.0: Server-Side Request Forgery (SSRF) (CVE-2024-1233) (page score 6.9; FIRST calculator 6.9)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:L/SI:L/SA:L/MSI:N/MSA:N",
+   "version": "CVSS:4.0",
+   "base": 6.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.9,
+   "level": "medium",
+   "source": "first-examples-4.0: Server-Side Request Forgery (SSRF) (CVE-2024-1233) (page score 6.9; FIRST calculator 6.9)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/S:P",
+   "version": "CVSS:4.0",
+   "base": 8.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.5,
+   "level": "high",
+   "source": "first-examples-4.0: Industrial Control Systems (ICS) (CVE-2023-28728) (page score 8.5; FIRST calculator 8.5)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H/S:P/AU:Y/V:C/RE:L",
+   "version": "CVSS:4.0",
+   "base": 9.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.4,
+   "level": "critical",
+   "source": "first-examples-4.0: Operational Technology (OT) (CVE-2022-47379) (page score 9.4; FIRST calculator 9.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N/S:P",
+   "version": "CVSS:4.0",
+   "base": 8.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.6,
+   "level": "high",
+   "source": "first-examples-4.0: IOT - Healthcare (CVE-2020-10627) (page score 8.6; FIRST calculator 8.6)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N/V:C",
+   "version": "CVSS:4.0",
+   "base": 8.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.7,
+   "level": "high",
+   "source": "first-examples-4.0: Value Density (CVE-2020-28196) (page score 8.7; FIRST calculator 8.7)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:H/SI:L/SA:H",
+   "version": "CVSS:4.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "first-examples-4.0: Management System (CVE-2023-20048) (page score 6.4; FIRST calculator 6.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:H/SI:L/SA:H/E:U/MAV:A/R:U/V:C",
+   "version": "CVSS:4.0",
+   "base": 2.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.4,
+   "level": "low",
+   "source": "first-examples-4.0: Management System (CVE-2023-20048) (page score 2.4; FIRST calculator 2.4)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+   "version": "CVSS:4.0",
+   "base": 10,
+   "temporal": null,
+   "environmental": null,
+   "final": 10,
+   "level": "critical",
+   "source": "first-examples-4.0: Ephemeral Build Systems (CVE-2024-23897) (page score 10.0; FIRST calculator 10)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H/E:A/CR:H/IR:H/AR:H/MAV:L/MAT:P",
+   "version": "CVSS:4.0",
+   "base": 8.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.9,
+   "level": "high",
+   "source": "first-examples-4.0: Ephemeral Build Systems (CVE-2024-23897) (page score 8.9; FIRST calculator 8.9)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 8.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.5,
+   "level": "high",
+   "source": "first-examples-4.0: Linux Kernel (CVE-2026-31431) (page score 8.5; FIRST calculator 8.5)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:A/MVC:N/MVI:N/MVA:N",
+   "version": "CVSS:4.0",
+   "base": 0,
+   "temporal": null,
+   "environmental": null,
+   "final": 0,
+   "level": "info",
+   "source": "first-examples-4.0: Linux Kernel (CVE-2026-31431) (page score 0.0; FIRST calculator 0)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 7.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.1,
+   "level": "high",
+   "source": "first-examples-4.0: Windows Kerberos DoS (CVE-2026-42903) (page score 7.1; FIRST calculator 7.1)"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+   "version": "CVSS:4.0",
+   "base": 9.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.4,
+   "level": "critical",
+   "source": "first-examples-4.0: Distributed Compute (CVE-2026-77810) (page score 9.4; FIRST calculator 9.4)"
+  },
+  {
+   "vector": "CVSS:4.0/SA:N/SI:N/SC:N/VA:H/VI:H/VC:H/UI:N/PR:N/AT:N/AC:L/AV:N",
+   "version": "CVSS:4.0",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+   "version": "CVSS:4.0",
+   "base": 0,
+   "temporal": null,
+   "environmental": null,
+   "final": 0,
+   "level": "info",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N/MSI:S",
+   "version": "CVSS:4.0",
+   "base": 8.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.9,
+   "level": "high",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N/E:U/CR:L/IR:L/AR:L",
+   "version": "CVSS:4.0",
+   "base": 0.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 0.1,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:H/AT:P/PR:N/UI:N/VC:H/VI:N/VA:L/SC:H/SI:L/SA:L/IR:M/MAV:A/MSC:L/MSI:S/R:A",
+   "version": "CVSS:4.0",
+   "base": 8.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.6,
+   "level": "high",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:H/AT:P/PR:L/UI:A/VC:H/VI:L/VA:N/SC:H/SI:N/SA:L/MAV:P/MAT:P/AU:Y/V:C",
+   "version": "CVSS:4.0",
+   "base": 5.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.7,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:H/UI:P/VC:L/VI:N/VA:L/SC:H/SI:H/SA:H/IR:H",
+   "version": "CVSS:4.0",
+   "base": 4.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.7,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/MVC:L/RE:M/U:Amber",
+   "version": "CVSS:4.0",
+   "base": 2.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.4,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:A/VC:L/VI:L/VA:H/SC:L/SI:H/SA:H/MAC:H/MVA:L/S:N",
+   "version": "CVSS:4.0",
+   "base": 2.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.3,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:H/AT:P/PR:L/UI:P/VC:L/VI:N/VA:L/SC:L/SI:L/SA:N/E:P/CR:L/MAC:L/MVC:N/R:A/V:D",
+   "version": "CVSS:4.0",
+   "base": 0.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 0.3,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:H/SC:N/SI:L/SA:L/MAV:L/MUI:P/MVA:L",
+   "version": "CVSS:4.0",
+   "base": 2,
+   "temporal": null,
+   "environmental": null,
+   "final": 2,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:H/AT:P/PR:N/UI:P/VC:H/VI:H/VA:L/SC:N/SI:N/SA:N/CR:L/MAC:H",
+   "version": "CVSS:4.0",
+   "base": 5.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.2,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:L/CR:M/IR:M/MAV:P/MVI:H/R:U/V:D",
+   "version": "CVSS:4.0",
+   "base": 7.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.1,
+   "level": "high",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:N/VC:N/VI:L/VA:H/SC:N/SI:L/SA:N/E:U/MPR:N/MUI:N/RE:H",
+   "version": "CVSS:4.0",
+   "base": 4.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.8,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:A/VC:N/VI:N/VA:L/SC:L/SI:L/SA:N/CR:M/MAC:H/MPR:H/MVC:H/MVA:N/MSC:L/S:N/RE:L",
+   "version": "CVSS:4.0",
+   "base": 1.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.7,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:L/SC:N/SI:L/SA:H/E:P/CR:L/IR:L/MAV:A/MAC:L/MPR:H/MUI:A/MVC:H/S:N/AU:Y/R:U",
+   "version": "CVSS:4.0",
+   "base": 3.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.5,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:L/UI:P/VC:H/VI:N/VA:N/SC:L/SI:N/SA:N/IR:L/AR:H/MAV:P/MUI:P/MVC:H/MVA:H/MSC:L/MSA:N/V:C/RE:M/U:Amber",
+   "version": "CVSS:4.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:N/PR:H/UI:P/VC:N/VI:H/VA:H/SC:L/SI:L/SA:L/AR:L/MAV:L/MSC:L/MSI:N/MSA:L/AU:N/V:C",
+   "version": "CVSS:4.0",
+   "base": 4.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.1,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:L/AT:P/PR:H/UI:A/VC:L/VI:L/VA:H/SC:L/SI:L/SA:H/E:P/CR:H/MAV:N/MAC:H/MAT:P/MPR:H/MVA:H/MSC:L/MSA:N/S:N/V:D/RE:H/U:Amber",
+   "version": "CVSS:4.0",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:A/VC:L/VI:L/VA:N/SC:H/SI:L/SA:H/AR:H/MAV:P/MAT:N/MPR:L/MUI:P/MVI:N/MSA:H/S:P/V:D/RE:M",
+   "version": "CVSS:4.0",
+   "base": 2.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.3,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:P/PR:L/UI:N/VC:L/VI:L/VA:N/SC:L/SI:L/SA:H/E:A/CR:L/MAV:N/MVI:N/MVA:H/MSC:H/MSI:S/MSA:S/S:P/AU:N/R:U/RE:H",
+   "version": "CVSS:4.0",
+   "base": 8.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.8,
+   "level": "high",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:P/PR:H/UI:P/VC:H/VI:L/VA:N/SC:L/SI:H/SA:L/E:A/IR:L/AR:H/MAC:L/MPR:L/MUI:P/MVC:H/MVA:H/MSC:N/S:P/R:U/V:D/RE:L/U:Amber",
+   "version": "CVSS:4.0",
+   "base": 5.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.7,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:P/PR:H/UI:A/VC:H/VI:N/VA:N/SC:N/SI:N/SA:L/E:U/AR:L/MAV:P/MAC:H/MAT:N/MUI:N/MVC:H/MVI:N/MVA:N/MSC:L/MSA:L/AU:N/R:I/V:D/RE:M/U:Green",
+   "version": "CVSS:4.0",
+   "base": 0.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 0.4,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:H/CR:H/AR:M/MAC:L/MPR:L/MUI:N/MVC:L/MSC:H/MSI:N/MSA:S/S:P",
+   "version": "CVSS:4.0",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.1,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:H/AT:N/PR:L/UI:P/VC:L/VI:L/VA:H/SC:L/SI:H/SA:N/E:U/CR:H/MAC:H/MAT:P/MUI:N/MVC:N/MVI:N/MVA:L/MSC:L/MSA:H/S:P/AU:Y/R:I/V:D/U:Amber",
+   "version": "CVSS:4.0",
+   "base": 0.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 0.4,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:L/SI:L/SA:N/E:P/CR:H/IR:L/AR:M/MAV:N/MAC:L/MVC:N/MVI:L/MSC:H/S:N/RE:H",
+   "version": "CVSS:4.0",
+   "base": 5.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.2,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:H/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:H/CR:L/AR:L/MAV:N/MAC:H/MAT:P/MSC:L/AU:N/R:U/V:C",
+   "version": "CVSS:4.0",
+   "base": 4.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.8,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:L/SC:L/SI:H/SA:H/AR:M/MAV:A/MAC:H/MUI:P/MVC:L/MVI:L/MVA:L/MSC:N/MSI:H/MSA:H/AU:N/R:U",
+   "version": "CVSS:4.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:H/AT:P/PR:L/UI:N/VC:H/VI:L/VA:L/SC:H/SI:H/SA:L/E:U/IR:L/AR:H/MAC:L/MVC:N/MVA:H/MSI:L/S:P",
+   "version": "CVSS:4.0",
+   "base": 3.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.5,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:P/VC:L/VI:N/VA:N/SC:N/SI:H/SA:L/E:U/CR:H/AR:M/MAV:A/MAC:L/MVI:L/MSI:H/MSA:N/S:P/V:C",
+   "version": "CVSS:4.0",
+   "base": 0.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 0.2,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:A/AC:L/AT:P/PR:H/UI:A/VC:H/VI:L/VA:N/SC:N/SI:H/SA:L/MAC:H/MUI:N/MVC:N/MVI:H/MVA:H/MSC:H/MSI:S/MSA:L/AU:Y/R:U/V:C/RE:M",
+   "version": "CVSS:4.0",
+   "base": 8.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.6,
+   "level": "high",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:P/PR:L/UI:A/VC:L/VI:H/VA:H/SC:L/SI:H/SA:N/E:U/MAV:N/MUI:P/MVC:H/MVA:L/MSI:N/R:I/V:C",
+   "version": "CVSS:4.0",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:P/VC:L/VI:L/VA:H/SC:H/SI:L/SA:H/CR:H/IR:L/MAC:L/MAT:N/MPR:N/MUI:P/MVC:H/MVA:H/MSI:S/AU:Y/V:D/U:Green",
+   "version": "CVSS:4.0",
+   "base": 8.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.4,
+   "level": "high",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "CVSS:4.0/AV:L/AC:L/AT:P/PR:N/UI:A/VC:N/VI:N/VA:L/SC:H/SI:H/SA:N/CR:H/IR:H/AR:M/MAC:L/MAT:P/MPR:H/MUI:A/MVC:N/MVA:L/MSI:L/S:P",
+   "version": "CVSS:4.0",
+   "base": 2,
+   "temporal": null,
+   "environmental": null,
+   "final": 2,
+   "level": "low",
+   "source": "first-calculator-4.0"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.3,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 1. phpMyAdmin Reflected Cross-site Scripting Vulnerability (CVE-2013-1937)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 5.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.5,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 2. MySQL Stored SQL Injection (CVE-2013-0375)"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.3,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 3. SSLv3 POODLE Vulnerability (CVE-2014-3566)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 9.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.0,
+   "level": "critical",
+   "source": "first-examples-v2-in-v3.0: 4. VMware Guest to Host Escape Vulnerability (CVE-2012-1516)"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 5. Apache Tomcat XML Parser Vulnerability (CVE-2009-0783)"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 8.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.5,
+   "level": "high",
+   "source": "first-examples-v2-in-v3.0: 6. Cisco IOS Arbitrary Command Execution Vulnerability (CVE-2012-0384)"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 7. Apple iWork Denial of Service Vulnerability (CVE-2015-1098)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 5.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.0,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 8. OpenSSL Heartbleed Vulnerability (CVE-2014-0160)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 10.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 10.0,
+   "level": "critical",
+   "source": "first-examples-v2-in-v3.0: 9. GNU Bourne-Again Shell (Bash) 'Shellshock' Vulnerability (CVE-2014-6271)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 5.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.0,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 10. DNS Kaminsky Bug (CVE-2008-1447)"
+  },
+  {
+   "vector": "AV:A/AC:L/Au:N/C:N/I:C/A:N",
+   "version": "CVSS:2.0",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.1,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 14. Juniper Proxy ARP Denial of Service Vulnerability (CVE-2013-6014)"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 9.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 9.3,
+   "level": "critical",
+   "source": "first-examples-v2-in-v3.0: 16. Adobe Acrobat Buffer Overflow Vulnerability (CVE-2009-0658)"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:N/I:C/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.9,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 18. Apple iOS Security Control Bypass Vulnerability (CVE-2014-2019)"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.0: 23. SAMR/LSAD Privilege Escalation via Protocol Downgrade Vulnerability (“Badlock”) (CVE-2016-0128 and CVE-2016-2118)"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 6.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.9,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.1: 12. Sophos Login Screen Bypass Vulnerability (CVE-2014-2005)"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 6.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.0,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.1: 16. Cantemo Portal Stored Cross-site Scripting Vulnerability (CVE-2019-7551)"
+  },
+  {
+   "vector": "AV:A/AC:L/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 8.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.3,
+   "level": "high",
+   "source": "first-examples-v2-in-v3.1: 18. Microsoft Windows Bluetooth Remote Code Execution Vulnerability (CVE-2011-1265)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 7.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.5,
+   "level": "high",
+   "source": "first-examples-v2-in-v3.1: 27. Remote Code Execution in Oracle Outside in Technology (CVE-2016-5558)"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:S/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 6.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.8,
+   "level": "medium",
+   "source": "first-examples-v2-in-v3.1: 28. Lenovo ThnkPwn Exploit (CVE-2016-5729)"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 7.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.2,
+   "level": "high",
+   "source": "first-examples-v2-in-v3.1: 29. Failure to Lock Flash on Resume from sleep (CVE-2015-2890)"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 7.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.6,
+   "level": "high",
+   "source": "first-examples-v2-in-v3.1: 31. Scripting Engine Memory Corruption Vulnerability (CVE-2019-0884)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:N/A:C",
+   "version": "CVSS:2.0",
+   "base": 7.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.8,
+   "level": "high",
+   "source": "first-v2-guide-3.3: CVE-2002-0392"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:N/A:C/E:F/RL:OF/RC:C",
+   "version": "CVSS:2.0",
+   "base": 7.8,
+   "temporal": 6.4,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "first-v2-guide-3.3: CVE-2002-0392"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:N/A:C/E:F/RL:OF/RC:C/CDP:N/TD:N/CR:M/IR:M/AR:H",
+   "version": "CVSS:2.0",
+   "base": 7.8,
+   "temporal": 6.4,
+   "environmental": 0.0,
+   "final": 0.0,
+   "level": "info",
+   "source": "first-v2-guide-3.3: CVE-2002-0392 (CDP:N, TD:N)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:N/A:C/E:F/RL:OF/RC:C/CDP:H/TD:H/CR:M/IR:M/AR:H",
+   "version": "CVSS:2.0",
+   "base": 7.8,
+   "temporal": 6.4,
+   "environmental": 9.2,
+   "final": 9.2,
+   "level": "critical",
+   "source": "first-v2-guide-3.3: CVE-2002-0392 (CDP:H, TD:H)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C/E:F/RL:OF/RC:C",
+   "version": "CVSS:2.0",
+   "base": 10.0,
+   "temporal": 8.3,
+   "environmental": null,
+   "final": 8.3,
+   "level": "high",
+   "source": "first-v2-guide-3.3: CVE-2003-0818"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C/E:F/RL:OF/RC:C/CDP:N/TD:N/CR:M/IR:M/AR:L",
+   "version": "CVSS:2.0",
+   "base": 10.0,
+   "temporal": 8.3,
+   "environmental": 0.0,
+   "final": 0.0,
+   "level": "info",
+   "source": "first-v2-guide-3.3: CVE-2003-0818 (CDP:N, TD:N)"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C/E:F/RL:OF/RC:C/CDP:H/TD:H/CR:M/IR:M/AR:L",
+   "version": "CVSS:2.0",
+   "base": 10.0,
+   "temporal": 8.3,
+   "environmental": 9.0,
+   "final": 9.0,
+   "level": "critical",
+   "source": "first-v2-guide-3.3: CVE-2003-0818 (CDP:H, TD:H)"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 6.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.2,
+   "level": "medium",
+   "source": "first-v2-guide-3.3: CVE-2003-0062"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:C/I:C/A:C/E:POC/RL:OF/RC:C",
+   "version": "CVSS:2.0",
+   "base": 6.2,
+   "temporal": 4.9,
+   "environmental": null,
+   "final": 4.9,
+   "level": "medium",
+   "source": "first-v2-guide-3.3: CVE-2003-0062"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:C/I:C/A:C/E:POC/RL:OF/RC:C/CDP:N/TD:N/CR:M/IR:M/AR:M",
+   "version": "CVSS:2.0",
+   "base": 6.2,
+   "temporal": 4.9,
+   "environmental": 0.0,
+   "final": 0.0,
+   "level": "info",
+   "source": "first-v2-guide-3.3: CVE-2003-0062 (CDP:N, TD:N)"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:C/I:C/A:C/E:POC/RL:OF/RC:C/CDP:H/TD:H/CR:M/IR:M/AR:M",
+   "version": "CVSS:2.0",
+   "base": 6.2,
+   "temporal": 4.9,
+   "environmental": 7.5,
+   "final": 7.5,
+   "level": "high",
+   "source": "first-v2-guide-3.3: CVE-2003-0062 (CDP:H, TD:H)"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:S/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.6,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-4642"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.0,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-4643"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:N/I:C/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.0,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-1384"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 5.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.1,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-4921"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.3,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-5049"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 5.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.0,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-4905"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:N/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 2.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0287"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 2.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.1,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-5056"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0393"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:C/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 7.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.8,
+   "level": "high",
+   "source": "nvd-v2-base: CVE-2011-4785"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.9,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-4925"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0310"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.4,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-2776"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 3.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.3,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-4114"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.9,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0030"
+  },
+  {
+   "vector": "AV:A/AC:L/Au:N/C:N/I:N/A:C",
+   "version": "CVSS:2.0",
+   "base": 6.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.1,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-4868"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 2.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.1,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-5066"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 2.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-3328"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 3.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.5,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-2271"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.0,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-2317"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:S/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 3.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-3571"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.0,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-3573"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 3.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.3,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-3574"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:M/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 1.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.7,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0075"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 3.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.7,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0081"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 5.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.5,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0082"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0083"
+  },
+  {
+   "vector": "AV:A/AC:H/Au:M/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 2.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.7,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0091"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 1.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.9,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0098"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:N/I:N/A:C",
+   "version": "CVSS:2.0",
+   "base": 4.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.9,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0103"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:P/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 3.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0109"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 3.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0111"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 3.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.5,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0112"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:P/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 5.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.5,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0113"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:S/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 3.0,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.0,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0114"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:P/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 4.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.9,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0118"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:S/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 2.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.1,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0492"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:S/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 1.7,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.7,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0494"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:M/C:P/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 4.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 4.3,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0496"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:S/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 6.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.5,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0806"
+  },
+  {
+   "vector": "AV:A/AC:M/Au:S/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 7.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.4,
+   "level": "high",
+   "source": "nvd-v2-base: CVE-2012-0029"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 3.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.5,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0814"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:S/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 2.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.1,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0976"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:N/C:N/I:N/A:C",
+   "version": "CVSS:2.0",
+   "base": 7.1,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.1,
+   "level": "high",
+   "source": "nvd-v2-base: CVE-2011-4877"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:P/I:N/A:C",
+   "version": "CVSS:2.0",
+   "base": 8.5,
+   "temporal": null,
+   "environmental": null,
+   "final": 8.5,
+   "level": "high",
+   "source": "nvd-v2-base: CVE-2011-4879"
+  },
+  {
+   "vector": "AV:N/AC:H/Au:N/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 2.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-4872"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:P/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 6.4,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.4,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2011-3563"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 1.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.9,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2011-4105"
+  },
+  {
+   "vector": "AV:A/AC:M/Au:N/C:C/I:C/A:C",
+   "version": "CVSS:2.0",
+   "base": 7.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.9,
+   "level": "high",
+   "source": "nvd-v2-base: CVE-2012-0870"
+  },
+  {
+   "vector": "AV:N/AC:L/Au:N/C:N/I:C/A:N",
+   "version": "CVSS:2.0",
+   "base": 7.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 7.8,
+   "level": "high",
+   "source": "nvd-v2-base: CVE-2012-0364"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:N/C:N/I:P/A:N",
+   "version": "CVSS:2.0",
+   "base": 1.2,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.2,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0645"
+  },
+  {
+   "vector": "AV:L/AC:L/Au:N/C:N/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 3.6,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.6,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0808"
+  },
+  {
+   "vector": "AV:N/AC:M/Au:S/C:C/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 6.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 6.3,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0403"
+  },
+  {
+   "vector": "AV:A/AC:L/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 3.3,
+   "temporal": null,
+   "environmental": null,
+   "final": 3.3,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0249"
+  },
+  {
+   "vector": "AV:L/AC:M/Au:N/C:P/I:N/A:N",
+   "version": "CVSS:2.0",
+   "base": 1.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 1.9,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0742"
+  },
+  {
+   "vector": "AV:A/AC:M/Au:N/C:N/I:N/A:P",
+   "version": "CVSS:2.0",
+   "base": 2.9,
+   "temporal": null,
+   "environmental": null,
+   "final": 2.9,
+   "level": "low",
+   "source": "nvd-v2-base: CVE-2012-0042"
+  },
+  {
+   "vector": "AV:A/AC:L/Au:N/C:P/I:P/A:P",
+   "version": "CVSS:2.0",
+   "base": 5.8,
+   "temporal": null,
+   "environmental": null,
+   "final": 5.8,
+   "level": "medium",
+   "source": "nvd-v2-base: CVE-2012-0043"
+  }
+ ],
+ "invalid": [
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H",
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/A:H",
+  "CVSS:3.1/AV:X/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/",
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/XX:Y",
+  "CVSS:3.1/av:n/ac:l/pr:l/ui:n/s:c/c:h/i:h/a:h",
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/E:Q",
+  "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/MPR:A",
+  "CVSS:3.2/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+  "CVSS:2.0/AV:N/AC:L/Au:N/C:P/I:P/A:P",
+  "cvss:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/AT:N",
+  "CVSS:3.1/",
+  "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N",
+  "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:S/SA:N",
+  "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/U:red",
+  "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/S:C",
+  "CVSS:4.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+  "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:R/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+  "AV:N/AC:L/Au:N/C:P/I:P",
+  "AV:N/AC:L/Au:N/C:P/I:P/A:P/E:X",
+  "AV:N/AC:L/Au:N/C:P/I:P/A:P/CDP:M",
+  "AV:N/AC:L/PR:N/C:P/I:P/A:P",
+  "not a vector",
+  "AV:N",
+  "9.8",
+  "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H extra"
+ ],
+ "no_score": [
+  "",
+  "   ",
+  "n/a"
+ ]
+}

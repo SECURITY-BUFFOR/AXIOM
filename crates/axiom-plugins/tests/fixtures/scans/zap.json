@@ -1,0 +1,114 @@
+{
+  "@programName": "ZAP",
+  "@version": "2.16.0",
+  "@generated": "Thu, 4 Dec 2026 10:00:00",
+  "created": "2026-12-04T10:00:00Z",
+  "site": [
+    {
+      "@name": "https://shop.example.test",
+      "@host": "shop.example.test",
+      "@port": "443",
+      "@ssl": "true",
+      "alerts": [
+        {
+          "pluginid": "10038",
+          "alertRef": "10038-1",
+          "alert": "Content Security Policy (CSP) Header Not Set",
+          "name": "Content Security Policy (CSP) Header Not Set",
+          "riskcode": "2",
+          "confidence": "3",
+          "riskdesc": "Medium (High)",
+          "desc": "<p>Content Security Policy (CSP) is an added layer of security that helps to detect and mitigate certain types of attacks.</p>",
+          "instances": [
+            {
+              "uri": "https://shop.example.test/",
+              "nodeName": "https://shop.example.test/",
+              "method": "GET",
+              "param": "",
+              "attack": "",
+              "evidence": "",
+              "otherinfo": ""
+            },
+            {
+              "uri": "https://shop.example.test/robots.txt",
+              "method": "GET",
+              "param": "",
+              "attack": "",
+              "evidence": "",
+              "otherinfo": ""
+            }
+          ],
+          "count": "2",
+          "systemic": true,
+          "solution": "<p>Ensure that your web server is configured to set the Content-Security-Policy header.</p>",
+          "otherinfo": "",
+          "reference": "<p>https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP</p><p>https://www.w3.org/TR/CSP/</p>",
+          "cweid": "693",
+          "wascid": "15",
+          "sourceid": "1"
+        },
+        {
+          "pluginid": "40018",
+          "alertRef": "40018",
+          "alert": "SQL Injection",
+          "name": "SQL Injection",
+          "riskcode": "3",
+          "confidence": "2",
+          "riskdesc": "High (Medium)",
+          "desc": "<p>SQL injection may be possible.</p>",
+          "instances": [
+            {
+              "uri": "https://shop.example.test/search",
+              "method": "GET",
+              "param": "q",
+              "attack": "foo' OR '1'='1",
+              "evidence": "",
+              "otherinfo": "The page results were successfully manipulated using the boolean conditions [foo' AND '1'='1] and [foo' OR '1'='1]."
+            }
+          ],
+          "count": "1",
+          "solution": "<p>Do not trust client side input, even if there is client side validation in place.</p><p>Use prepared statements.</p>",
+          "otherinfo": "",
+          "reference": "<p>https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html</p>",
+          "cweid": "89",
+          "wascid": "19",
+          "sourceid": "1"
+        },
+        {
+          "pluginid": "10202",
+          "alertRef": "10202",
+          "alert": "Absence of Anti-CSRF Tokens",
+          "name": "Absence of Anti-CSRF Tokens",
+          "riskcode": "2",
+          "confidence": "0",
+          "desc": "<p>No Anti-CSRF tokens were found.</p>",
+          "instances": [
+            {
+              "uri": "https://shop.example.test/login",
+              "method": "GET"
+            }
+          ],
+          "count": "1"
+        }
+      ]
+    },
+    {
+      "@name": "https://api.example.test",
+      "@host": "api.example.test",
+      "@port": "443",
+      "@ssl": "true",
+      "alerts": [
+        {
+          "pluginid": "10027",
+          "alert": "Information Disclosure - Suspicious Comments",
+          "riskcode": "0",
+          "confidence": "1",
+          "desc": "<p>The response appears to contain suspicious comments.</p>",
+          "solution": "<p>Remove all comments that return information that may help an attacker.</p>",
+          "cweid": "200",
+          "count": "1"
+        }
+      ]
+    }
+  ]
+}

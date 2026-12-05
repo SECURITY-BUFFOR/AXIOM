@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Markdown export</title>
+  <link rel="stylesheet" href="/static/plugin-ui/plugin-ui.css" />
+  <style>
+    .tree { font-family: var(--ax-mono); font-size: 13px; line-height: 1.7; margin: 0; padding: 12px 16px; background: var(--ax-hover); border-radius: 6px; white-space: pre; overflow-x: auto; }
+    .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .choices .ax-card { display: flex; flex-direction: column; gap: 12px; margin: 0; }
+    .choices p { margin: 0; flex: 1; }
+  </style>
+</head>
+<body>
+  <main class="ax-page">
+    <h1 class="ax-title">Markdown export</h1>
+    <p class="ax-lead">Download the report of this project as Markdown, for wikis, tickets or version control. The export shows the current state of the report; nothing in the project changes.</p>
+
+    <div class="choices">
+      <section class="ax-card">
+        <h2>Folder as ZIP</h2>
+        <p class="ax-muted">One file per section and finding with front matter (title, status, severity, CVSS), an overview, and the images and files the texts use. Image links point to the copies in the archive.</p>
+        <button type="button" id="zip" class="ax-btn ax-btn--primary" disabled>Download ZIP</button>
+      </section>
+      <section class="ax-card">
+        <h2>Single document</h2>
+        <p class="ax-muted">The whole report in one Markdown file, sections first, then the findings in report order. Image links keep pointing to AXIOM.</p>
+        <button type="button" id="single" class="ax-btn" disabled>Download .md</button>
+      </section>
+    </div>
+
+    <section class="ax-card" style="margin-top: 16px">
+      <h2>What the ZIP contains</h2>
+      <pre class="tree">project/
+  README.md              overview with links
+  sections/01-….md       one file per report section
+  findings/01-….md       one file per finding, in report order
+  images/  files/        referenced uploads</pre>
+    </section>
+    <p id="status" class="ax-status" role="status" aria-live="polite"></p>
+  </main>
+  <script type="module" src="index.js"></script>
+</body>
+</html>

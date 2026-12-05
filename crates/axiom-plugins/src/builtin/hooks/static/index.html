@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Webhooks</title>
+  <link rel="stylesheet" href="/static/plugin-ui/plugin-ui.css" />
+  <style>
+    .ax-page { max-width: 1100px; }
+    .endpoint { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(160px, 1.4fr) minmax(140px, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0; border-bottom: 1px solid var(--ax-line); }
+    .endpoint:last-of-type { border-bottom: 0; }
+    .endpoint .ax-field { margin: 0; }
+    .endpoint input { width: 100%; font: inherit; color: inherit; background: var(--ax-surface); border: 1px solid var(--ax-line); border-radius: 6px; padding: 8px 10px; }
+    @media (max-width: 760px) { .endpoint { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 12px; color: var(--ax-muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--ax-line); }
+    td { padding: 8px 10px; border-bottom: 1px solid var(--ax-line); vertical-align: top; }
+    tr:last-child td { border-bottom: 0; }
+    td.url { font-family: var(--ax-mono); word-break: break-all; }
+    .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 500; background: var(--ax-hover); }
+    .badge.delivered { color: var(--ax-success); }
+    .badge.failed { color: var(--ax-error); }
+    .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+    .head h2 { margin: 0 !important; flex: 1; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="ax-page">
+    <h1 class="ax-title">Webhooks</h1>
+    <p class="ax-lead">AXIOM posts project, finding and section events to these addresses as JSON (<code>{event, timestamp, data}</code>). With a secret, every request carries <code>X-Axiom-Signature: sha256=…</code>, the HMAC-SHA256 of the body. Failed deliveries are retried three times.</p>
+
+    <section class="ax-card">
+      <div class="head">
+        <h2>Endpoints</h2>
+        <button type="button" id="add" class="ax-btn">Add endpoint</button>
+      </div>
+      <p id="source" class="ax-muted" style="margin: 0 0 8px"></p>
+      <div id="endpoints"></div>
+      <p id="empty" class="ax-muted hidden">No endpoints yet.</p>
+      <div class="ax-row" style="margin-top: 16px">
+        <span class="ax-muted" style="flex: 1; min-width: 200px">Events: types such as <code>project.created</code>, prefixes such as <code>finding.*</code>, or empty for all events.</span>
+        <button type="button" id="test" class="ax-btn">Send test event</button>
+        <button type="button" id="save" class="ax-btn ax-btn--primary">Save</button>
+      </div>
+      <p id="status" class="ax-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="ax-card">
+      <div class="head">
+        <h2>Recent deliveries</h2>
+        <button type="button" id="refresh" class="ax-btn">Refresh</button>
+      </div>
+      <div style="overflow-x: auto"><table id="log"></table></div>
+      <p id="log-empty" class="ax-muted hidden">Nothing was sent yet.</p>
+    </section>
+  </main>
+  <script type="module" src="index.js"></script>
+</body>
+</html>

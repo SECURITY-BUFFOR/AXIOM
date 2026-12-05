@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" role="img" aria-label="AXIOM: pentest reporting">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d2b30"/>
+      <stop offset="1" stop-color="#0a4a50"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="300" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="300" rx="20" fill="url(#grid)"/>
+  <g transform="translate(372 86) scale(2)">
+    <rect width="64" height="64" rx="12" fill="#0b7a80"/>
+    <path d="M14 48 32 14l18 34h-8l-10-20-10 20z" fill="#fff"/>
+    <rect x="24" y="40" width="16" height="6" rx="2" fill="#fff"/>
+  </g>
+  <text x="530" y="168" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="96" font-weight="700" letter-spacing="10" fill="#ffffff">AXIOM</text>
+  <text x="534" y="212" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" fill="#9fd6d9">Pentest reporting, self-hosted</text>
+</svg>

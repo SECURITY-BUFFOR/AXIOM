@@ -1,0 +1,568 @@
+[
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001000",
+  "tags": [
+   "web",
+   "injection",
+   "axiom-starter",
+   "axiom-starter:sqli"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002000",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "SQL injection",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "cwe": "CWE-89",
+     "summary": "User input is built into database queries, so attackers can run their own SQL.",
+     "description": "The parameter `TODO` is concatenated into an SQL statement. Payloads such as `' OR '1'='1` change the query's logic; error messages and timing confirm the injection.\n\nTODO: request, response and the extracted proof (for example the database version).",
+     "impact": "Attackers can read and change all data the application's database account can access, and depending on the database, run commands on the server.",
+     "recommendation": "Use parameterised queries (prepared statements) for every query; never build SQL from strings. Run the application with a database account that has only the rights it needs.",
+     "short_recommendation": "Use parameterised queries everywhere.",
+     "references": [
+      "https://owasp.org/Top10/A03_2021-Injection/",
+      "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001001",
+  "tags": [
+   "web",
+   "xss",
+   "axiom-starter",
+   "axiom-starter:xss-reflected"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002001",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Reflected cross-site scripting (XSS)",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+     "cwe": "CWE-79",
+     "summary": "Input from a link is written into the page without encoding, so a crafted link runs script in the victim's browser.",
+     "description": "The parameter `TODO` is reflected into the HTML response without context-aware encoding. The payload `<svg onload=alert(document.domain)>` executes.",
+     "impact": "An attacker who gets a user to open a link can act in the application as that user: read data shown to them, change settings, or capture input.",
+     "recommendation": "Encode output for its context (HTML, attribute, JavaScript, URL), preferably through the template engine's automatic escaping. A strict Content Security Policy limits the impact of remaining issues.",
+     "short_recommendation": "Encode all output for its context.",
+     "references": [
+      "https://owasp.org/Top10/A03_2021-Injection/",
+      "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001002",
+  "tags": [
+   "web",
+   "xss",
+   "axiom-starter",
+   "axiom-starter:xss-stored"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002002",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Stored cross-site scripting (XSS)",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+     "cwe": "CWE-79",
+     "summary": "Content saved by one user is shown to others without encoding and runs as script in their browsers.",
+     "description": "The field `TODO` accepts HTML and JavaScript that is later rendered to other users unencoded.",
+     "impact": "Any user, including administrators, viewing the content can be attacked without clicking a link.",
+     "recommendation": "Encode stored content on output; if rich text is required, sanitise it with a maintained HTML sanitiser and an allow list of tags.",
+     "short_recommendation": "Encode or sanitise stored content on output.",
+     "references": [
+      "https://owasp.org/Top10/A03_2021-Injection/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001003",
+  "tags": [
+   "web",
+   "access-control",
+   "axiom-starter",
+   "axiom-starter:idor"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002003",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Insecure direct object reference (IDOR)",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+     "cwe": "CWE-639",
+     "summary": "Objects of other users can be accessed by changing an identifier.",
+     "description": "The request `TODO` returns the object for any identifier; the server does not check that it belongs to the logged-in user.",
+     "impact": "Users can read (and if write requests are affected, change) other users' data.",
+     "recommendation": "Check on the server, for every request, that the user may access the requested object. Do not rely on identifiers being hard to guess.",
+     "short_recommendation": "Authorise every object access on the server.",
+     "references": [
+      "https://owasp.org/Top10/A01_2021-Broken_Access_Control/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001004",
+  "tags": [
+   "web",
+   "axiom-starter",
+   "axiom-starter:csrf"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002004",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Cross-site request forgery (CSRF)",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N",
+     "cwe": "CWE-352",
+     "summary": "Other websites can make a logged-in user's browser send actions to the application.",
+     "description": "The action `TODO` is accepted without an anti-CSRF token, and the session cookie is sent on cross-site requests.",
+     "impact": "Attackers can perform actions in the name of a victim who visits a prepared page, for example change the email address.",
+     "recommendation": "Require an anti-CSRF token (or use the SameSite=Strict/Lax cookie attribute plus origin checks) for all state-changing requests.",
+     "short_recommendation": "Protect state-changing requests with CSRF tokens.",
+     "references": [
+      "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001005",
+  "tags": [
+   "web",
+   "axiom-starter",
+   "axiom-starter:ssrf"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002005",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Server-side request forgery (SSRF)",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N",
+     "cwe": "CWE-918",
+     "summary": "The server can be made to fetch arbitrary URLs, including internal ones.",
+     "description": "The parameter `TODO` takes a URL that the server requests. Internal addresses such as `http://169.254.169.254/` and `http://localhost` are reachable.",
+     "impact": "Attackers can reach internal services and cloud metadata endpoints and may obtain credentials.",
+     "recommendation": "Allow only the destinations that are needed, resolve and check addresses on the server, and block internal ranges. Disable redirects for these requests.",
+     "short_recommendation": "Restrict outgoing requests to an allow list.",
+     "references": [
+      "https://owasp.org/Top10/A10_2021-Server-Side_Request_Forgery_%28SSRF%29/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001006",
+  "tags": [
+   "injection",
+   "axiom-starter",
+   "axiom-starter:cmdi"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002006",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "OS command injection",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "cwe": "CWE-78",
+     "summary": "User input reaches a shell command, so attackers can run their own commands on the server.",
+     "description": "The value of `TODO` is passed to a shell. Appending `;id` returns the output of the `id` command.",
+     "impact": "Full control over the server with the rights of the application.",
+     "recommendation": "Do not call a shell with user input; use library functions or pass arguments as a list without shell interpretation, and validate input against an allow list.",
+     "short_recommendation": "Never pass user input to a shell.",
+     "references": [
+      "https://owasp.org/Top10/A03_2021-Injection/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001007",
+  "tags": [
+   "infrastructure",
+   "axiom-starter",
+   "axiom-starter:outdated-software"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002007",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Outdated software with known vulnerabilities",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L",
+     "cwe": "CWE-1104",
+     "summary": "Components are used in versions with publicly known vulnerabilities.",
+     "description": "TODO: component, installed version, fixed version and relevant CVEs.",
+     "impact": "Known vulnerabilities often have public exploits; the impact depends on the specific issues.",
+     "recommendation": "Update the components, and establish a process to track and apply security updates.",
+     "short_recommendation": "Update the affected components.",
+     "references": [
+      "https://owasp.org/Top10/A06_2021-Vulnerable_and_Outdated_Components/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001008",
+  "tags": [
+   "infrastructure",
+   "tls",
+   "axiom-starter",
+   "axiom-starter:tls"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002008",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Outdated TLS configuration",
+     "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "cwe": "CWE-326",
+     "summary": "The server accepts outdated protocol versions or weak ciphers.",
+     "description": "The server supports `TODO` (for example TLS 1.0/1.1 or CBC ciphers without forward secrecy).",
+     "impact": "Attackers in a privileged network position may be able to decrypt or manipulate traffic.",
+     "recommendation": "Offer TLS 1.2 and 1.3 only, with modern AEAD ciphers and forward secrecy (for example the Mozilla \"intermediate\" profile).",
+     "short_recommendation": "Allow TLS 1.2+ with strong ciphers only.",
+     "references": [
+      "https://ssl-config.mozilla.org/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001009",
+  "tags": [
+   "infrastructure",
+   "axiom-starter",
+   "axiom-starter:cleartext"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002009",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Unencrypted transmission of sensitive data",
+     "cvss": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+     "cwe": "CWE-319",
+     "summary": "Sensitive data such as credentials is sent without encryption.",
+     "description": "The service `TODO` uses a cleartext protocol (for example HTTP, FTP or Telnet) for logins.",
+     "impact": "Anyone on the network path can read credentials and data.",
+     "recommendation": "Use encrypted protocols (HTTPS, SFTP, SSH) and disable the cleartext variants; enable HSTS for web applications.",
+     "short_recommendation": "Use encrypted protocols only.",
+     "references": [
+      "https://owasp.org/Top10/A02_2021-Cryptographic_Failures/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-00000000100a",
+  "tags": [
+   "web",
+   "hardening",
+   "axiom-starter",
+   "axiom-starter:headers"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-00000000200a",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Missing HTTP security headers",
+     "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+     "cwe": "CWE-693",
+     "summary": "Browser security features are not enabled.",
+     "description": "The responses do not set: TODO (`Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, frame protection).",
+     "impact": "Other weaknesses such as XSS or clickjacking become easier to exploit.",
+     "recommendation": "Set the headers in the web server or application framework. Start a Content Security Policy in report-only mode.",
+     "short_recommendation": "Send the recommended security headers.",
+     "references": [
+      "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-00000000100b",
+  "tags": [
+   "web",
+   "session",
+   "axiom-starter",
+   "axiom-starter:cookie-flags"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-00000000200b",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Session cookie without security attributes",
+     "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+     "cwe": "CWE-614",
+     "summary": "The session cookie lacks the Secure, HttpOnly or SameSite attributes.",
+     "description": "The cookie `TODO` is set without: TODO.",
+     "impact": "The session may be exposed over unencrypted connections or to scripts.",
+     "recommendation": "Set `Secure`, `HttpOnly` and `SameSite=Lax` (or `Strict`) on session cookies.",
+     "short_recommendation": "Set Secure, HttpOnly and SameSite on cookies.",
+     "references": [
+      "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-00000000100c",
+  "tags": [
+   "authentication",
+   "axiom-starter",
+   "axiom-starter:brute-force"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-00000000200c",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Missing protection against password guessing",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+     "cwe": "CWE-307",
+     "summary": "Unlimited login attempts are possible.",
+     "description": "TODO login attempts with wrong passwords within TODO minutes were accepted without delay, lockout or CAPTCHA.",
+     "impact": "Attackers can guess weak passwords and test leaked credentials.",
+     "recommendation": "Limit failed attempts per account and per source (increasing delays or temporary lockout), and offer multi-factor authentication.",
+     "short_recommendation": "Rate-limit logins and offer MFA.",
+     "references": [
+      "https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-00000000100d",
+  "tags": [
+   "authentication",
+   "axiom-starter",
+   "axiom-starter:weak-passwords"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-00000000200d",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Weak password policy",
+     "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+     "cwe": "CWE-521",
+     "summary": "Users can choose passwords that are easy to guess.",
+     "description": "Passwords such as `TODO` are accepted.",
+     "impact": "Accounts are easier to take over by guessing or credential stuffing.",
+     "recommendation": "Require at least 12 characters, reject common and breached passwords, and do not force periodic changes without reason.",
+     "short_recommendation": "Enforce length and block common passwords.",
+     "references": [
+      "https://pages.nist.gov/800-63-3/sp800-63b.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-00000000100e",
+  "tags": [
+   "authentication",
+   "infrastructure",
+   "axiom-starter",
+   "axiom-starter:default-credentials"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-00000000200e",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Default credentials",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "cwe": "CWE-1392",
+     "summary": "A system can be accessed with the vendor's default password.",
+     "description": "The service `TODO` accepts the login `TODO` documented by the vendor.",
+     "impact": "Anyone can log in with administrative rights.",
+     "recommendation": "Change all default passwords during installation and check systems regularly for default accounts.",
+     "short_recommendation": "Change default passwords.",
+     "references": []
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-00000000100f",
+  "tags": [
+   "web",
+   "information-disclosure",
+   "axiom-starter",
+   "axiom-starter:verbose-errors"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-00000000200f",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Verbose error messages",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+     "cwe": "CWE-209",
+     "summary": "Error pages reveal internal details such as stack traces, paths or versions.",
+     "description": "The request `TODO` returns a stack trace including TODO.",
+     "impact": "The information helps attackers to plan further attacks.",
+     "recommendation": "Show generic error messages to users and log details on the server only; disable debug modes in production.",
+     "short_recommendation": "Show generic errors; log details internally.",
+     "references": [
+      "https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"
+     ]
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001010",
+  "tags": [
+   "web",
+   "information-disclosure",
+   "axiom-starter",
+   "axiom-starter:directory-listing"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002010",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Directory listing enabled",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+     "cwe": "CWE-548",
+     "summary": "The web server lists the contents of directories.",
+     "description": "The path `TODO` shows a file listing.",
+     "impact": "Files that are not linked anywhere, such as backups or configuration, can be found and downloaded.",
+     "recommendation": "Disable directory listings in the web server configuration and remove files that are not meant to be public.",
+     "short_recommendation": "Disable directory listings.",
+     "references": []
+    }
+   }
+  ],
+  "images": []
+ },
+ {
+  "format": "templates/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000001011",
+  "tags": [
+   "web",
+   "axiom-starter",
+   "axiom-starter:open-redirect"
+  ],
+  "translations": [
+   {
+    "id": "a3c0e1f2-0000-4000-8000-000000002011",
+    "is_main": true,
+    "language": "en-US",
+    "status": "finished",
+    "data": {
+     "title": "Open redirect",
+     "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
+     "cwe": "CWE-601",
+     "summary": "The application redirects to any address taken from a parameter.",
+     "description": "`TODO?redirect=https://attacker.example` forwards the user to the external site.",
+     "impact": "Phishing links can start with the trusted domain; in OAuth flows tokens may leak.",
+     "recommendation": "Redirect only to relative paths or to an allow list of destinations.",
+     "short_recommendation": "Allow only known redirect targets.",
+     "references": [
+      "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"
+     ]
+    }
+   }
+  ],
+  "images": []
+ }
+]

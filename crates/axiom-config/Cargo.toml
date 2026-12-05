@@ -1,0 +1,13 @@
+[package]
+publish = false
+name = "axiom-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-fields.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+dotenvy.workspace = true

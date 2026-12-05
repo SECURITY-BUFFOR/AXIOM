@@ -1,0 +1,79 @@
+{
+  "format": "projecttypes/v2",
+  "id": "a3c0e1f2-0000-4000-8000-000000000001",
+  "name": "AXIOM Standard Report",
+  "language": "en-US",
+  "status": "finished",
+  "tags": ["axiom", "starter"],
+  "report_sections": [
+    {"id": "executive_summary", "label": "Management Summary", "fields": [
+      {"id": "title", "type": "string", "label": "Report title", "origin": "core", "default": "Penetration Test Report", "required": true, "spellcheck": true},
+      {"id": "customer", "type": "string", "label": "Customer", "origin": "custom", "default": "TODO: Customer name", "required": true, "spellcheck": false},
+      {"id": "report_date", "type": "date", "label": "Report date", "origin": "custom", "default": null, "required": false},
+      {"id": "executive_summary", "type": "markdown", "label": "Management summary", "origin": "predefined", "default": "TODO: Results for decision makers: what was tested, the overall security level, the most important findings and the next steps.", "required": true}
+    ]},
+    {"id": "scope", "label": "Scope and Approach", "fields": [
+      {"id": "scope", "type": "markdown", "label": "Scope", "origin": "predefined", "default": "TODO: Systems, applications and networks in scope, and what was explicitly excluded.", "required": true},
+      {"id": "start_date", "type": "date", "label": "Start date", "origin": "predefined", "default": null, "required": true},
+      {"id": "end_date", "type": "date", "label": "End date", "origin": "predefined", "default": null, "required": true},
+      {"id": "duration", "type": "string", "label": "Effort", "origin": "predefined", "default": "TODO: person days", "required": false, "spellcheck": false},
+      {"id": "test_type", "type": "enum", "label": "Approach", "origin": "custom", "default": "greybox", "required": true, "choices": [
+        {"value": "blackbox", "label": "Black box (no prior information)"},
+        {"value": "greybox", "label": "Grey box (documentation and test accounts)"},
+        {"value": "whitebox", "label": "White box (source code and configuration)"}
+      ]},
+      {"id": "methodology", "type": "markdown", "label": "Methodology", "origin": "custom", "default": "Testing followed established methodologies (OWASP Web Security Testing Guide, PTES) and combined automated scans with manual verification and exploitation.", "required": false}
+    ]},
+    {"id": "appendix", "label": "Appendix", "fields": [
+      {"id": "appendix", "type": "markdown", "label": "Appendix", "origin": "custom", "default": null, "required": false}
+    ]}
+  ],
+  "finding_fields": [
+    {"id": "title", "type": "string", "label": "Title", "origin": "core", "default": "TODO: Finding title", "required": true, "spellcheck": true},
+    {"id": "cvss", "type": "cvss", "label": "CVSS", "origin": "predefined", "default": "n/a", "required": true, "cvss_version": null},
+    {"id": "cwe", "type": "cwe", "label": "CWE", "origin": "custom", "default": null, "required": false},
+    {"id": "affected_components", "type": "list", "label": "Affected components", "origin": "predefined", "default": null, "required": true,
+     "items": {"id": "", "type": "string", "label": "Component", "origin": "predefined", "default": "TODO: affected component", "required": true, "spellcheck": false}},
+    {"id": "summary", "type": "markdown", "label": "Summary", "origin": "predefined", "default": "TODO: One paragraph for non-specialists.", "required": true},
+    {"id": "short_recommendation", "type": "string", "label": "Short recommendation", "origin": "custom", "default": "TODO: one sentence", "required": true, "spellcheck": true},
+    {"id": "description", "type": "markdown", "label": "Technical description", "origin": "predefined", "default": "TODO: What was found, where, how it can be exploited, with evidence.", "required": true},
+    {"id": "impact", "type": "markdown", "label": "Impact", "origin": "predefined", "default": "TODO: Consequences of a successful attack.", "required": true},
+    {"id": "recommendation", "type": "markdown", "label": "Recommendation", "origin": "predefined", "default": "TODO: How to fix it, and how to verify the fix.", "required": true},
+    {"id": "references", "type": "list", "label": "References", "origin": "predefined", "default": null, "required": false,
+     "items": {"id": "", "type": "string", "label": "Reference", "origin": "predefined", "default": null, "required": true, "spellcheck": false}}
+  ],
+  "finding_ordering": [{"field": "cvss", "order": "desc"}, {"field": "title", "order": "asc"}],
+  "finding_grouping": null,
+  "default_notes": [
+    {"id": "a3c0e1f2-0000-4000-8000-000000000101", "parent": null, "order": 1, "checked": null, "icon_emoji": "🗂️", "title": "Engagement", "text": "## Contacts\n\n| Role | Name | Phone |\n|------|------|-------|\n| Customer contact | | |\n| Emergency contact | | |\n\n## Access\n\nVPN, test accounts, source IPs to whitelist."},
+    {"id": "a3c0e1f2-0000-4000-8000-000000000102", "parent": null, "order": 2, "checked": null, "icon_emoji": "✅", "title": "Checklist", "text": ""},
+    {"id": "a3c0e1f2-0000-4000-8000-000000000103", "parent": "a3c0e1f2-0000-4000-8000-000000000102", "order": 1, "checked": false, "icon_emoji": null, "title": "Kick-off held, scope and rules of engagement signed", "text": ""},
+    {"id": "a3c0e1f2-0000-4000-8000-000000000104", "parent": "a3c0e1f2-0000-4000-8000-000000000102", "order": 2, "checked": false, "icon_emoji": null, "title": "Test accounts working", "text": ""},
+    {"id": "a3c0e1f2-0000-4000-8000-000000000105", "parent": "a3c0e1f2-0000-4000-8000-000000000102", "order": 3, "checked": false, "icon_emoji": null, "title": "Critical findings reported immediately", "text": ""},
+    {"id": "a3c0e1f2-0000-4000-8000-000000000106", "parent": "a3c0e1f2-0000-4000-8000-000000000102", "order": 4, "checked": false, "icon_emoji": null, "title": "Test data and accounts cleaned up", "text": ""},
+    {"id": "a3c0e1f2-0000-4000-8000-000000000107", "parent": null, "order": 3, "checked": null, "icon_emoji": "🔎", "title": "Recon", "text": "Paste tool output here; the AI assistant and the report can refer to it."}
+  ],
+  "report_preview_data": {
+    "report": {
+      "title": "Penetration Test Report", "customer": "Example Corp", "report_date": "2026-03-20",
+      "executive_summary": "Example Corp's web shop was tested from **9 to 13 March 2026**. The application is protected well against common attacks; one **high** finding allows reading other customers' orders and should be fixed first.",
+      "scope": "* https://shop.example.test (web application and API)\n* Two customer accounts and one administrator account were provided.",
+      "start_date": "2026-03-09", "end_date": "2026-03-13", "duration": "5 person days", "test_type": "greybox",
+      "methodology": "Manual testing following the OWASP Web Security Testing Guide, supported by automated scans.",
+      "appendix": null
+    },
+    "findings": [
+      {"id": "a3c0e1f2-0000-4000-8000-000000000201", "title": "Access to other customers' orders (IDOR)", "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N", "cwe": "CWE-639",
+       "affected_components": ["https://shop.example.test/api/orders/{id}"], "summary": "Logged-in customers can read any order by changing its number.",
+       "short_recommendation": "Check order ownership on the server for every request.",
+       "description": "The endpoint returns an order for any `id` without checking that it belongs to the session's customer:\n\n```http\nGET /api/orders/10042 HTTP/1.1\nCookie: session=…customer B…\n```",
+       "impact": "Names, addresses and order histories of all customers can be read.", "recommendation": "Authorise every object access on the server side.",
+       "references": ["https://owasp.org/Top10/A01_2021-Broken_Access_Control/"]},
+      {"id": "a3c0e1f2-0000-4000-8000-000000000202", "title": "Missing HTTP security headers", "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N", "cwe": "CWE-693",
+       "affected_components": ["https://shop.example.test"], "summary": "Browser protections such as HSTS are not enabled.", "short_recommendation": "Send the recommended security headers.",
+       "description": "Responses lack `Strict-Transport-Security` and `Content-Security-Policy`.", "impact": "Other attacks become easier to exploit.",
+       "recommendation": "Configure the headers in the web server.", "references": []}
+    ]
+  },
+  "assets": []
+}

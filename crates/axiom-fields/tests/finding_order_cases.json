@@ -1,0 +1,1357 @@
+{
+ "finding_fields": [
+  {
+   "id": "title",
+   "type": "string",
+   "label": "Title"
+  },
+  {
+   "id": "cvss",
+   "type": "cvss",
+   "label": "CVSS"
+  },
+  {
+   "id": "found",
+   "type": "date",
+   "label": "Found"
+  },
+  {
+   "id": "count",
+   "type": "number",
+   "label": "Count"
+  },
+  {
+   "id": "fixed",
+   "type": "boolean",
+   "label": "Fixed"
+  },
+  {
+   "id": "kind",
+   "type": "enum",
+   "label": "Kind",
+   "choices": [
+    {
+     "value": "web",
+     "label": "Web"
+    },
+    {
+     "value": "net",
+     "label": "Network"
+    },
+    {
+     "value": "mob",
+     "label": "Mobile"
+    }
+   ]
+  },
+  {
+   "id": "owner",
+   "type": "user",
+   "label": "Owner"
+  },
+  {
+   "id": "notes",
+   "type": "markdown",
+   "label": "Notes"
+  },
+  {
+   "id": "area",
+   "type": "combobox",
+   "label": "Area"
+  }
+ ],
+ "cases": [
+  {
+   "name": "string asc, case-insensitive",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:01Z",
+     "data": {
+      "title": "b"
+     }
+    },
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:02Z",
+     "data": {
+      "title": "A"
+     }
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:03Z",
+     "data": {
+      "title": "c"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "string desc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:04Z",
+     "data": {
+      "title": "b"
+     }
+    },
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:05Z",
+     "data": {
+      "title": "A"
+     }
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:06Z",
+     "data": {
+      "title": "c"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "c",
+      "b",
+      "a"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "cvss desc, no score lowest",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "cvss",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "x",
+     "created": "2026-01-01T00:00:07Z",
+     "data": {
+      "cvss": "n/a"
+     }
+    },
+    {
+     "id": "hi",
+     "created": "2026-01-01T00:00:08Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+     }
+    },
+    {
+     "id": "mid",
+     "created": "2026-01-01T00:00:09Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "hi",
+      "mid",
+      "x"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "cvss asc, no score lowest",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "cvss",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "hi",
+     "created": "2026-01-01T00:00:10Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+     }
+    },
+    {
+     "id": "x",
+     "created": "2026-01-01T00:00:11Z",
+     "data": {
+      "cvss": "garbage"
+     }
+    },
+    {
+     "id": "mid",
+     "created": "2026-01-01T00:00:12Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "x",
+      "mid",
+      "hi"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "date asc, missing last",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "found",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "feb",
+     "created": "2026-01-01T00:00:13Z",
+     "data": {
+      "found": "2026-02-01"
+     }
+    },
+    {
+     "id": "none",
+     "created": "2026-01-01T00:00:14Z",
+     "data": {
+      "found": null
+     }
+    },
+    {
+     "id": "dec",
+     "created": "2026-01-01T00:00:15Z",
+     "data": {
+      "found": "2025-12-31"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "dec",
+      "feb",
+      "none"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "date desc, missing first",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "found",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "feb",
+     "created": "2026-01-01T00:00:16Z",
+     "data": {
+      "found": "2026-02-01"
+     }
+    },
+    {
+     "id": "none",
+     "created": "2026-01-01T00:00:17Z",
+     "data": {}
+    },
+    {
+     "id": "dec",
+     "created": "2026-01-01T00:00:18Z",
+     "data": {
+      "found": "2025-12-31"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "none",
+      "feb",
+      "dec"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "number asc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "count",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "ten",
+     "created": "2026-01-01T00:00:19Z",
+     "data": {
+      "count": 10
+     }
+    },
+    {
+     "id": "two",
+     "created": "2026-01-01T00:00:20Z",
+     "data": {
+      "count": 2
+     }
+    },
+    {
+     "id": "big",
+     "created": "2026-01-01T00:00:21Z",
+     "data": {
+      "count": 33
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "two",
+      "ten",
+      "big"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "number desc, missing first",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "count",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "ten",
+     "created": "2026-01-01T00:00:22Z",
+     "data": {
+      "count": 10
+     }
+    },
+    {
+     "id": "none",
+     "created": "2026-01-01T00:00:23Z",
+     "data": {
+      "count": null
+     }
+    },
+    {
+     "id": "big",
+     "created": "2026-01-01T00:00:24Z",
+     "data": {
+      "count": 33
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "none",
+      "big",
+      "ten"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "boolean asc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "fixed",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "t",
+     "created": "2026-01-01T00:00:25Z",
+     "data": {
+      "fixed": true
+     }
+    },
+    {
+     "id": "f",
+     "created": "2026-01-01T00:00:26Z",
+     "data": {
+      "fixed": false
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "f",
+      "t"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "boolean desc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "fixed",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "f",
+     "created": "2026-01-01T00:00:27Z",
+     "data": {
+      "fixed": false
+     }
+    },
+    {
+     "id": "t",
+     "created": "2026-01-01T00:00:28Z",
+     "data": {
+      "fixed": true
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "t",
+      "f"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "enum asc by choice position",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "kind",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "m",
+     "created": "2026-01-01T00:00:29Z",
+     "data": {
+      "kind": "mob"
+     }
+    },
+    {
+     "id": "w",
+     "created": "2026-01-01T00:00:30Z",
+     "data": {
+      "kind": "web"
+     }
+    },
+    {
+     "id": "n",
+     "created": "2026-01-01T00:00:31Z",
+     "data": {
+      "kind": "net"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "w",
+      "n",
+      "m"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "enum desc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "kind",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "w",
+     "created": "2026-01-01T00:00:32Z",
+     "data": {
+      "kind": "web"
+     }
+    },
+    {
+     "id": "m",
+     "created": "2026-01-01T00:00:33Z",
+     "data": {
+      "kind": "mob"
+     }
+    },
+    {
+     "id": "n",
+     "created": "2026-01-01T00:00:34Z",
+     "data": {
+      "kind": "net"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "m",
+      "n",
+      "w"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "markdown and combobox case-insensitive",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "area",
+      "order": "asc"
+     },
+     {
+      "field": "notes",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "a2",
+     "created": "2026-01-01T00:00:35Z",
+     "data": {
+      "area": "api",
+      "notes": "alpha"
+     }
+    },
+    {
+     "id": "a1",
+     "created": "2026-01-01T00:00:36Z",
+     "data": {
+      "area": "API",
+      "notes": "Beta"
+     }
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:37Z",
+     "data": {
+      "area": "Backend",
+      "notes": "x"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "a1",
+      "a2",
+      "b"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "user by display name",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "owner",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "z",
+     "created": "2026-01-01T00:00:38Z",
+     "data": {
+      "owner": "u1"
+     }
+    },
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:39Z",
+     "data": {
+      "owner": "u2"
+     }
+    },
+    {
+     "id": "none",
+     "created": "2026-01-01T00:00:40Z",
+     "data": {}
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "a",
+      "z",
+      "none"
+     ]
+    ]
+   ],
+   "users": {
+    "u1": "Zoe Zimmer",
+    "u2": "adam Ant",
+    "u3": "Mia Moll"
+   }
+  },
+  {
+   "name": "severity pseudo field desc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "severity",
+      "order": "desc"
+     },
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "low",
+     "created": "2026-01-01T00:00:41Z",
+     "data": {
+      "title": "a",
+      "cvss": "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:U/C:L/I:N/A:N"
+     }
+    },
+    {
+     "id": "crit",
+     "created": "2026-01-01T00:00:42Z",
+     "data": {
+      "title": "b",
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+     }
+    },
+    {
+     "id": "high",
+     "created": "2026-01-01T00:00:43Z",
+     "data": {
+      "title": "c",
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "crit",
+      "high",
+      "low"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "ties keep creation order",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "second",
+     "created": "2026-01-02T00:00:00Z",
+     "data": {
+      "title": "same"
+     }
+    },
+    {
+     "id": "first",
+     "created": "2026-01-01T00:00:00Z",
+     "data": {
+      "title": "same"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "first",
+      "second"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "several specs",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "cvss",
+      "order": "desc"
+     },
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:46Z",
+     "data": {
+      "title": "B",
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+     }
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:47Z",
+     "data": {
+      "title": "C"
+     }
+    },
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:48Z",
+     "data": {
+      "title": "a",
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "a",
+      "b",
+      "c"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "manual order wins",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": true,
+   "findings": [
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:49Z",
+     "data": {
+      "title": "a"
+     },
+     "order": 2
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:50Z",
+     "data": {
+      "title": "b"
+     },
+     "order": 1
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:51Z",
+     "data": {
+      "title": "c"
+     },
+     "order": 3
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "b",
+      "a",
+      "c"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "manual ties broken by specs",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": true,
+   "findings": [
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:52Z",
+     "data": {
+      "title": "a"
+     },
+     "order": 1
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:53Z",
+     "data": {
+      "title": "b"
+     },
+     "order": 1
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:54Z",
+     "data": {
+      "title": "c"
+     },
+     "order": 0
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "c",
+      "b",
+      "a"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "no ordering uses stored order",
+   "design": {
+    "finding_ordering": [],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:55Z",
+     "data": {},
+     "order": 3
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:56Z",
+     "data": {},
+     "order": 1
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:57Z",
+     "data": {},
+     "order": 2
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "b",
+      "c",
+      "a"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group by enum",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "kind",
+      "order": "asc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "n2",
+     "created": "2026-01-01T00:00:58Z",
+     "data": {
+      "title": "b",
+      "kind": "net"
+     }
+    },
+    {
+     "id": "w",
+     "created": "2026-01-01T00:00:59Z",
+     "data": {
+      "title": "z",
+      "kind": "web"
+     }
+    },
+    {
+     "id": "n1",
+     "created": "2026-01-01T00:00:60Z",
+     "data": {
+      "title": "a",
+      "kind": "net"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "Web",
+     [
+      "w"
+     ]
+    ],
+    [
+     "Network",
+     [
+      "n1",
+      "n2"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group by cvss level desc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "cvss",
+      "order": "desc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "cvss",
+      "order": "desc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "x",
+     "created": "2026-01-01T00:00:61Z",
+     "data": {
+      "cvss": "n/a"
+     }
+    },
+    {
+     "id": "m",
+     "created": "2026-01-01T00:00:62Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N"
+     }
+    },
+    {
+     "id": "c1",
+     "created": "2026-01-01T00:00:63Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+     }
+    },
+    {
+     "id": "c2",
+     "created": "2026-01-01T00:00:64Z",
+     "data": {
+      "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "Critical",
+     [
+      "c2",
+      "c1"
+     ]
+    ],
+    [
+     "Medium",
+     [
+      "m"
+     ]
+    ],
+    [
+     "Info",
+     [
+      "x"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group by user",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "owner",
+      "order": "asc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "z1",
+     "created": "2026-01-01T00:00:65Z",
+     "data": {
+      "title": "b",
+      "owner": "u1"
+     }
+    },
+    {
+     "id": "a1",
+     "created": "2026-01-01T00:00:66Z",
+     "data": {
+      "title": "a",
+      "owner": "u2"
+     }
+    },
+    {
+     "id": "z2",
+     "created": "2026-01-01T00:00:67Z",
+     "data": {
+      "title": "a",
+      "owner": "u1"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "adam Ant",
+     [
+      "a1"
+     ]
+    ],
+    [
+     "Zoe Zimmer",
+     [
+      "z2",
+      "z1"
+     ]
+    ]
+   ],
+   "users": {
+    "u1": "Zoe Zimmer",
+    "u2": "adam Ant",
+    "u3": "Mia Moll"
+   }
+  },
+  {
+   "name": "group with empty values last in asc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "kind",
+      "order": "asc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "e",
+     "created": "2026-01-01T00:00:68Z",
+     "data": {
+      "title": "e"
+     }
+    },
+    {
+     "id": "m",
+     "created": "2026-01-01T00:00:69Z",
+     "data": {
+      "title": "m",
+      "kind": "mob"
+     }
+    },
+    {
+     "id": "w",
+     "created": "2026-01-01T00:00:70Z",
+     "data": {
+      "title": "w",
+      "kind": "web"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "Web",
+     [
+      "w"
+     ]
+    ],
+    [
+     "Mobile",
+     [
+      "m"
+     ]
+    ],
+    [
+     "",
+     [
+      "e"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group with empty values first in desc",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "kind",
+      "order": "desc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "e",
+     "created": "2026-01-01T00:00:71Z",
+     "data": {
+      "title": "e"
+     }
+    },
+    {
+     "id": "m",
+     "created": "2026-01-01T00:00:72Z",
+     "data": {
+      "title": "m",
+      "kind": "mob"
+     }
+    },
+    {
+     "id": "w",
+     "created": "2026-01-01T00:00:73Z",
+     "data": {
+      "title": "w",
+      "kind": "web"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "e"
+     ]
+    ],
+    [
+     "Mobile",
+     [
+      "m"
+     ]
+    ],
+    [
+     "Web",
+     [
+      "w"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group by string value",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "area",
+      "order": "asc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "b",
+     "created": "2026-01-01T00:00:74Z",
+     "data": {
+      "title": "b",
+      "area": "db"
+     }
+    },
+    {
+     "id": "a",
+     "created": "2026-01-01T00:00:75Z",
+     "data": {
+      "title": "a",
+      "area": "api"
+     }
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:00:76Z",
+     "data": {
+      "title": "c",
+      "area": "db"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "api",
+     [
+      "a"
+     ]
+    ],
+    [
+     "db",
+     [
+      "b",
+      "c"
+     ]
+    ]
+   ]
+  }
+ ]
+}

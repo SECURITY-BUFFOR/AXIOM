@@ -1,0 +1,25 @@
+{
+  "name": "@axiom/markdown",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AXIOM markdown dialect: one converter with a render mode (report templates) and a preview mode (web editor).",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "highlight.js": "^11.11.1",
+    "katex": "^0.19.1",
+    "markdown-it": "^15.0.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,145 @@
+// AXIOM interface: type, spacing and shared utility classes. Colours come from the Vuetify
+// theme (plugins/vuetify.ts) so light and dark stay in one place.
+
+:root {
+  --ax-font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ax-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ax-topbar: 48px;
+  --ax-line: rgba(var(--v-border-color), var(--v-border-opacity));
+  --ax-hover: rgba(var(--v-theme-on-surface), 0.05);
+  --ax-selected: rgba(var(--v-theme-primary), 0.12);
+  --ax-radius-sm: 4px;
+  --ax-radius: 6px;
+}
+
+html, body, #app { height: 100%; }
+body { margin: 0; }
+html { overflow-y: auto; }
+
+// Overlays (dialogs, menus, tooltips) are rendered outside .v-application, so the type is set
+// on them as well; otherwise they fall back to the framework's default font.
+body, .v-overlay-container, .v-application {
+  font-family: var(--ax-font);
+  font-size: 14px;
+  line-height: 1.5;
+  font-feature-settings: 'kern', 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+.v-application [class*='text-'], .v-overlay-container [class*='text-'] { font-family: var(--ax-font) !important; }
+.v-application .mono, .v-application code, .v-application pre, .v-overlay-container .mono, .v-overlay-container code { font-family: var(--ax-mono) !important; }
+
+// Sentence case everywhere: buttons and tabs read as plain words.
+.v-btn, .v-tab { text-transform: none !important; letter-spacing: 0 !important; font-weight: 500; }
+.v-btn--size-small { font-size: 13px; }
+.v-list-subheader { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.6); min-height: 32px !important; }
+.v-list-item-title { font-size: 14px; line-height: 1.35; }
+.v-card-title { font-size: 18px; font-weight: 600; letter-spacing: 0; line-height: 1.35; }
+.v-tooltip > .v-overlay__content { font-size: 12px; padding: 4px 8px; }
+.v-field { font-size: 14px; }
+.v-label { font-size: 14px; }
+
+// Type scale (14px base, 1.25 ratio)
+.ax-h1 { font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.ax-h2 { font-size: 18px; line-height: 1.3; font-weight: 600; margin: 0; }
+.ax-h3 { font-size: 15px; line-height: 1.35; font-weight: 600; margin: 0; }
+.ax-label { font-size: 12px; line-height: 1.3; font-weight: 500; color: rgba(var(--v-theme-on-surface), 0.62); }
+.ax-meta { font-size: 13px; color: rgba(var(--v-theme-on-surface), 0.62); }
+
+// Visible keyboard focus everywhere (pointer clicks stay quiet).
+:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+
+// Thin, theme-aware scrollbars
+* { scrollbar-width: thin; scrollbar-color: rgba(var(--v-theme-on-surface), 0.22) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+// Page containers
+.page { padding: 24px 32px 64px; max-width: 1680px; }
+.page-narrow { max-width: 880px; }
+@media (max-width: 700px) { .page { padding: 16px 16px 48px; } }
+.page-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+
+// Utilities kept from earlier pages
+.mono { font-family: var(--ax-mono); }
+.code-editor textarea { font-family: var(--ax-mono); font-size: 13px; line-height: 1.55; white-space: pre; }
+.field-group { border-left: 2px solid rgba(var(--v-theme-primary), 0.35); padding-left: 14px; margin: 8px 0 16px; }
+.list-row { cursor: pointer; }
+.muted { color: rgba(var(--v-theme-on-surface), 0.62); }
+.saving-indicator { font-size: 12px; }
+.ax-divider-v { width: 1px; align-self: stretch; background: var(--ax-line); }
+
+// Severity: the dot/spine colour for a finding row, badge for scores
+.sev-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.sev-badge {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 20px; padding: 0 6px;
+  border-radius: var(--ax-radius-sm); font: 600 12px/1 var(--ax-mono); color: #fff;
+}
+@each $level in critical, high, medium, low, info {
+  .sev-bg-#{$level} { background: rgb(var(--v-theme-sev-#{$level})); }
+  .sev-fg-#{$level} { color: rgb(var(--v-theme-sev-#{$level})); }
+  .sev-border-#{$level} { border-color: rgb(var(--v-theme-sev-#{$level})) !important; }
+}
+.sev-bg-low { color: #1b1d22; }
+
+// Panel resize handle (shared by the workspace layouts)
+.ax-resizer {
+  width: 6px; margin: 0 -3px; flex-shrink: 0; cursor: col-resize; position: relative; z-index: 2;
+  &::after { content: ''; position: absolute; inset: 0 2px; background: transparent; transition: background 0.15s; }
+  &:hover::after, &.ax-resizer--active::after { background: rgba(var(--v-theme-primary), 0.5); }
+}
+
+// Markdown preview (editor preview pane, chat, comments)
+.markdown-preview { font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown-preview > :first-child { margin-top: 0; }
+.markdown-preview h1, .markdown-preview h2, .markdown-preview h3 { font-weight: 600; line-height: 1.3; margin: 1.2em 0 0.5em; }
+.markdown-preview h1 { font-size: 1.5em; }
+.markdown-preview h2 { font-size: 1.3em; }
+.markdown-preview h3 { font-size: 1.12em; }
+.markdown-preview p, .markdown-preview ul, .markdown-preview ol { margin: 0 0 0.8em; }
+.markdown-preview ul, .markdown-preview ol { padding-left: 1.5em; }
+// Task lists (S03): the checkbox replaces the bullet.
+.markdown-preview li.task-list-item { list-style: none; }
+.markdown-preview li.task-list-item .task-list-item-checkbox { margin: 0 0.45em 0 -1.35em; vertical-align: -0.1em; }
+.markdown-preview blockquote { margin: 0 0 0.8em; padding: 0.1em 0.9em; border-left: 3px solid var(--ax-line); color: rgba(var(--v-theme-on-surface), 0.75); }
+.markdown-preview pre { background: rgba(var(--v-theme-on-surface), 0.05); padding: 10px 14px; border-radius: var(--ax-radius); overflow-x: auto; }
+.markdown-preview code { font-family: var(--ax-mono); font-size: 0.88em; }
+.markdown-preview :not(pre) > code { background: rgba(var(--v-theme-on-surface), 0.07); padding: 0.1em 0.35em; border-radius: 3px; }
+.markdown-preview a { color: rgb(var(--v-theme-primary)); }
+.markdown-preview img { max-width: 100%; }
+.markdown-preview table { border-collapse: collapse; margin: 0 0 0.8em; }
+.markdown-preview td, .markdown-preview th { border: 1px solid var(--ax-line); padding: 4px 8px; }
+.markdown-preview th { background: rgba(var(--v-theme-on-surface), 0.04); font-weight: 600; }
+.markdown-preview .mermaid-preview { text-align: center; margin: 8px 0; }
+.markdown-preview .mermaid-preview svg { max-width: 100%; height: auto; }
+.markdown-preview .mermaid-error { border-left: 3px solid rgb(var(--v-theme-error)); }
+.markdown-preview .template-variable { font-family: var(--ax-mono); color: rgb(var(--v-theme-primary)); }
+.markdown-preview .todo, .todo-chip { background: rgb(var(--v-theme-sev-critical)); color: #fff; border-radius: 3px; padding: 0 0.25em; font-weight: 600; }
+.markdown-preview .math-display { overflow-x: auto; margin: 8px 0; }
+.plugin-iframe { border: 0; width: 100%; height: calc(100vh - var(--ax-topbar)); display: block; background: transparent; }
+
+// Data tables on pages: one surface with a hairline border, quiet header, row hover.
+.ax-table.v-table { background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); border-radius: var(--ax-radius); overflow: hidden; }
+.ax-table.v-table > .v-table__wrapper > table > thead > tr > th { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.6); white-space: nowrap; height: 40px; }
+.ax-table.v-table > .v-table__wrapper > table > tbody > tr > td { height: 48px; }
+.ax-table.v-table > .v-table__wrapper > table > tbody > tr:hover > td { background: var(--ax-hover); }
+
+// Empty states: say what is missing and what to do.
+.ax-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 48px 16px; color: rgba(var(--v-theme-on-surface), 0.72); }
+
+// A titled block inside a card.
+.ax-section-title { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.ax-two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .ax-two-col { grid-template-columns: minmax(0, 1fr); } }
+
+// Dialog cards float above the page: no border, a real shadow.
+.v-overlay__content > .v-card { border: 0 !important; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28) !important; }
+.v-overlay__content > .v-card > .v-card-item { padding: 20px 24px 8px; }
+.v-overlay__content > .v-card > .v-card-text { padding: 12px 24px 8px !important; }
+.v-overlay__content > .v-card > .v-card-actions { padding: 8px 16px 16px; }
+
+// TODO markers in plain text fields (see util/todoHighlight.ts): the mirror sits under the input.
+.todo-mirror { position: absolute; z-index: 0; overflow: hidden; color: transparent; pointer-events: none; border-color: transparent; border-style: solid; margin: 0; }
+.todo-mirror mark { color: transparent; background: rgba(var(--v-theme-sev-critical), 0.22); border-bottom: 2px solid rgb(var(--v-theme-sev-critical)); border-radius: 2px; }
+.todo-field { position: relative; z-index: 1; background: transparent !important; }

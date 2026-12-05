@@ -1,0 +1,23 @@
+/target
+/data
+/deploy/app.env
+/deploy/.env
+/deploy/dev.env
+/deploy/dev.env.tmp
+/web/**/node_modules
+/web/**/dist
+/web/dist
+*.log
+.env
+.DS_Store
+web/node_modules/
+web/app/node_modules/
+web/dist/
+plugins/*/backend/target/
+/web/test-results
+/web/playwright-report
+__pycache__/
+*.pyc
+
+# internal planning notes, kept out of the repository
+/PLAN.md

@@ -1,0 +1,124 @@
+<template>
+  <div class="page page-narrow">
+    <div class="d-flex align-center mb-4">
+      <h1 class="ax-h1">{{ isNew ? 'New user' : form.username }}</h1>
+      <v-spacer />
+      <save-state v-if="!isNew" :state="save.state.value" />
+    </div>
+    <user-form :form="form" :can-edit="canManage" :can-edit-roles="canManage" show-roles />
+    <v-card v-if="isNew" class="pa-4 mb-4">
+      <v-text-field v-model="password" label="Initial password" type="password" autocomplete="new-password" hint="Leave empty to require SSO login" persistent-hint />
+    </v-card>
+    <user-credentials v-if="!isNew && canManage && formRef" ref="credentials" :user-id="userId" :is-superuser="!!form.is_superuser" />
+    <v-card v-if="!isNew && canManage" class="pa-4">
+      <div class="text-subtitle-1 mb-2">Actions</div>
+      <div class="d-flex flex-wrap" style="gap: 8px">
+        <v-dialog v-model="pwDialog" max-width="400">
+          <template #activator="{ props: p }"><v-btn v-bind="p" variant="tonal" prepend-icon="mdi-key">Reset password</v-btn></template>
+          <v-card>
+            <v-card-title>Reset password</v-card-title>
+            <v-card-text><v-text-field v-model="password" label="New password" type="password" autofocus /></v-card-text>
+            <v-card-actions><v-spacer /><v-btn variant="text" @click="pwDialog = false">Cancel</v-btn><v-btn color="primary" :disabled="!password" @click="resetPassword">Set</v-btn></v-card-actions>
+          </v-card>
+        </v-dialog>
+        <confirm-dialog title="Reset MFA?" text="All second factors of this user are removed." button-text="Reset" :action="resetMfa">
+          <template #activator="{ props: p }"><v-btn v-bind="p" variant="tonal" prepend-icon="mdi-two-factor-authentication">Reset MFA</v-btn></template>
+        </confirm-dialog>
+        <confirm-dialog title="Delete user?" :text="`${form.username} is removed from all projects.`" button-text="Delete" :action="remove">
+          <template #activator="{ props: p }"><v-btn v-bind="p" variant="tonal" color="error" prepend-icon="mdi-delete">Delete</v-btn></template>
+        </confirm-dialog>
+      </div>
+    </v-card>
+    <div v-if="isNew" class="d-flex mt-4">
+      <v-spacer />
+      <v-btn variant="text" :to="{ name: 'users' }">Cancel</v-btn>
+      <v-btn color="primary" class="ml-2" :loading="busy" :disabled="!form.username" @click="create">Create</v-btn>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { api } from '@/api/client';
+import type { User } from '@/api/types';
+import { useAuthStore } from '@/stores/auth';
+import { useToastStore } from '@/stores/toast';
+import { useAutoSave } from '@/composables/autosave';
+import SaveState from '@/components/SaveState.vue';
+import UserForm from '@/components/UserForm.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import UserCredentials from '@/components/UserCredentials.vue';
+
+type Form = Partial<User> & Record<string, unknown>;
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const toast = useToastStore();
+const isNew = computed(() => route.name === 'user-new');
+const userId = computed(() => String(route.params.userId || ''));
+const canManage = computed(() => auth.can.userManager || auth.can.admin);
+const form = ref<Form>({ username: '', email: '', is_active: true, is_superuser: false, is_project_admin: false, is_designer: false, is_template_editor: false, is_user_manager: false, is_guest: false, is_system_user: false, is_global_archiver: false });
+const formRef = ref<Form | null>(null);
+const password = ref('');
+const pwDialog = ref(false);
+const busy = ref(false);
+
+const EDITABLE: (keyof User)[] = ['username', 'email', 'phone', 'mobile', 'title_before', 'first_name', 'middle_name', 'last_name', 'title_after', 'is_active', 'is_superuser', 'is_project_admin', 'is_designer', 'is_template_editor', 'is_user_manager', 'is_guest', 'is_system_user', 'is_global_archiver'];
+const pickEditable = (u: User): Form => Object.fromEntries(EDITABLE.map((k) => [k, u[k]])) as Form;
+
+const save = useAutoSave(formRef, async (f) => pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${userId.value}/`, f)), { readonly: computed(() => !canManage.value) });
+
+onMounted(async () => {
+  if (isNew.value) return;
+  try {
+    const u = await api<User>('GET', `/api/v1/pentestusers/${userId.value}/`);
+    form.value = pickEditable(u);
+    formRef.value = form.value;
+  } catch (e) {
+    toast.error(e);
+    await router.replace({ name: 'users' });
+  }
+});
+
+async function create() {
+  busy.value = true;
+  try {
+    const u = await api<User>('POST', '/api/v1/pentestusers/', { ...form.value, password: password.value || null });
+    await router.push({ name: 'user', params: { userId: u.id } });
+  } catch (e) {
+    toast.error(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function resetPassword() {
+  try {
+    await api('POST', `/api/v1/pentestusers/${userId.value}/reset-password/`, { password: password.value });
+    toast.success('Password set');
+    pwDialog.value = false;
+    password.value = '';
+  } catch (e) {
+    toast.error(e);
+  }
+}
+const credentials = ref<{ load: () => Promise<void> } | null>(null);
+async function resetMfa() {
+  try {
+    const methods = await api<{ id: string }[]>('GET', `/api/v1/pentestusers/${userId.value}/mfa/`);
+    for (const m of methods) await api('DELETE', `/api/v1/pentestusers/${userId.value}/mfa/${m.id}/`);
+    await credentials.value?.load();
+    toast.success('MFA reset');
+  } catch (e) {
+    toast.error(e);
+  }
+}
+async function remove() {
+  try {
+    await api('DELETE', `/api/v1/pentestusers/${userId.value}/`);
+    await router.push({ name: 'users' });
+  } catch (e) {
+    toast.error(e);
+  }
+}
+</script>

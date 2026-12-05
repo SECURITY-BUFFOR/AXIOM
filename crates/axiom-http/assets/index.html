@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AXIOM</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1b2228; --bg: #f6f7f8; --muted: #5b6770; --accent: #0f6e73; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e4e9ec; --bg: #11161a; --muted: #98a5ae; --accent: #5fc3c6; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; padding: 16px; }
+  main { max-width: 36rem; }
+  h1 { font-size: 2rem; margin: 0 0 .5rem; letter-spacing: -.01em; }
+  p { color: var(--muted); }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; background: rgba(127,127,127,.15); padding: 1px 5px; border-radius: 3px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>AXIOM API is running</h1>
+  <p>The web frontend is not built into this image yet. Until then, use the API directly:</p>
+  <p><a href="/api/public/utils/healthcheck/">/api/public/utils/healthcheck/</a> · <a href="/api/public/utils/settings/">/api/public/utils/settings/</a> · <a href="/api/v1/">/api/v1/</a></p>
+  <p>Build the frontend into <code>FRONTEND_DIR</code> (default <code>./web/dist</code>) and this page is replaced by the application.</p>
+</main>
+<script>/* placeholder: nonce injection verified by the server */</script>
+</body>
+</html>

@@ -1,0 +1,576 @@
+/*
+ * AXIOM base styles for report rendering.
+ *
+ * Designs import this file with `@import "/assets/global/base.css";` and are written against the
+ * layout it produces. It is used by WeasyPrint (paged media: @page, footnotes, target-counter)
+ * and by Chromium in the browser preview, where paged-media-only declarations are ignored.
+ *
+ * Public names (keep stable): counters h1-counter..h6-counter, h1-appendix-counter..
+ * h6-appendix-counter, figure-counter, table-counter; custom properties --prefix-figure and
+ * --prefix-table; classes numbered, appendix, ref, ref-*, footnote-call-separator, markdown,
+ * markdown-inline, pagebreak, page-break, avoid-break, text-center, link-none, debug.
+ */
+
+/* ------------------------------------------------------------------------------------------
+ * Page and root text
+ * ---------------------------------------------------------------------------------------- */
+
+@page {
+  size: A4 portrait;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-family: "Noto Sans", sans-serif;
+  font-size: 11pt;
+  overflow-wrap: break-word;
+  /* No smoothing when images are scaled. The second value wins where it is supported. */
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+
+  /* Every numbering counter lives on the root, so headings, figures and tables count across the
+     whole document however deeply the template nests them. Headings reset deeper levels with
+     counter-set (below), which changes these root counters instead of opening a nested scope. */
+  counter-reset:
+    h1-counter h2-counter h3-counter h4-counter h5-counter h6-counter
+    h1-appendix-counter h2-appendix-counter h3-appendix-counter
+    h4-appendix-counter h5-appendix-counter h6-appendix-counter
+    figure-counter table-counter;
+}
+
+/* Caption prefixes by document language. :where() keeps the specificity at zero, so a design
+   can override the prefixes with a plain `:root { ... }` or `html { ... }` rule. */
+:where(:root) {
+  --prefix-figure: "Figure ";
+  --prefix-table: "Table ";
+}
+:where(:root:lang(de)) {
+  --prefix-figure: "Abbildung ";
+  --prefix-table: "Tabelle ";
+}
+:where(:root:lang(es)) {
+  --prefix-figure: "Ilustración ";
+  --prefix-table: "Tabla ";
+}
+:where(:root:lang(fr)) {
+  --prefix-figure: "Figure ";
+  --prefix-table: "Tableau ";
+}
+:where(:root:lang(pt)) {
+  --prefix-figure: "Figura ";
+  --prefix-table: "Tabela ";
+}
+:where(:root:lang(it)) {
+  --prefix-figure: "Figura ";
+  --prefix-table: "Tabella ";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Headings
+ * ---------------------------------------------------------------------------------------- */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: bold;
+  margin: 1em 0 0.4em 0;
+  break-inside: avoid;
+  break-after: avoid;
+}
+
+h1 { font-size: 2rem; }
+h2 { font-size: 1.6rem; }
+h3 { font-size: 1.4rem; }
+h4 { font-size: 1.25rem; }
+h5 { font-size: 1.1rem; }
+h6 { font-size: 1rem; }
+
+/* ------------------------------------------------------------------------------------------
+ * Block spacing
+ * ---------------------------------------------------------------------------------------- */
+
+p,
+ul,
+ol,
+blockquote,
+table,
+pre,
+.markdown,
+.math-display {
+  margin: 0 0 0.8em 0;
+  padding: 0;
+}
+
+p:last-child,
+ul:last-child,
+ol:last-child,
+blockquote:last-child,
+table:last-child,
+pre:last-child,
+.markdown:last-child,
+.math-display:last-child {
+  margin-bottom: 0;
+}
+
+blockquote {
+  background-color: #f9f9f9;
+  border-left: 5px solid #ccc;
+  padding: 0.1em 0.5em;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Lists and task lists
+ * ---------------------------------------------------------------------------------------- */
+
+li {
+  margin-left: 1.5em;
+  padding-left: 0;
+}
+
+li.task-list-item {
+  list-style-type: none;
+}
+
+/* The checkbox sits where the bullet would be: it is pulled left out of the item's content box
+   by its own width plus the gap to the text. The right margin plus the space that follows the
+   checkbox in the markup (about 0.26em) make up that 0.4em gap, so task text lines up with the
+   text of ordinary list items. */
+.task-list-item input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-block;
+  position: relative;
+  width: 1em;
+  height: 1em;
+  margin: 0 0.14em 0 -1.4em;
+  padding: 0;
+  border: 0.07em solid currentColor;
+  border-radius: 0.15em;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  vertical-align: -0.15em;
+}
+
+/* Replaces the engine's own checked marker (WeasyPrint fills the box with a black block). */
+.task-list-item input[type="checkbox"]::before {
+  content: none;
+  background: none;
+}
+
+/* Check mark: the bottom and right borders of a narrow box, rotated 45 degrees. */
+.task-list-item input[type="checkbox"][checked]::before {
+  content: "";
+  display: block;
+  position: absolute;
+  box-sizing: border-box;
+  left: 0.3em;
+  top: 0.08em;
+  width: 0.32em;
+  height: 0.62em;
+  border-style: solid;
+  border-color: currentColor;
+  border-width: 0 0.12em 0.12em 0;
+  background: none;
+  transform: rotate(45deg);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Tables
+ * ---------------------------------------------------------------------------------------- */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+table,
+th,
+td {
+  border: 1px solid black;
+}
+
+th,
+td {
+  padding: 0.3em;
+  word-break: break-all;
+}
+
+th {
+  font-weight: bold;
+}
+
+tr {
+  break-inside: avoid;
+}
+
+thead {
+  break-inside: avoid;
+  break-after: avoid;
+}
+
+table > caption {
+  caption-side: bottom;
+  font-weight: bold;
+  break-before: avoid;
+  break-inside: avoid;
+}
+
+th img,
+td img {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Figures and images
+ * ---------------------------------------------------------------------------------------- */
+
+/* Images never overflow their container and keep their aspect ratio when clamped: the height
+   follows the width, also over a height attribute. Any height a design sets in CSS wins. */
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+figure {
+  margin-left: 0;
+  margin-right: 0;
+  text-align: center;
+  break-inside: avoid;
+}
+
+figcaption {
+  font-weight: bold;
+  break-before: avoid;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Code
+ * ---------------------------------------------------------------------------------------- */
+
+code {
+  font-family: "Noto Sans Mono", monospace;
+  font-size: 0.85em;
+  padding: 0.2em;
+  border-radius: 3px;
+  background-color: rgb(240, 240, 240);
+}
+
+pre {
+  white-space: pre-wrap;
+}
+
+pre > code {
+  display: block;
+  padding: 1em;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Diagrams, math, inline markdown
+ * ---------------------------------------------------------------------------------------- */
+
+.mermaid-diagram,
+mermaid-diagram {
+  display: block;
+  width: 100%;
+}
+
+.mermaid-diagram svg,
+mermaid-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 23cm;
+}
+
+/* Display math: a .math-display block (S01) around KaTeX's .katex-display output. The wrapper
+   carries the block spacing; the KaTeX block adds no margin of its own. */
+.math-display,
+.katex-display {
+  display: block;
+  width: 100%;
+}
+
+.katex-display {
+  margin: 0;
+}
+
+.katex-display > .katex {
+  white-space: normal;
+}
+
+.markdown-inline,
+.markdown-inline > :first-child {
+  display: inline;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Heading numbering
+ * ---------------------------------------------------------------------------------------- */
+
+/* Each heading level sets all deeper levels back to zero, numbered or not. */
+h1 {
+  counter-set:
+    h2-counter 0 h3-counter 0 h4-counter 0 h5-counter 0 h6-counter 0
+    h2-appendix-counter 0 h3-appendix-counter 0 h4-appendix-counter 0
+    h5-appendix-counter 0 h6-appendix-counter 0;
+}
+h2 {
+  counter-set:
+    h3-counter 0 h4-counter 0 h5-counter 0 h6-counter 0
+    h3-appendix-counter 0 h4-appendix-counter 0 h5-appendix-counter 0 h6-appendix-counter 0;
+}
+h3 {
+  counter-set:
+    h4-counter 0 h5-counter 0 h6-counter 0
+    h4-appendix-counter 0 h5-appendix-counter 0 h6-appendix-counter 0;
+}
+h4 {
+  counter-set: h5-counter 0 h6-counter 0 h5-appendix-counter 0 h6-appendix-counter 0;
+}
+h5 {
+  counter-set: h6-counter 0 h6-appendix-counter 0;
+}
+
+h1.numbered { counter-increment: h1-counter; }
+h2.numbered { counter-increment: h2-counter; }
+h3.numbered { counter-increment: h3-counter; }
+h4.numbered { counter-increment: h4-counter; }
+h5.numbered { counter-increment: h5-counter; }
+h6.numbered { counter-increment: h6-counter; }
+
+.appendix h1.numbered { counter-increment: h1-appendix-counter; }
+.appendix h2.numbered { counter-increment: h2-appendix-counter; }
+.appendix h3.numbered { counter-increment: h3-appendix-counter; }
+.appendix h4.numbered { counter-increment: h4-appendix-counter; }
+.appendix h5.numbered { counter-increment: h5-appendix-counter; }
+.appendix h6.numbered { counter-increment: h6-appendix-counter; }
+
+h1.numbered::before,
+h2.numbered::before,
+h3.numbered::before,
+h4.numbered::before,
+h5.numbered::before,
+h6.numbered::before {
+  padding-right: 5mm;
+}
+
+h1.numbered::before {
+  content: counter(h1-counter);
+}
+h2.numbered::before {
+  content: counter(h1-counter) "." counter(h2-counter);
+}
+h3.numbered::before {
+  content: counter(h1-counter) "." counter(h2-counter) "." counter(h3-counter);
+}
+h4.numbered::before {
+  content: counter(h1-counter) "." counter(h2-counter) "." counter(h3-counter) "."
+    counter(h4-counter);
+}
+h5.numbered::before {
+  content: counter(h1-counter) "." counter(h2-counter) "." counter(h3-counter) "."
+    counter(h4-counter) "." counter(h5-counter);
+}
+h6.numbered::before {
+  content: counter(h1-counter) "." counter(h2-counter) "." counter(h3-counter) "."
+    counter(h4-counter) "." counter(h5-counter) "." counter(h6-counter);
+}
+
+.appendix h1.numbered::before {
+  content: counter(h1-appendix-counter, upper-alpha);
+}
+.appendix h2.numbered::before {
+  content: counter(h1-appendix-counter, upper-alpha) "." counter(h2-appendix-counter);
+}
+.appendix h3.numbered::before {
+  content: counter(h1-appendix-counter, upper-alpha) "." counter(h2-appendix-counter) "."
+    counter(h3-appendix-counter);
+}
+.appendix h4.numbered::before {
+  content: counter(h1-appendix-counter, upper-alpha) "." counter(h2-appendix-counter) "."
+    counter(h3-appendix-counter) "." counter(h4-appendix-counter);
+}
+.appendix h5.numbered::before {
+  content: counter(h1-appendix-counter, upper-alpha) "." counter(h2-appendix-counter) "."
+    counter(h3-appendix-counter) "." counter(h4-appendix-counter) "."
+    counter(h5-appendix-counter);
+}
+.appendix h6.numbered::before {
+  content: counter(h1-appendix-counter, upper-alpha) "." counter(h2-appendix-counter) "."
+    counter(h3-appendix-counter) "." counter(h4-appendix-counter) "."
+    counter(h5-appendix-counter) "." counter(h6-appendix-counter);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Figure and table captions
+ * ---------------------------------------------------------------------------------------- */
+
+/* Only figures and tables with a caption take a number. The counter steps on the figure or
+   table itself (not on the caption) so that target-counter() on a reference to the figure or
+   table element sees its own number. */
+figure:has(> figcaption) {
+  counter-increment: figure-counter;
+}
+table:has(> caption) {
+  counter-increment: table-counter;
+}
+
+figure > figcaption::before {
+  content: var(--prefix-figure) counter(figure-counter) " - ";
+}
+table > caption::before {
+  content: var(--prefix-table) counter(table-counter) " - ";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * References (<ref>, markdown links to #id)
+ * ---------------------------------------------------------------------------------------- */
+
+.ref,
+.link-none {
+  color: inherit;
+  text-decoration: none;
+  font-style: inherit;
+}
+
+.ref-heading-level1::before {
+  content: target-counter(attr(href), h1-counter) " ";
+}
+.ref-heading-level2::before {
+  content: target-counter(attr(href), h1-counter) "." target-counter(attr(href), h2-counter) " ";
+}
+.ref-heading-level3::before {
+  content: target-counter(attr(href), h1-counter) "." target-counter(attr(href), h2-counter) "."
+    target-counter(attr(href), h3-counter) " ";
+}
+.ref-heading-level4::before {
+  content: target-counter(attr(href), h1-counter) "." target-counter(attr(href), h2-counter) "."
+    target-counter(attr(href), h3-counter) "." target-counter(attr(href), h4-counter) " ";
+}
+.ref-heading-level5::before {
+  content: target-counter(attr(href), h1-counter) "." target-counter(attr(href), h2-counter) "."
+    target-counter(attr(href), h3-counter) "." target-counter(attr(href), h4-counter) "."
+    target-counter(attr(href), h5-counter) " ";
+}
+.ref-heading-level6::before {
+  content: target-counter(attr(href), h1-counter) "." target-counter(attr(href), h2-counter) "."
+    target-counter(attr(href), h3-counter) "." target-counter(attr(href), h4-counter) "."
+    target-counter(attr(href), h5-counter) "." target-counter(attr(href), h6-counter) " ";
+}
+
+.ref-appendix-level1::before {
+  content: target-counter(attr(href), h1-appendix-counter, upper-alpha) " ";
+}
+.ref-appendix-level2::before {
+  content: target-counter(attr(href), h1-appendix-counter, upper-alpha) "."
+    target-counter(attr(href), h2-appendix-counter) " ";
+}
+.ref-appendix-level3::before {
+  content: target-counter(attr(href), h1-appendix-counter, upper-alpha) "."
+    target-counter(attr(href), h2-appendix-counter) "."
+    target-counter(attr(href), h3-appendix-counter) " ";
+}
+.ref-appendix-level4::before {
+  content: target-counter(attr(href), h1-appendix-counter, upper-alpha) "."
+    target-counter(attr(href), h2-appendix-counter) "."
+    target-counter(attr(href), h3-appendix-counter) "."
+    target-counter(attr(href), h4-appendix-counter) " ";
+}
+.ref-appendix-level5::before {
+  content: target-counter(attr(href), h1-appendix-counter, upper-alpha) "."
+    target-counter(attr(href), h2-appendix-counter) "."
+    target-counter(attr(href), h3-appendix-counter) "."
+    target-counter(attr(href), h4-appendix-counter) "."
+    target-counter(attr(href), h5-appendix-counter) " ";
+}
+.ref-appendix-level6::before {
+  content: target-counter(attr(href), h1-appendix-counter, upper-alpha) "."
+    target-counter(attr(href), h2-appendix-counter) "."
+    target-counter(attr(href), h3-appendix-counter) "."
+    target-counter(attr(href), h4-appendix-counter) "."
+    target-counter(attr(href), h5-appendix-counter) "."
+    target-counter(attr(href), h6-appendix-counter) " ";
+}
+
+/* A heading reference with its own body (a markdown link [text](#id), or <ref> with content)
+   reads as that text only, without the heading number. */
+.ref-heading.ref-custom::before {
+  content: none;
+}
+
+.ref-figure::before {
+  content: var(--prefix-figure) target-counter(attr(href), figure-counter);
+}
+/* A figure <ref> with its own body (class ref-custom) keeps that body visible, after the number
+   and a space. */
+.ref-figure.ref-custom::before {
+  content: var(--prefix-figure) target-counter(attr(href), figure-counter) " ";
+}
+.ref-figure:not(.ref-custom) > .ref-title {
+  display: none;
+}
+
+.ref-table::before {
+  content: var(--prefix-table) target-counter(attr(href), table-counter) " - ";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Footnotes
+ * ---------------------------------------------------------------------------------------- */
+
+footnote {
+  float: footnote;
+}
+
+footnote::footnote-call {
+  content: counter(footnote);
+  font-size: 70%;
+  vertical-align: super;
+}
+
+footnote::footnote-marker {
+  content: counter(footnote) ".";
+  display: inline-block;
+  width: 2em;
+  margin-right: 1em;
+  text-align: right;
+}
+
+.footnote-call-separator::before {
+  content: ",";
+  font-size: 70%;
+  vertical-align: super;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Helper classes for templates
+ * ---------------------------------------------------------------------------------------- */
+
+.pagebreak,
+.page-break {
+  break-after: page;
+}
+
+.avoid-break {
+  break-inside: avoid;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.debug {
+  background-color: red;
+}

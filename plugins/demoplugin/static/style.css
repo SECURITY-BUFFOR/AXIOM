@@ -1,0 +1,2 @@
+/* Plugin-specific additions on top of /static/plugin-ui/plugin-ui.css. */
+.ax-list:not(:empty) + .empty-hint { display: none; }

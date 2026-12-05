@@ -1,0 +1,102 @@
+<?xml version="1.0"?>
+<!DOCTYPE issues [
+<!ELEMENT issues (issue*)>
+<!ATTLIST issues burpVersion CDATA "">
+<!ATTLIST issues exportTime CDATA "">
+<!ELEMENT issue (serialNumber, type, name, host, path, location, severity, confidence, issueBackground?, remediationBackground?, references?, vulnerabilityClassifications?, issueDetail?, issueDetailItems?, remediationDetail?, requestresponse*)>
+<!ELEMENT serialNumber (#PCDATA)>
+<!ELEMENT type (#PCDATA)>
+<!ELEMENT name (#PCDATA)>
+<!ELEMENT host (#PCDATA)>
+<!ATTLIST host ip CDATA "">
+<!ELEMENT path (#PCDATA)>
+<!ELEMENT location (#PCDATA)>
+<!ELEMENT severity (#PCDATA)>
+<!ELEMENT confidence (#PCDATA)>
+<!ELEMENT issueBackground (#PCDATA)>
+<!ELEMENT remediationBackground (#PCDATA)>
+<!ELEMENT references (#PCDATA)>
+<!ELEMENT vulnerabilityClassifications (#PCDATA)>
+<!ELEMENT issueDetail (#PCDATA)>
+<!ELEMENT issueDetailItems (issueDetailItem*)>
+<!ELEMENT issueDetailItem (#PCDATA)>
+<!ELEMENT remediationDetail (#PCDATA)>
+<!ELEMENT requestresponse (request?, response?, responseRedirected?)>
+<!ELEMENT request (#PCDATA)>
+<!ATTLIST request method CDATA "">
+<!ATTLIST request base64 (true|false) "false">
+<!ELEMENT response (#PCDATA)>
+<!ATTLIST response base64 (true|false) "false">
+<!ELEMENT responseRedirected (#PCDATA)>
+]>
+<!-- Synthetic Burp Suite issue export written for the AXIOM tests -->
+<issues burpVersion="2026.1" exportTime="Thu Dec 04 10:00:00 CET 2026">
+  <issue>
+    <serialNumber>1111111111111111111</serialNumber>
+    <type>2097920</type>
+    <name>Cross-site scripting (reflected)</name>
+    <host ip="192.0.2.30">https://shop.example.test</host>
+    <path><![CDATA[/search]]></path>
+    <location><![CDATA[/search [q parameter]]]></location>
+    <severity>High</severity>
+    <confidence>Certain</confidence>
+    <issueBackground><![CDATA[<p>Reflected cross-site scripting arises when an application copies request data into its response in an unsafe way, e.g. into a <b>&lt;script&gt;</b> context.</p>]]></issueBackground>
+    <remediationBackground><![CDATA[<p>In most situations where user-controllable data is copied into application responses:</p><ul><li>Input should be validated as strictly as possible on arrival.</li><li>User input should be HTML-encoded at any point where it is copied into responses.</li></ul>]]></remediationBackground>
+    <references><![CDATA[<ul><li><a href="https://portswigger.net/web-security/cross-site-scripting/reflected">Reflected XSS</a></li></ul>]]></references>
+    <vulnerabilityClassifications><![CDATA[<ul><li><a href="https://cwe.mitre.org/data/definitions/79.html">CWE-79: Improper Neutralization of Input During Web Page Generation</a></li></ul>]]></vulnerabilityClassifications>
+    <issueDetail><![CDATA[The value of the <b>q</b> request parameter is copied into the HTML document as plain text between tags. The payload <b>xss&lt;script&gt;alert(1)&lt;/script&gt;</b> was submitted.]]></issueDetail>
+    <requestresponse>
+      <request method="GET" base64="true"><![CDATA[R0VUIC9zZWFyY2g/cT14c3MgSFRUUC8xLjENCkhvc3Q6IHNob3AuZXhhbXBsZS50ZXN0DQoNCg==]]></request>
+      <response base64="true"><![CDATA[SFRUUC8xLjEgMjAwIE9LDQoNCg==]]></response>
+      <responseRedirected>false</responseRedirected>
+    </requestresponse>
+  </issue>
+  <issue>
+    <serialNumber>2222222222222222222</serialNumber>
+    <type>2097920</type>
+    <name>Cross-site scripting (reflected)</name>
+    <host ip="192.0.2.30">https://shop.example.test</host>
+    <path><![CDATA[/item]]></path>
+    <location><![CDATA[/item [id parameter]]]></location>
+    <severity>High</severity>
+    <confidence>Firm</confidence>
+    <issueBackground><![CDATA[<p>Reflected cross-site scripting arises when an application copies request data into its response in an unsafe way.</p>]]></issueBackground>
+    <issueDetail><![CDATA[The value of the <b>id</b> request parameter is copied into a JavaScript string.]]></issueDetail>
+  </issue>
+  <issue>
+    <serialNumber>3333333333333333333</serialNumber>
+    <type>5244416</type>
+    <name>Cookie without HttpOnly flag set</name>
+    <host ip="192.0.2.30">https://shop.example.test</host>
+    <path><![CDATA[/]]></path>
+    <location><![CDATA[/]]></location>
+    <severity>Information</severity>
+    <confidence>Certain</confidence>
+    <issueBackground><![CDATA[If the HttpOnly attribute is set on a cookie, client-side JavaScript cannot read it.]]></issueBackground>
+    <issueDetailItems>
+      <issueDetailItem><![CDATA[session_id]]></issueDetailItem>
+      <issueDetailItem><![CDATA[prefs]]></issueDetailItem>
+    </issueDetailItems>
+  </issue>
+  <issue>
+    <serialNumber>4444444444444444444</serialNumber>
+    <type>16777472</type>
+    <name>Strict transport security not enforced</name>
+    <host ip="192.0.2.30">https://shop.example.test</host>
+    <path><![CDATA[/]]></path>
+    <location><![CDATA[/]]></location>
+    <severity>False positive</severity>
+    <confidence>Certain</confidence>
+  </issue>
+  <issue>
+    <serialNumber>5555555555555555555</serialNumber>
+    <type>16777984</type>
+    <name>TLS protocol version deprecated</name>
+    <host ip="192.0.2.31">https://api.example.test</host>
+    <path><![CDATA[/]]></path>
+    <location><![CDATA[/]]></location>
+    <severity>Medium</severity>
+    <confidence>Certain</confidence>
+    <remediationDetail><![CDATA[<p>Configure the server to use TLS 1.2 or later.</p>]]></remediationDetail>
+  </issue>
+</issues>

@@ -1,0 +1,19 @@
+# Reviewed advisories (cargo audit). Each entry says why it does not affect AXIOM; review again
+# when the dependency gets a fixed release.
+[advisories]
+ignore = [
+    # rsa: Marvin timing attack on RSA *decryption*. AXIOM never holds or uses private RSA keys:
+    # the server only encrypts archive key parts to users' public keys (pgp). No fixed rsa
+    # release is used by pgp yet.
+    "RUSTSEC-2023-0071",
+    # crypto-bigint 0.5 (via pgp → cx448): timing variability. Reached only when encrypting to
+    # an X448 key, with a fresh ephemeral key per message; no long-term secret is involved.
+    "RUSTSEC-2026-0387",
+    # libsqlite3-sys: listed in Cargo.lock through sqlx's optional SQLite driver, which AXIOM
+    # does not enable; it is not compiled.
+    "RUSTSEC-2026-0459",
+    # chrono and humantime: marked unmaintained (no known vulnerability). chrono is required by
+    # sqlx and object_store, humantime by object_store; replace when those move on.
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2026-0542",
+]
