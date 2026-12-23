@@ -35,7 +35,7 @@ tracing.workspace = true
 uuid.workspace = true
 toml = "0.8"
 extism = "1"
-roxmltree = "0.20"
+roxmltree = "0.21.3"
 flate2 = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 

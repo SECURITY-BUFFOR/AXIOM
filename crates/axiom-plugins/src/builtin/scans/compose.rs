@@ -233,6 +233,89 @@ mod tests {
         );
     }
 
+    /// `text` without its fenced code blocks (their content is never evaluated).
+    fn outside_code(text: &str) -> String {
+        let mut fence: Option<String> = None;
+        let mut out = Vec::new();
+        for line in text.lines() {
+            match &fence {
+                Some(f) if line == f => fence = None,
+                Some(_) => {}
+                None if line.starts_with("```") => fence = Some(line.to_string()),
+                None => out.push(line),
+            }
+        }
+        out.join("\n")
+    }
+
+    fn assert_inert(key: &str, value: &Value) {
+        match value {
+            Value::Array(a) => a.iter().for_each(|v| assert_inert(key, v)),
+            Value::String(s) => {
+                let text = outside_code(s);
+                assert!(!text.contains("{{"), "{key} has an expression: {s}");
+                if matches!(key, "summary" | "description" | "recommendation") {
+                    // An unescaped brace could also start an attribute block (`{v-html=…}`).
+                    let bare = text.replace("\\{", "");
+                    assert!(!bare.contains('{'), "{key} has an unescaped brace: {s}");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Reports evaluate `{{ … }}` in Markdown. Scanner results quote what the scanned hosts
+    /// answered, so none of it may arrive as an expression.
+    #[test]
+    fn scanner_texts_never_become_template_code() {
+        const X: &str = "{{ 7*7 }} {{{ 7*7 }}} {v-html=\"7*7\"}";
+        const HTML: &str = "<p>{{ 7*7 }} {<span></span>{ 7*7 }} &#123;&#123; 7*7 }} <code>{{ 7*7 }}</code> \
+            <a href=\"https://e.test/{{7*7}}\">x</a> <a href=\"https://e.test/{{7*7}}\">https://e.test/{{7*7}}</a> \
+            {v-html=\"7*7\"}</p><pre>{{ 7*7 }}</pre>";
+        let x = X.replace('"', "&quot;");
+        let files = [
+            format!(
+                "<issues><issue><name>{x}</name><type>1</type><severity>High</severity><confidence>{x}</confidence>\
+                 <host>http://h/{x}</host><path>/{x}</path><issueBackground><![CDATA[{HTML}]]></issueBackground>\
+                 <remediationBackground><![CDATA[{HTML}]]></remediationBackground><remediationDetail>{x}</remediationDetail>\
+                 <references><![CDATA[{HTML}]]></references><issueDetail><![CDATA[{HTML}]]></issueDetail>\
+                 <issueDetailItems><issueDetailItem>{x}</issueDetailItem></issueDetailItems></issue></issues>"
+            ),
+            format!(
+                "<NessusClientData_v2><Report><ReportHost name=\"{x}\"><ReportItem port=\"1\" svc_name=\"{x}\" severity=\"2\" \
+                 pluginID=\"1\" pluginName=\"{x}\"><synopsis>{x}</synopsis><description>{x}</description><solution>{x}</solution>\
+                 <see_also>https://e.test/{{{{7*7}}}}</see_also><cve>{x}</cve><plugin_output>{x}</plugin_output>\
+                 </ReportItem></ReportHost></Report></NessusClientData_v2>"
+            ),
+            format!(
+                "<nmaprun><host><address addr=\"192.0.2.1\"/><hostnames><hostname name=\"{x}\"/></hostnames><ports>\
+                 <port protocol=\"tcp\" portid=\"80\"><state state=\"open\"/><service name=\"{x}\" product=\"{x}\" version=\"{x}\" extrainfo=\"{x}\"/></port>\
+                 </ports></host></nmaprun>"
+            ),
+            format!(
+                "<OWASPZAPReport><site name=\"{x}\"><alerts><alertitem><pluginid>1</pluginid><name>{x}</name><riskcode>2</riskcode>\
+                 <desc><![CDATA[{HTML}]]></desc><solution><![CDATA[{HTML}]]></solution><otherinfo><![CDATA[{HTML}]]></otherinfo>\
+                 <reference><![CDATA[{HTML} https://e.test/{{{{8*8}}}}]]></reference><instances><instance><uri>https://e.test/{x}</uri>\
+                 <method>{x}</method><param>{x}</param><attack>{x}</attack><evidence>{x}</evidence><otherinfo>{x}</otherinfo>\
+                 </instance></instances></alertitem></alerts></site></OWASPZAPReport>"
+            ),
+        ];
+        let all = |_: &str| true;
+        let few = |f: &str| matches!(f, "title" | "description");
+        for file in files {
+            let read = super::super::read::read(file.as_bytes()).unwrap();
+            let issues = super::super::model::group(read.observations);
+            assert_eq!(issues.len(), 1);
+            for data in [
+                from_issue(&issues[0], &all),
+                from_issue(&issues[0], &few),
+                from_template(&issues[0], Map::new(), &all),
+            ] {
+                data.iter().for_each(|(k, v)| assert_inert(k, v));
+            }
+        }
+    }
+
     #[test]
     fn nmap_table() {
         let mut i = issue(Tool::Nmap);

@@ -7,12 +7,32 @@
 // * A paragraph that holds nothing but an attribute block: attributes of the block right before
 //   it (table, list, block quote, code block, paragraph, heading…).
 // * After the language of a code fence: attributes of the code block.
+//
+// An escaped brace (`\{`, `&#123;`) is text and never starts a block. Template directives
+// (`v-…`) are not attributes: a block that has one stays text.
 import type { Token } from 'markdown-it';
 import { findOpening } from './shared';
 
 export type AttrList = [string, string][];
 
-const NAME_RE = /^[A-Za-z_][\w.:-]*$/;
+const NAME_RE = /^(?!v-)[A-Za-z_][\w.:-]*$/i;
+
+/** Stands in for an escaped `{` while attribute blocks are read (a noncharacter, never in text). */
+const ESCAPED_BRACE = '\uFDD0';
+
+/** Marks escaped braces; runs before markdown-it joins them with the text around them. */
+export function hideEscapedBraces(list: Token[]): void {
+  for (const t of list) if (t.type === 'text_special' && t.content === '{') t.content = ESCAPED_BRACE;
+}
+
+/** Puts the escaped braces back once every attribute block has been read. */
+export function restoreEscapedBraces(tokens: Token[]): void {
+  for (const t of tokens) {
+    if (t.type === 'text') t.content = t.content.replaceAll(ESCAPED_BRACE, '{');
+    for (const attr of t.attrs ?? []) attr[1] = String(attr[1]).replaceAll(ESCAPED_BRACE, '{');
+    if (t.children) restoreEscapedBraces(t.children);
+  }
+}
 
 /**
  * Parses an attribute block that starts with `{` at `start`. Returns the attributes and the index

@@ -8,6 +8,11 @@ mod zap;
 use roxmltree::{Document, Node, ParsingOptions};
 
 use super::model::{Observation, Tool};
+use super::text;
+
+/// Deepest element nesting that is read; scanner exports stay far below it. Markup inside a
+/// result is written back recursively ([`html_of`]), so the depth must have a bound.
+const MAX_DEPTH: usize = 200;
 
 /// Why a file could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -31,6 +36,19 @@ pub struct ReadFile {
 
 /// Recognises the format by content (not by file name) and reads it.
 pub fn read(data: &[u8]) -> Result<ReadFile, ReadError> {
+    let mut file = read_export(data)?;
+    // Titles, components and references are plain text, where nothing can be escaped.
+    for o in &mut file.observations {
+        o.title = text::without_expressions(&o.title);
+        o.location = text::without_expressions(&o.location);
+        for r in &mut o.references {
+            *r = text::encode_braces(r);
+        }
+    }
+    Ok(file)
+}
+
+fn read_export(data: &[u8]) -> Result<ReadFile, ReadError> {
     let text = String::from_utf8_lossy(data);
     let text = text.trim_start_matches('\u{feff}').trim_start();
     if text.is_empty() {
@@ -59,6 +77,12 @@ pub fn read(data: &[u8]) -> Result<ReadFile, ReadError> {
         },
     )
     .map_err(|e| ReadError::Invalid("XML", e.to_string()))?;
+    if nested_deeper_than(&doc, MAX_DEPTH) {
+        return Err(ReadError::Invalid(
+            "XML",
+            format!("elements are nested more than {MAX_DEPTH} levels deep"),
+        ));
+    }
     let root = doc.root_element();
     let (tool, observations) = match root.tag_name().name() {
         "NessusClientData_v2" => (Tool::Nessus, nessus::read(root)),
@@ -68,6 +92,22 @@ pub fn read(data: &[u8]) -> Result<ReadFile, ReadError> {
         _ => return Err(ReadError::Unknown),
     };
     Ok(ReadFile { tool, observations })
+}
+
+/// Whether elements nest deeper than `max` (without recursion).
+fn nested_deeper_than(doc: &Document, max: usize) -> bool {
+    let mut level: Vec<Node> = vec![doc.root_element()];
+    for _ in 0..max {
+        level = level
+            .iter()
+            .flat_map(|n| n.children())
+            .filter(Node::is_element)
+            .collect();
+        if level.is_empty() {
+            return false;
+        }
+    }
+    true
 }
 
 // ---- XML helpers shared by the readers ----
@@ -161,6 +201,37 @@ mod tests {
         let nmap = read(b"\xef\xbb\xbf  <?xml version=\"1.0\"?><nmaprun/>").unwrap();
         assert_eq!(nmap.tool, Tool::Nmap);
         assert!(nmap.observations.is_empty());
+    }
+
+    /// A Burp export whose issue background nests `depth` elements.
+    fn nested_burp(depth: usize) -> String {
+        format!(
+            "<issues><issue><type>1</type><name>n</name><issueBackground>{}x{}</issueBackground></issue></issues>",
+            "<b>".repeat(depth),
+            "</b>".repeat(depth)
+        )
+    }
+
+    #[test]
+    fn deeply_nested_markup_is_refused() {
+        // Every level used to take stack space: such a file ended the whole process.
+        for text in [
+            nested_burp(100_000),
+            format!(
+                "<nmaprun>{}{}</nmaprun>",
+                "<a>".repeat(100_000),
+                "</a>".repeat(100_000)
+            ),
+        ] {
+            let e = read(text.as_bytes()).unwrap_err();
+            assert!(matches!(e, ReadError::Invalid("XML", _)), "{e:?}");
+        }
+    }
+
+    #[test]
+    fn ordinary_nesting_is_read() {
+        let f = read(nested_burp(100).as_bytes()).unwrap();
+        assert!(f.observations[0].description.contains('x'));
     }
 
     #[test]

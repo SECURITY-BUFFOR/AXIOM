@@ -277,6 +277,24 @@ describe('render-mode safety', () => {
     expect(render('$x$')).toContain('<span class="math-inline" v-pre>');
   });
 
+  it('never reads an escaped brace as the start of an attribute block', () => {
+    expect(render('text \\{v-html="1+1"}')).toBe('<p>text {v-html=&quot;1+1&quot;}</p>\n');
+    expect(render('[x](https://e.test)\\{title="t"}')).toBe('<p><a href="https://e.test">x</a>{title=&quot;t&quot;}</p>\n');
+    expect(render('- item \\{.cls}')).toBe('<ul>\n<li>item {.cls}</li>\n</ul>\n');
+    expect(render('para\n\n\\{.cls}')).toBe('<p>para</p>\n<p>{.cls}</p>\n');
+    expect(render('text &#123;.cls}')).toBe('<p>text {.cls}</p>\n');
+  });
+
+  it('keeps entities and escaped braces inside attribute values', () => {
+    expect(render('text {title="a &amp; \\{b"}')).toBe('<p title="a &amp; {b">text</p>\n');
+  });
+
+  it('does not accept template directives as attributes', () => {
+    expect(parseAttrBlock('{v-html="1+1"}')).toBeNull();
+    expect(parseAttrBlock('{.a v-if=x}')).toBeNull();
+    expect(render('text {v-html="1+1"}')).toBe('<p>text {v-html=&quot;1+1&quot;}</p>\n');
+  });
+
   it('protects escaped braces that look like an expression', () => {
     expect(render('\\{\\{7*7}}')).toBe('<p><span v-pre>{{7*7}}</span></p>\n');
   });

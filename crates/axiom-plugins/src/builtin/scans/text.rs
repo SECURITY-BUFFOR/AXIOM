@@ -1,9 +1,17 @@
 //! Turning scanner texts (plain text or small HTML fragments) into safe Markdown.
 
-/// Characters that would start Markdown or raw HTML inside running text.
+/// Deepest list level that is still indented further.
+const MAX_LIST_DEPTH: usize = 10;
+
+/// Characters that would start Markdown, raw HTML, a template expression (`{{ … }}`) or an
+/// attribute block (`{#id key=value}`) inside running text. Reports evaluate expressions in
+/// Markdown, and scanner results quote what the scanned hosts answered.
 fn escape_inline(text: &str, out: &mut String) {
     for c in text.chars() {
-        if matches!(c, '\\' | '`' | '*' | '_' | '<' | '>' | '[' | ']' | '|') {
+        if matches!(
+            c,
+            '\\' | '`' | '*' | '_' | '<' | '>' | '[' | ']' | '|' | '{'
+        ) {
             out.push('\\');
         }
         out.push(c);
@@ -33,6 +41,24 @@ pub fn plain(text: &str) -> String {
         out.push(escape_line(line.trim_end()));
     }
     tidy(&out.join("\n"))
+}
+
+/// Plain text (not Markdown) in which no `{{` is left, in case a design passes the field on to
+/// `<markdown>`: consecutive opening braces are set apart by a space.
+pub fn without_expressions(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '{' && out.ends_with('{') {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A URL with its braces percent-encoded, so it cannot carry a template expression.
+pub fn encode_braces(url: &str) -> String {
+    url.replace('{', "%7B").replace('}', "%7D")
 }
 
 /// A fenced code block that the content cannot close.
@@ -315,7 +341,7 @@ pub fn html(html: &str) -> String {
                     out.push_str("\n\n");
                 }
                 ("li", false) => {
-                    let depth = lists.len().saturating_sub(1);
+                    let depth = lists.len().saturating_sub(1).min(MAX_LIST_DEPTH);
                     if !out.ends_with('\n') {
                         out.push('\n');
                     }
@@ -346,7 +372,9 @@ pub fn html(html: &str) -> String {
                         let label = out[start..].trim().to_string();
                         out.truncate(start);
                         let plain_label = label.replace('\\', "");
-                        if label.is_empty() || plain_label == href {
+                        let is_url = plain_label == href;
+                        let href = encode_braces(&href);
+                        if label.is_empty() || is_url {
                             out.push_str(&format!("<{}>", href.replace(['<', '>', ' '], "")));
                         } else {
                             out.push_str(&format!(
@@ -445,6 +473,14 @@ mod tests {
         );
         assert_eq!(html_text("<p>a &amp; b</p><p>c</p>").trim(), "a & b\n\nc");
         assert_eq!(html("1 < 2 and 3 > 2"), "1 \\< 2 and 3 \\> 2");
+    }
+
+    #[test]
+    fn nested_lists_do_not_multiply_the_text() {
+        // The indentation grew with the depth: 160 KB of nested lists became 400 MB.
+        let md = html(&"<ul><li>x".repeat(20_000));
+        assert!(md.len() < 2_000_000, "{} bytes", md.len());
+        assert_eq!(html("<ul><li>a<ul><li>b</li></ul></li></ul>"), "- a\n  - b");
     }
 
     #[test]

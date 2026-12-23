@@ -8,7 +8,7 @@
 // * `preview` – output is shown in the web app after sanitising; no Vue semantics.
 import MarkdownItFactory from 'markdown-it';
 import type { MarkdownIt, StateCore, Token } from 'markdown-it';
-import { applyBlockAttrs, applyInlineAttrs } from './attributes';
+import { applyBlockAttrs, applyInlineAttrs, hideEscapedBraces, restoreEscapedBraces } from './attributes';
 import { codePlugin } from './code';
 import { collectFootnotes, footnotePlugin } from './footnotes';
 import { mathPlugin } from './math';
@@ -62,6 +62,7 @@ function postProcess(state: StateCore): void {
   forEachInlineList(tokens, dropBareHostLinks);
   forEachInlineList(tokens, applyInlineAttrs);
   applyBlockAttrs(tokens);
+  restoreEscapedBraces(tokens);
   markTaskItems(tokens, T);
   makeFigures(tokens, T);
   makeTableCaptions(tokens, T);
@@ -75,6 +76,7 @@ function createParser(): MarkdownIt {
   md.linkify.set({ fuzzyLink: true, fuzzyEmail: true });
 
   md.use(templatePlugin).use(mathPlugin).use(footnotePlugin).use(codePlugin);
+  md.core.ruler.before('text_join', 'axiom_escaped_braces', (state) => forEachInlineList(state.tokens, hideEscapedBraces));
   md.core.ruler.push('axiom_post', postProcess);
 
   const rules = md.renderer.rules;
