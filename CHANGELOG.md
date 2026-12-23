@@ -125,6 +125,23 @@ All notable changes are listed here. Versions follow [semantic versioning](https
   requests no longer need a CSRF token; examples in `docs/api.md`.
 - Security updates of dependencies: lettre (SMTP injection and spoofed replies), wasmtime
   (plugin sandbox crashes and memory growth), cookie and url.
+- A small JSON request, also without signing in, could end the server process
+  (RUSTSEC-2026-0650): serde_json is updated.
+- Files uploaded by users cannot run scripts in AXIOM any more: an HTML or SVG design asset opened
+  in the browser ran with the rights of whoever opened it. Raster images and fonts still open,
+  everything else downloads.
+- Scan import: text from scanned hosts is no longer evaluated as template code in reports, and
+  files with extremely nested XML or lists are refused or flattened instead of ending the server.
+- Markdown: an escaped brace (`\{`) never starts an attribute block, and attribute blocks do not
+  accept template directives (`v-…`).
+- Changing one's own username or email address, and user managers setting their own password or
+  linking a sign-in identity to their own account, needs a recent sign-in and cannot be done with
+  an API token. The profile page saves username and email with a button.
+- Second factors: parallel requests can no longer use a code twice or get more than the 30 tries
+  after which an account locks.
+- Sidecar plugins: users cannot reach `/events` or paths that are rewritten on the way (`..`), and
+  the new `X-Axiom-Signature-V2` also covers query and body. `X-Axiom-Signature` is still sent;
+  see `docs/plugins.md`.
 - `axiom keygen` writes ENCRYPTION_KEYS in single quotes so `.env` readers keep it intact; a
   `.env` that cannot be parsed now stops the server instead of being ignored.
 

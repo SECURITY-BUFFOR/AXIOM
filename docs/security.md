@@ -5,9 +5,12 @@
 * All project data, notes, templates, files, history and chat messages are encrypted at rest
   with `ENCRYPTION_KEYS` (AES-256-GCM); search uses blind (HMAC) trigram indexes.
 * Sessions are HTTP-only cookies with CSRF protection and origin checks; API tokens are hashed.
-  Sensitive actions (MFA, tokens, superuser mode) require a recent re-authentication.
+  Sensitive actions on one's own account (MFA, tokens, superuser mode, changing the password,
+  username or email address, linking a sign-in identity) require a recent re-authentication and
+  cannot be done with an API token.
 * Multi-factor authentication with TOTP, backup codes and FIDO2 security keys; accounts lock after
-  repeated MFA failures.
+  repeated MFA failures. A try is counted before the code is checked and a code is used up in the
+  same step that accepts it, so parallel requests get neither more tries nor a second use.
 * Password guessing is limited: after 10 attempts for a username from one client address, logins
   for it from there are refused for the rest of a 15-minute window, and after 100 from all
   addresses together (counted in Redis across instances when configured, otherwise per process).
@@ -19,10 +22,15 @@
 * A strict Content Security Policy with nonces; plugins and report previews run in sandboxes
   (WebAssembly with time/memory limits; iframes; the PDF sidecar sits on an internal network that
   only reaches AXIOM).
+* Files uploaded by users (images, attachments, design assets, working files) never run as part of
+  AXIOM: only raster images and fonts open in the browser, everything else downloads, HTML and
+  scripts lose their media type, and every such response carries a sandboxing policy of its own.
 * Archived projects are encrypted to users' OpenPGP keys with Shamir key splitting; the server
   never sees private keys.
-* Imports are size-limited and parsed defensively; the AI agent acts with the permissions of the
-  user and treats project data as untrusted input.
+* Imports are size-limited and parsed defensively. Scanner results quote what the scanned hosts
+  answered, so template expressions (`{{ … }}`) and attribute blocks in them are imported as text;
+  in Markdown that users write, expressions are evaluated (see [designs.md](designs.md)).
+* The AI agent acts with the permissions of the user and treats project data as untrusted input.
 
 ## Dependency and code checks
 

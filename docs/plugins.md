@@ -107,15 +107,28 @@ so a plugin can never see more than the user it serves.
 ## Sidecar plugins
 
 AXIOM forwards `/api/plugins/<id>/api/<path>` to `<url>/<path>` and POSTs subscribed events to
-`<url>/events` (`{"event": …}`). Every request carries:
+`<url>/events` (`{"event": …}`). Users cannot call `/events`, nor paths with `.` or `..` segments,
+backslashes or control characters (`400`). Every request carries:
 
 * `X-Axiom-Plugin`, `X-Axiom-Timestamp` (unix seconds), `X-Axiom-Request-Id`
 * `X-Axiom-User`: base64 JSON `{id, username, name, is_superuser, is_admin, …}` (empty for events)
-* `X-Axiom-Signature`: hex HMAC-SHA256 over
-  `timestamp + "\n" + request_id + "\n" + method + "\n" + path + "\n" + X-Axiom-User`
+* `X-Axiom-Signature-V2`: hex HMAC-SHA256 over these values joined with `"\n"`: `v2`, timestamp,
+  request id, method, path, query, hex SHA-256 of the body, `X-Axiom-User`. The path is
+  percent-decoded and starts with `/` (without the path of the plugin's `url`); the query is as
+  sent, without `?`, and empty when there is none
+* `X-Axiom-Signature`: the first version, hex HMAC-SHA256 over
+  `timestamp + "\n" + request_id + "\n" + method + "\n" + path + "\n" + X-Axiom-User`. It does
+  not protect the query and the body; check `X-Axiom-Signature-V2` instead
 
 The key is printed by `axiom plugin secret <name>`. Reject requests with a wrong signature or an
-old timestamp; never trust `X-Axiom-User` without checking the signature.
+old timestamp; never trust `X-Axiom-User` without checking the signature. In Python:
+
+```python
+message = "\n".join(["v2", h["X-Axiom-Timestamp"], h["X-Axiom-Request-Id"], method, path, query,
+                     hashlib.sha256(body).hexdigest(), h["X-Axiom-User"]])
+expected = hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+ok = hmac.compare_digest(expected, h["X-Axiom-Signature-V2"])
+```
 
 ## Builtin plugins
 

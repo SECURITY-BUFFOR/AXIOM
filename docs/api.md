@@ -21,8 +21,8 @@ AXIOM's API matches SysReptor's (`/api/v1/…`, `/api/public/…`), with cursor 
 2. Send it as `Authorization: Bearer axiom_…`. Nothing else is needed: no cookies and no CSRF
    token, also for file uploads and imports.
 
-A token cannot change its owner's password, MFA methods or API tokens, nor switch on superuser
-mode; those need a browser login.
+A token cannot change its owner's password, username, email address, MFA methods or API tokens,
+nor switch on superuser mode; those need a browser login.
 
 ```sh
 export AXIOM=https://axiom.example.com AXIOM_TOKEN=axiom_…
