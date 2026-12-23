@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::error::ApiResult;
 use crate::extract::AuthUser;
+use crate::session::Session;
 
 /// A path id; malformed ids are "not found".
 pub fn parse_id(s: &str) -> Result<Uuid, ApiError> {
@@ -129,6 +130,19 @@ pub fn not_available() -> Response {
         .into_response()
 }
 
+/// For changes to how the caller signs in: they need the browser session (not an API token) and
+/// a recent confirmation of the identity, so a stolen token or an unattended session is not
+/// enough to take over the account.
+pub async fn require_confirmed_identity(
+    ctx: &AppContext,
+    auth: &AuthUser,
+    session: &Session,
+) -> Result<(), ApiError> {
+    auth.forbid_token()?;
+    let s = session.0.lock().await;
+    axiom_core::login::require_recent_auth(ctx, &s)
+}
+
 /// Reads a multipart upload: the `file` part and the other (text) fields.
 pub async fn read_upload(
     mut mp: axum::extract::Multipart,
@@ -161,24 +175,49 @@ pub async fn read_upload(
     Ok((upload, fields))
 }
 
-/// The content of a stored file. Images and assets are shown inline, other files download.
+/// Policy for content uploaded by users: should a browser ever open it as a page, it runs no
+/// scripts and is not part of AXIOM's origin.
+pub const USER_FILE_CSP: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
+
+/// Media type under which a user's file is served, and whether a browser may show it by itself.
+///
+/// Only types without active content keep their type. SVG keeps it too, because `<img>` needs
+/// it (and never runs scripts), but opening one is a download. Everything else, HTML, XML and
+/// scripts in particular, is served as plain bytes.
+pub fn user_file_type(name: &str) -> (String, bool) {
+    let guessed = mime_guess::from_path(name).first_or_octet_stream();
+    let essence = guessed.essence_str();
+    match essence {
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" | "image/bmp"
+        | "image/x-icon" => (essence.to_string(), true),
+        "application/vnd.ms-fontobject" => (essence.to_string(), true),
+        _ if guessed.type_() == "font" => (essence.to_string(), true),
+        "image/svg+xml" => (essence.to_string(), false),
+        _ => ("application/octet-stream".to_string(), false),
+    }
+}
+
+/// The content of a stored file. Images and fonts are shown inline, other files download.
 pub fn file_response(file: &axiom_core::files::StoredFile, data: Vec<u8>) -> Response {
     use axum::http::header;
-    let disposition = if file.kind() == axiom_core::files::FileKind::File {
-        "attachment"
-    } else {
+    let (content_type, passive) = user_file_type(&file.name);
+    let disposition = if passive && file.kind() != axiom_core::files::FileKind::File {
         "inline"
+    } else {
+        "attachment"
     };
     let encoded = urlencoding::encode(&file.name).into_owned();
     (
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, file.content_type()),
+            (header::CONTENT_TYPE, content_type),
             (
                 header::CONTENT_DISPOSITION,
                 format!("{disposition}; filename*=UTF-8''{encoded}"),
             ),
             (header::CACHE_CONTROL, "private, max-age=0".to_string()),
+            (header::CONTENT_SECURITY_POLICY, USER_FILE_CSP.to_string()),
         ],
         data,
     )

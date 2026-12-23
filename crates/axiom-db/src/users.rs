@@ -276,15 +276,18 @@ pub async fn record_login(pool: &PgPool, id: Uuid) -> DbResult<Option<DateTime<U
     Ok(prev.flatten())
 }
 
-/// Count a failed second-factor code; returns the new count.
-pub async fn add_mfa_failure(pool: &PgPool, id: Uuid) -> DbResult<i32> {
-    Ok(sqlx::query_scalar(
-        "UPDATE users SET mfa_failures = mfa_failures + 1 WHERE id = $1 RETURNING mfa_failures",
+/// Take one of the `max` tries for a second factor, in one step with the check that one is
+/// left. The try counts as failed until [`clear_mfa_failures`]. `false`: none is left.
+pub async fn take_mfa_attempt(pool: &PgPool, id: Uuid, max: i32) -> DbResult<bool> {
+    Ok(sqlx::query(
+        "UPDATE users SET mfa_failures = mfa_failures + 1 WHERE id = $1 AND mfa_failures < $2",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .bind(max)
+    .execute(pool)
     .await?
-    .unwrap_or(0))
+    .rows_affected()
+        > 0)
 }
 
 pub async fn clear_mfa_failures(pool: &PgPool, id: Uuid) -> DbResult<()> {

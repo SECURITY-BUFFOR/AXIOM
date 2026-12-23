@@ -48,12 +48,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { api } from '@/api/client';
+import { useReauth } from '@/composables/reauth';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 
 const props = defineProps<{ userId: string; isSuperuser: boolean }>();
 const auth = useAuthStore();
 const toast = useToastStore();
+const guarded = useReauth();
 type Row = Record<string, any>;
 const mfa = ref<Row[]>([]);
 const tokens = ref<Row[]>([]);
@@ -78,13 +80,10 @@ async function del(path: string) {
   }
 }
 async function addIdentity() {
-  try {
-    await api('POST', `${base.value}/identities/`, { provider: provider.value, identifier: identifier.value });
-    identifier.value = '';
-    await load();
-  } catch (e) {
-    toast.error(e);
-  }
+  const done = await guarded(() => api('POST', `${base.value}/identities/`, { provider: provider.value, identifier: identifier.value }));
+  if (done === undefined) return;
+  identifier.value = '';
+  await load();
 }
 onMounted(load);
 defineExpose({ load });

@@ -9,7 +9,9 @@ use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
 use serde_json::Value;
 
-use super::support::{created, no_content, object, optional_bool, path_user, required_str};
+use super::support::{
+    created, no_content, object, optional_bool, path_user, require_confirmed_identity, required_str,
+};
 use crate::error::ApiResult;
 use crate::extract::{ApiJson, AuthUser};
 use crate::query::QueryParams;
@@ -26,9 +28,14 @@ pub async fn get_self(auth: AuthUser) -> Json<Value> {
 pub async fn update_self(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Json<Value>> {
-    let user = UserService::update_self(&ctx, &auth.user, patch_from(body)?).await?;
+    let patch = patch_from(body)?;
+    if patch.changes_sign_in(&auth.user) {
+        require_confirmed_identity(&ctx, &auth, &session).await?;
+    }
+    let user = UserService::update_self(&ctx, &auth.user, patch).await?;
     Ok(Json(user.json(auth.admin_enabled)))
 }
 
@@ -136,11 +143,15 @@ pub async fn detail(
 pub async fn update(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     Path(id): Path<String>,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Json<Value>> {
     let target = path_user(&ctx, &auth, &id).await?;
     let patch = patch_from(body)?;
+    if target.id == auth.user.id && patch.changes_sign_in(&target) {
+        require_confirmed_identity(&ctx, &auth, &session).await?;
+    }
     let user = if target.id == auth.user.id && !auth.user.can_manage_users(auth.admin_enabled) {
         UserService::update_self(&ctx, &target, patch).await?
     } else {
@@ -163,12 +174,17 @@ pub async fn delete(
 pub async fn reset_password(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     Path(id): Path<String>,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Json<Value>> {
     let target = path_user(&ctx, &auth, &id).await?;
     let password = required_str(&body, "password")?;
     let must_change = optional_bool(&body, "must_change_password")?.unwrap_or(false);
+    if target.id == auth.user.id {
+        // The same rule as for `change-password`.
+        require_confirmed_identity(&ctx, &auth, &session).await?;
+    }
     let user = UserService::admin_set_password(
         &ctx,
         &auth.user,

@@ -112,14 +112,13 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { api, ApiError } from '@/api/client';
+import { api } from '@/api/client';
 import { createCredential, webauthnSupported } from '@/util/webauthn';
 import type { ApiToken, MfaMethod } from '@/api/types';
+import { useReauth } from '@/composables/reauth';
 import { useToastStore } from '@/stores/toast';
 import { relative } from '@/util/format';
 
-const router = useRouter();
 const toast = useToastStore();
 const busy = ref(false);
 const newPassword = ref('');
@@ -137,18 +136,7 @@ const tokenExpire = ref('');
 const createdToken = ref('');
 
 /** Sensitive endpoints require a recent login; redirect to re-auth and come back. */
-async function guarded<T>(fn: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof ApiError && e.code === 'reauth-required') {
-      await router.push({ name: 'reauth', query: { redirect: '/users/self/security' } });
-      return undefined;
-    }
-    toast.error(e);
-    return undefined;
-  }
-}
+const guarded = useReauth();
 const fido2 = webauthnSupported();
 const identities = ref<{ id: string; provider: string; identifier: string }[]>([]);
 

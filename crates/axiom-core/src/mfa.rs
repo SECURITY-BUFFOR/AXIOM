@@ -192,31 +192,45 @@ pub async fn fido2_verify(
 }
 
 /// Check a TOTP or backup code for sign-in (consumes backup codes and TOTP steps).
+///
+/// A code is used up by replacing the secrets it was checked against. When a parallel request
+/// replaced them first, the code is checked again against the new ones, so it works only once.
 pub async fn verify_code(
     ctx: &AppContext,
     user_id: Uuid,
     method_id: Uuid,
     code: &str,
 ) -> Result<bool, ApiError> {
-    let Some(row) = axiom_db::mfa::get(&ctx.db.pool, user_id, method_id).await? else {
-        return Ok(false);
-    };
+    loop {
+        let Some(row) = axiom_db::mfa::get(&ctx.db.pool, user_id, method_id).await? else {
+            return Ok(false);
+        };
+        let Some(remaining) = use_code(ctx, &row, code)? else {
+            return Ok(false);
+        };
+        let sealed = ctx.cipher.enc_json(&remaining)?;
+        if axiom_db::mfa::replace_secrets(&ctx.db.pool, row.id, &row.secrets, &sealed).await? {
+            return Ok(true);
+        }
+    }
+}
+
+/// The method's secrets after using `code`, or `None` when the code is not valid.
+fn use_code(ctx: &AppContext, row: &MfaRow, code: &str) -> Result<Option<Value>, ApiError> {
     let mut secrets: Value = ctx.cipher.dec_json(&row.secrets)?;
     match row.kind.as_str() {
         TOTP => {
             let secret = secrets["secret"].as_str().unwrap_or_default().to_string();
             let totp = totp_for(&secret, &ctx.settings.mfa_server_name, "")?;
             let Some(step) = totp_step(&totp, code) else {
-                return Ok(false);
+                return Ok(None);
             };
             let last = secrets["last_step"].as_u64().unwrap_or(0);
             if step <= last {
-                return Ok(false);
+                return Ok(None);
             }
             secrets["last_step"] = json!(step);
-            let sealed = ctx.cipher.enc_json(&secrets)?;
-            axiom_db::mfa::update_secrets(&ctx.db.pool, row.id, &sealed).await?;
-            Ok(true)
+            Ok(Some(secrets))
         }
         BACKUP => {
             let digest = backup_digest(code);
@@ -225,14 +239,12 @@ pub async fn verify_code(
             let Some(pos) = digests.iter().position(|d| {
                 axiom_crypto::hash::constant_time_eq(d.as_bytes(), digest.as_bytes())
             }) else {
-                return Ok(false);
+                return Ok(None);
             };
             digests.remove(pos);
-            let sealed = ctx.cipher.enc_json(&json!({"digests": digests}))?;
-            axiom_db::mfa::update_secrets(&ctx.db.pool, row.id, &sealed).await?;
-            Ok(true)
+            Ok(Some(json!({"digests": digests})))
         }
-        _ => Ok(false),
+        _ => Ok(None),
     }
 }
 

@@ -369,6 +369,18 @@ impl UserPatch {
             || self.can_login_local.is_some()
     }
 
+    /// Whether the patch changes how `user` signs in or gets back into the account: the
+    /// username, or the address that receives password-reset links.
+    pub fn changes_sign_in(&self, user: &User) -> bool {
+        self.username
+            .as_deref()
+            .is_some_and(|u| u.trim() != user.username)
+            || self
+                .email
+                .clone()
+                .is_some_and(|e| clean_opt(e) != user.email)
+    }
+
     /// Only the personal fields (what users may change on themselves).
     pub fn personal_only(self) -> Self {
         UserPatch {

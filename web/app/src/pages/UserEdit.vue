@@ -5,7 +5,8 @@
       <v-spacer />
       <save-state v-if="!isNew" :state="save.state.value" />
     </div>
-    <user-form :form="form" :can-edit="canManage" :can-edit-roles="canManage" show-roles />
+    <sign-in-details v-if="isOwn && formRef" @saved="(u) => (form.username = u.username)" />
+    <user-form :form="form" :can-edit="canManage" :can-edit-roles="canManage" show-roles :hide-sign-in="isOwn" />
     <v-card v-if="isNew" class="pa-4 mb-4">
       <v-text-field v-model="password" label="Initial password" type="password" autocomplete="new-password" hint="Leave empty to require SSO login" persistent-hint />
     </v-card>
@@ -45,7 +46,9 @@ import type { User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { useAutoSave } from '@/composables/autosave';
+import { useReauth } from '@/composables/reauth';
 import SaveState from '@/components/SaveState.vue';
+import SignInDetails from '@/components/SignInDetails.vue';
 import UserForm from '@/components/UserForm.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import UserCredentials from '@/components/UserCredentials.vue';
@@ -55,8 +58,10 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const toast = useToastStore();
+const guarded = useReauth();
 const isNew = computed(() => route.name === 'user-new');
 const userId = computed(() => String(route.params.userId || ''));
+const isOwn = computed(() => !isNew.value && userId.value === auth.user?.id);
 const canManage = computed(() => auth.can.userManager || auth.can.admin);
 const form = ref<Form>({ username: '', email: '', is_active: true, is_superuser: false, is_project_admin: false, is_designer: false, is_template_editor: false, is_user_manager: false, is_guest: false, is_system_user: false, is_global_archiver: false });
 const formRef = ref<Form | null>(null);
@@ -67,7 +72,13 @@ const busy = ref(false);
 const EDITABLE: (keyof User)[] = ['username', 'email', 'phone', 'mobile', 'title_before', 'first_name', 'middle_name', 'last_name', 'title_after', 'is_active', 'is_superuser', 'is_project_admin', 'is_designer', 'is_template_editor', 'is_user_manager', 'is_guest', 'is_system_user', 'is_global_archiver'];
 const pickEditable = (u: User): Form => Object.fromEntries(EDITABLE.map((k) => [k, u[k]])) as Form;
 
-const save = useAutoSave(formRef, async (f) => pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${userId.value}/`, f)), { readonly: computed(() => !canManage.value) });
+/** The own username and email are changed in `SignInDetails`. */
+function changes(f: Form): Form {
+  if (!isOwn.value) return f;
+  const { username: _username, email: _email, ...rest } = f;
+  return rest;
+}
+const save = useAutoSave(formRef, async (f) => pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${userId.value}/`, changes(f))), { readonly: computed(() => !canManage.value) });
 
 onMounted(async () => {
   if (isNew.value) return;
@@ -93,14 +104,11 @@ async function create() {
   }
 }
 async function resetPassword() {
-  try {
-    await api('POST', `/api/v1/pentestusers/${userId.value}/reset-password/`, { password: password.value });
-    toast.success('Password set');
-    pwDialog.value = false;
-    password.value = '';
-  } catch (e) {
-    toast.error(e);
-  }
+  const done = await guarded(() => api('POST', `/api/v1/pentestusers/${userId.value}/reset-password/`, { password: password.value }));
+  if (done === undefined) return;
+  toast.success('Password set');
+  pwDialog.value = false;
+  password.value = '';
 }
 const credentials = ref<{ load: () => Promise<void> } | null>(null);
 async function resetMfa() {

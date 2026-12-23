@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::rendering::attachment_disposition;
-use super::support::{created, no_content, optional_str, parse_id, read_upload, required_str};
+use super::support::{
+    USER_FILE_CSP, created, no_content, optional_str, parse_id, read_upload, required_str,
+    user_file_type,
+};
 use crate::error::ApiResult;
 use crate::extract::{ApiJson, AuthUser};
 use crate::query::QueryParams;
@@ -147,13 +150,7 @@ pub async fn download(
             t.to_string(),
             format!("inline; filename*=UTF-8''{}", urlencoding::encode(&name)),
         ),
-        None => (
-            mime_guess::from_path(&name)
-                .first_or_octet_stream()
-                .essence_str()
-                .to_string(),
-            attachment_disposition(&name),
-        ),
+        None => (user_file_type(&name).0, attachment_disposition(&name)),
     };
     Ok((
         StatusCode::OK,
@@ -161,6 +158,7 @@ pub async fn download(
             (header::CONTENT_TYPE, content_type),
             (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, "private, no-store".to_string()),
+            (header::CONTENT_SECURITY_POLICY, USER_FILE_CSP.to_string()),
         ],
         data,
     )

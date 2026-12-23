@@ -2,8 +2,10 @@
   <div>
     <v-card class="pa-4 mb-4">
       <v-row dense>
-        <v-col cols="12" md="6"><v-text-field v-model="form.username" label="Username" :readonly="!canEdit" /></v-col>
-        <v-col cols="12" md="6"><v-text-field v-model="form.email" label="Email" :readonly="!canEdit" /></v-col>
+        <template v-if="!hideSignIn">
+          <v-col cols="12" md="6"><v-text-field v-model="form.username" label="Username" :readonly="!canEdit" /></v-col>
+          <v-col cols="12" md="6"><v-text-field v-model="form.email" label="Email" :readonly="!canEdit" /></v-col>
+        </template>
         <v-col cols="6" md="2"><v-text-field v-model="form.title_before" label="Title" :readonly="!canEdit" /></v-col>
         <v-col cols="6" md="3"><v-text-field v-model="form.first_name" label="First name" :readonly="!canEdit" /></v-col>
         <v-col cols="6" md="2"><v-text-field v-model="form.middle_name" label="Middle name" :readonly="!canEdit" /></v-col>
@@ -29,7 +31,7 @@
 import type { User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 
-defineProps<{ form: Partial<User> & Record<string, unknown>; canEdit: boolean; canEditRoles: boolean; showRoles: boolean }>();
+defineProps<{ form: Partial<User> & Record<string, unknown>; canEdit: boolean; canEditRoles: boolean; showRoles: boolean; hideSignIn?: boolean }>();
 const auth = useAuthStore();
 const ROLES: { key: keyof User; label: string; hint: string }[] = [
   { key: 'is_superuser', label: 'Superuser', hint: 'Everything, after enabling elevated permissions' },

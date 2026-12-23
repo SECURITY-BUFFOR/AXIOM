@@ -7,7 +7,8 @@
 //!   re-authentication); user managers and superusers in admin mode may list and remove them
 //!   (not create them);
 //! * identities: listed by the owner and administrators, linked and unlinked by user
-//!   managers and superusers in admin mode only;
+//!   managers and superusers in admin mode only (linking one to their own account needs a
+//!   recent re-authentication);
 //! * OpenPGP keys: the owner; superusers in admin mode may list them;
 //! * notifications: the owner only.
 
@@ -22,7 +23,8 @@ use chrono::NaiveDate;
 use serde_json::{Value, json};
 
 use super::support::{
-    created, no_content, optional_bool, optional_str, parse_id, path_user, required_str,
+    created, no_content, optional_bool, optional_str, parse_id, path_user,
+    require_confirmed_identity, required_str,
 };
 use crate::error::ApiResult;
 use crate::extract::{ApiJson, AuthUser};
@@ -313,11 +315,15 @@ fn require_identity_admin(auth: &AuthUser, target: &User) -> Result<(), ApiError
 pub async fn identity_create(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     Path(uid): Path<String>,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Response> {
     let target = path_user(&ctx, &auth, &uid).await?;
     require_identity_admin(&auth, &target)?;
+    if is_self(&auth, &target) {
+        require_confirmed_identity(&ctx, &auth, &session).await?;
+    }
     let provider = required_str(&body, "provider")?;
     let identifier = required_str(&body, "identifier")?;
     let v = identities::create(&ctx, &target, &provider, &identifier, &auth.user).await?;

@@ -259,18 +259,25 @@ async fn pending_user(ctx: &AppContext, p: &Pending) -> Result<User, ApiError> {
         .ok_or_else(|| ApiError::bad_request("No sign-in is in progress."))
 }
 
-fn check_not_locked(ctx: &AppContext, user: &User) -> Result<(), ApiError> {
-    if user.mfa_failures >= ctx.settings.mfa_max_failed_attempts as i32 {
-        return Err(ApiError::permission_denied_code(
-            "Too many wrong codes: the account is locked. Ask an administrator to unlock it.",
-            "mfa-locked",
-        ));
-    }
-    Ok(())
+fn mfa_locked() -> ApiError {
+    ApiError::permission_denied_code(
+        "Too many wrong codes: the account is locked. Ask an administrator to unlock it.",
+        "mfa-locked",
+    )
 }
 
-async fn count_failure(ctx: &AppContext, user: &User, method: &str) -> Result<(), ApiError> {
-    axiom_db::users::add_mfa_failure(&ctx.db.pool, user.id).await?;
+/// Take one try before looking at the answer, so parallel requests cannot get more than the
+/// allowed number. A successful sign-in gives the tries back.
+async fn take_attempt(ctx: &AppContext, user: &User) -> Result<(), ApiError> {
+    let max = ctx.settings.mfa_max_failed_attempts as i32;
+    if axiom_db::users::take_mfa_attempt(&ctx.db.pool, user.id, max).await? {
+        Ok(())
+    } else {
+        Err(mfa_locked())
+    }
+}
+
+async fn record_failure(ctx: &AppContext, user: &User, method: &str) {
     audit::record(
         ctx,
         Event::SignInFailed,
@@ -279,7 +286,6 @@ async fn count_failure(ctx: &AppContext, user: &User, method: &str) -> Result<()
         json!({"username": user.username, "step": "second_factor", "method": method}),
     )
     .await;
-    Ok(())
 }
 
 /// Step 2: a TOTP or backup code for one of the account's methods.
@@ -294,9 +300,9 @@ pub async fn with_code(
         return Err(ApiError::bad_request("No second factor is expected now."));
     }
     let user = pending_user(ctx, &p).await?;
-    check_not_locked(ctx, &user)?;
+    take_attempt(ctx, &user).await?;
     if !crate::mfa::verify_code(ctx, user.id, method_id, code).await? {
-        count_failure(ctx, &user, "code").await?;
+        record_failure(ctx, &user, "code").await;
         return Err(ApiError::field("code", "The code is not valid."));
     }
     axiom_db::users::clear_mfa_failures(&ctx.db.pool, user.id).await?;
@@ -310,7 +316,9 @@ pub async fn fido2_begin(ctx: &AppContext, session: &mut SessionData) -> Result<
         return Err(ApiError::bad_request("No second factor is expected now."));
     }
     let user = pending_user(ctx, &p).await?;
-    check_not_locked(ctx, &user)?;
+    if user.mfa_failures >= ctx.settings.mfa_max_failed_attempts as i32 {
+        return Err(mfa_locked());
+    }
     let (challenge, state) = crate::mfa::fido2_challenge(ctx, user.id).await?;
     p.fido2 = Some(state);
     store_pending(session, &p);
@@ -330,9 +338,9 @@ pub async fn fido2_complete(
         .ok_or_else(|| ApiError::bad_request("Start the security key sign-in first."))?;
     store_pending(session, &p);
     let user = pending_user(ctx, &p).await?;
-    check_not_locked(ctx, &user)?;
+    take_attempt(ctx, &user).await?;
     if !crate::mfa::fido2_verify(ctx, user.id, state, credential).await? {
-        count_failure(ctx, &user, "security_key").await?;
+        record_failure(ctx, &user, "security_key").await;
         return Err(ApiError::validation(
             "The security key could not be verified.",
         ));

@@ -81,6 +81,21 @@ pub async fn update_secrets(pool: &PgPool, id: Uuid, secrets: &[u8]) -> DbResult
     Ok(())
 }
 
+/// Replace the sealed secrets only if they are still `old`. `false`: another request changed
+/// them first; read them again.
+pub async fn replace_secrets(pool: &PgPool, id: Uuid, old: &[u8], new: &[u8]) -> DbResult<bool> {
+    Ok(sqlx::query(
+        "UPDATE mfa_methods SET secrets = $3, updated = now() WHERE id = $1 AND secrets = $2",
+    )
+    .bind(id)
+    .bind(old)
+    .bind(new)
+    .execute(pool)
+    .await?
+    .rows_affected()
+        > 0)
+}
+
 pub async fn rename(pool: &PgPool, id: Uuid, name: &str) -> DbResult<()> {
     sqlx::query("UPDATE mfa_methods SET name = $2, updated = now() WHERE id = $1")
         .bind(id)
