@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::registry::{PluginBackend, PluginRegistry};
-use crate::sidecar::ProxyRequest;
+use crate::sidecar::{ProxyError, ProxyRequest};
 use crate::wasm::CallContext;
 
 pub fn router(registry: Arc<PluginRegistry>) -> Router<AppContext> {
@@ -170,7 +170,8 @@ async fn plugin_api(
                     b.body(Body::from(body))
                         .unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY, "Plugin error"))
                 }
-                Err(e) => {
+                Err(ProxyError::Refused(why)) => error(StatusCode::BAD_REQUEST, why),
+                Err(ProxyError::Failed(e)) => {
                     tracing::warn!(plugin = %plugin.manifest.name, "{e}");
                     error(StatusCode::BAD_GATEWAY, "Plugin unavailable")
                 }
