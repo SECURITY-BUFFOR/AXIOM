@@ -19,7 +19,7 @@
         <div v-else-if="tab === 'assets'" class="designer-assets">
           <div class="d-flex align-center flex-wrap mb-4" style="gap: 8px">
             <p class="ax-meta mb-0" style="flex: 1; min-width: 240px">Images and fonts for the template. Reference them as <code>/assets/name/&lt;file&gt;</code> in HTML and CSS.</p>
-            <v-btn v-if="!readonly" color="primary" variant="tonal" prepend-icon="mdi-upload" @click="assetInput?.click()">Upload</v-btn>
+            <v-btn v-if="!readonly" color="primary" prepend-icon="mdi-upload" @click="assetInput?.click()">Upload</v-btn>
             <input ref="assetInput" type="file" multiple hidden @change="uploadAssets" />
           </div>
           <div v-if="assets.length" class="asset-grid">
@@ -202,16 +202,16 @@ onMounted(() => {
 .designer-edit { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--ax-line); background: rgb(var(--v-theme-surface)); }
 .designer-bar { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 4px; border-bottom: 1px solid var(--ax-line); flex-shrink: 0; min-height: 44px; }
 .designer-tabs { display: flex; gap: 2px; overflow-x: auto; }
-.designer-tab { display: inline-flex; align-items: center; border: 0; background: none; font: 500 13px var(--ax-font); color: rgba(var(--v-theme-on-surface), 0.64); padding: 12px 10px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+.designer-tab { display: inline-flex; align-items: center; border: 0; background: none; font: 16px/24px var(--ax-machine); color: inherit; padding: 12px 10px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .designer-tab:hover { color: rgb(var(--v-theme-on-surface)); }
-.designer-tab--on { color: rgb(var(--v-theme-on-surface)); border-bottom-color: rgb(var(--v-theme-primary)); }
-.designer-count { margin-left: 6px; font-family: var(--ax-mono); font-size: 12px; opacity: 0.7; }
+.designer-tab--on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }
+.designer-count { margin-left: 6px; opacity: 0.8; }
 .designer-pane { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .designer-pane > * { flex: 1; min-height: 0; }
 .designer-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgb(var(--v-theme-background)); }
 .designer-assets { overflow-y: auto; padding: 16px 20px; }
 .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
-.asset { border: 1px solid var(--ax-line); border-radius: var(--ax-radius); overflow: hidden; background: rgb(var(--v-theme-surface)); }
+.asset { border: 1px solid var(--ax-line); overflow: hidden; background: rgb(var(--v-theme-surface)); }
 .asset-thumb { height: 110px; display: flex; align-items: center; justify-content: center; padding: 10px;
   background-image: linear-gradient(45deg, rgba(var(--v-theme-on-surface), 0.05) 25%, transparent 25%, transparent 75%, rgba(var(--v-theme-on-surface), 0.05) 75%),
     linear-gradient(45deg, rgba(var(--v-theme-on-surface), 0.05) 25%, transparent 25%, transparent 75%, rgba(var(--v-theme-on-surface), 0.05) 75%);

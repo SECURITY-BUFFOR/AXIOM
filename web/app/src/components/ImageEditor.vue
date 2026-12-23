@@ -434,9 +434,9 @@ async function save() {
 .img-bar { display: flex; align-items: center; gap: 4px; padding: 6px 12px; min-height: 52px; border-bottom: 1px solid var(--ax-line); background: rgb(var(--v-theme-surface)); flex-wrap: wrap; }
 .img-tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 .img-sep { width: 1px; height: 22px; background: var(--ax-line); margin: 0 8px; }
-.img-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(var(--v-theme-on-surface), 0.2); margin: 0 2px; cursor: pointer; padding: 0; }
+.img-swatch { width: 20px; height: 20px; border: 2px solid rgba(var(--v-theme-on-surface), 0.2); margin: 0 2px; cursor: pointer; padding: 0; }
 .img-swatch--on { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
-.img-width { display: inline-block; width: 18px; background: currentColor; border-radius: 2px; }
+.img-width { display: inline-block; width: 18px; background: currentColor; }
 .img-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 24px;
   background-image: linear-gradient(45deg, rgba(var(--v-theme-on-surface), 0.04) 25%, transparent 25%, transparent 75%, rgba(var(--v-theme-on-surface), 0.04) 75%),
     linear-gradient(45deg, rgba(var(--v-theme-on-surface), 0.04) 25%, transparent 25%, transparent 75%, rgba(var(--v-theme-on-surface), 0.04) 75%);

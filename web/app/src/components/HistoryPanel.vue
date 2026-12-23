@@ -1,7 +1,7 @@
 <template>
   <div class="history-panel d-flex flex-column fill-height">
     <div class="d-flex align-center px-3 py-2">
-      <span class="text-subtitle-2">History</span>
+      <span class="ax-h3">History</span>
       <v-spacer />
       <v-btn icon="mdi-refresh" size="small" variant="text" title="Reload" @click="load(true)" />
       <v-btn icon="mdi-close" size="small" variant="text" @click="emit('close')" />

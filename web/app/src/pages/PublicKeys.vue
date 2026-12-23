@@ -36,7 +36,7 @@
             <p class="text-body-2 mb-2">Decrypt this message with your private key and paste the result below:</p>
             <pre class="pgp-block mb-1">{{ challenge }}</pre>
             <div class="text-caption muted mb-3">e.g. save it as <code>challenge.asc</code> and run <code>gpg --decrypt challenge.asc</code></div>
-            <v-btn size="small" variant="tonal" prepend-icon="mdi-content-copy" class="mb-3" @click="copy(challenge)">Copy message</v-btn>
+            <v-btn size="small" variant="outlined" prepend-icon="mdi-content-copy" class="mb-3" @click="copy(challenge)">Copy message</v-btn>
             <v-text-field v-model="verification" label="Decrypted text" class="mono" />
           </template>
         </v-card-text>
@@ -126,5 +126,5 @@ void load();
 </script>
 
 <style scoped>
-.pgp-block { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(var(--v-theme-on-surface), 0.06); padding: 8px; border-radius: 4px; max-height: 220px; overflow: auto; white-space: pre; }
+.pgp-block { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(var(--v-theme-on-surface), 0.06); padding: 8px; max-height: 220px; overflow: auto; white-space: pre; }
 </style>

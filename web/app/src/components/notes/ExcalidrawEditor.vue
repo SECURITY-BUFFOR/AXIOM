@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.excalidraw-wrap { position: relative; height: calc(100vh - 272px); min-height: 420px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 4px; overflow: hidden; }
+.excalidraw-wrap { position: relative; height: calc(100vh - 272px); min-height: 420px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); overflow: hidden; }
 .excalidraw-host { position: absolute; inset: 0; }
-.excalidraw-status { position: absolute; top: 4px; right: 8px; z-index: 5; background: rgb(var(--v-theme-surface)); padding: 2px 6px; border-radius: 3px; }
+.excalidraw-status { position: absolute; top: 4px; right: 8px; z-index: 5; background: rgb(var(--v-theme-surface)); padding: 2px 6px; }
 </style>

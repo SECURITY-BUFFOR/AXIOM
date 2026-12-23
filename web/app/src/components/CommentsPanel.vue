@@ -1,7 +1,7 @@
 <template>
   <div class="comments-panel d-flex flex-column fill-height">
     <div class="d-flex align-center px-3 py-2">
-      <span class="text-subtitle-2">Comments</span>
+      <span class="ax-h3">Comments</span>
       <v-spacer />
       <v-switch v-model="showResolved" label="Resolved" density="compact" hide-details color="primary" class="flex-grow-0" />
       <v-btn icon="mdi-close" size="small" variant="text" @click="emit('close')" />
@@ -14,12 +14,11 @@
       </div>
       <v-card v-for="c in visible" :key="c.id" variant="outlined" class="mb-2" :class="{ 'comment-resolved': c.status === 'resolved' }">
         <div class="pa-2">
-          <div class="d-flex align-center text-caption mb-1" style="gap: 6px">
-            <v-avatar size="18" :style="{ background: c.user?.color || '#888', color: 'white', fontSize: '9px' }">{{ initial(c.user?.username) }}</v-avatar>
+          <div class="d-flex align-center flex-wrap text-caption mb-1" style="gap: 2px 6px">
+            <v-avatar size="18" :style="{ background: c.user?.color || '#888', color: textOn(c.user?.color || '#888888'), fontSize: '11px' }">{{ initial(c.user?.username) }}</v-avatar>
             <strong>{{ c.user?.name || c.user?.username || 'Deleted user' }}</strong>
             <span class="muted">{{ formatTime(c.created) }}</span>
-            <v-spacer />
-            <v-chip size="x-small" variant="tonal">{{ fieldLabel(c.path) }}</v-chip>
+            <v-chip size="x-small" variant="tonal" class="ml-auto">{{ fieldLabel(c.path) }}</v-chip>
           </div>
           <blockquote v-if="c.text_original" class="comment-quote mb-1" :class="{ 'comment-quote--lost': !c.text_range }">{{ c.text_original }}</blockquote>
           <div v-if="editing === c.id">
@@ -66,6 +65,7 @@ import { api } from '@/api/client';
 import type { Comment, FieldSpec } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
+import { textOn } from '@/plugins/vuetify';
 
 const props = defineProps<{ projectId: string; comments: Comment[]; fields: FieldSpec[]; readonly?: boolean }>();
 const emit = defineEmits<{ (e: 'close'): void }>();

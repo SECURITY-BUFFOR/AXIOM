@@ -1,11 +1,10 @@
 <template>
-  <v-container class="fill-height">
-    <v-row justify="center" align="center">
-      <v-col cols="12" md="6" class="text-center">
-        <v-icon icon="mdi-compass-off" size="64" class="mb-4 muted" />
-        <div class="text-h5 mb-2">Page not found</div>
-        <v-btn color="primary" :to="{ name: 'projects' }">Back to projects</v-btn>
-      </v-col>
-    </v-row>
-  </v-container>
+  <auth-frame title="Page not found" :on="false">
+    <p class="mb-6">Nothing is at this address. It may have been moved or deleted, or the link may be wrong.</p>
+    <v-btn color="primary" :to="{ name: 'projects' }">Back to projects</v-btn>
+  </auth-frame>
 </template>
+
+<script setup lang="ts">
+import AuthFrame from '@/components/shell/AuthFrame.vue';
+</script>

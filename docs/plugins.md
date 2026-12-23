@@ -71,7 +71,9 @@ To look like the rest of AXIOM, link the shared stylesheet from your page:
 ```
 
 It brings the AXIOM fonts and colours and follows the user's light or dark theme (AXIOM sets
-`data-theme` on the iframe's `<html>` and keeps it in sync). Building blocks: `.ax-page` (page
+`data-theme` on the iframe's `<html>` and keeps it in sync). Corners are square, and the accent
+(`--ax-primary`) is a solid field with `--ax-on-primary` text on it, not a text colour. The pixel
+face (`--ax-machine`) is for headings and buttons, at 16px or 32px only. Building blocks: `.ax-page` (page
 container), `.ax-title`, `.ax-lead`, `.ax-card`, `.ax-row`, `.ax-field` (label + input),
 `.ax-check`, `.ax-btn` and `.ax-btn--primary`, `.ax-drop` (file drop area), `.ax-status`
 (`.is-ok`, `.is-error`), `.ax-list`, `.ax-muted`. The demo plugin and the builtin "Import scan"

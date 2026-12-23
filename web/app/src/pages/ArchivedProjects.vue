@@ -14,7 +14,7 @@
       <v-card-text>
         <div class="d-flex align-center" style="gap: 8px">
           <v-icon icon="mdi-archive-lock" />
-          <span class="text-subtitle-1">{{ a.name }}</span>
+          <span class="font-weight-medium">{{ a.name }}</span>
           <v-chip v-for="t in a.tags" :key="t" size="x-small">{{ t }}</v-chip>
           <v-spacer />
           <span class="text-caption muted">archived {{ new Date(a.created).toLocaleDateString() }}<template v-if="a.delete_date"> · deleted on {{ a.delete_date }}</template></span>
@@ -29,7 +29,7 @@
           Released shares are forgotten if the restore is not completed by {{ new Date(a.reencrypt_key_parts_after_inactivity_date).toLocaleString() }}.
         </div>
         <div v-if="ownPart(a) && !ownPart(a)!.is_decrypted" class="mt-3">
-          <v-btn size="small" color="primary" variant="tonal" prepend-icon="mdi-key" @click="startRelease(a)">Release my key share</v-btn>
+          <v-btn size="small" color="primary" prepend-icon="mdi-key" @click="startRelease(a)">Release my key share</v-btn>
         </div>
       </v-card-text>
     </v-card>
@@ -42,7 +42,7 @@
           <div v-for="m in messages" :key="m.id" class="mb-3">
             <div class="text-caption mb-1">For key “{{ m.public_key.name }}”</div>
             <pre class="pgp-block">{{ m.encrypted_data }}</pre>
-            <v-btn size="x-small" variant="tonal" class="mt-1" prepend-icon="mdi-content-copy" @click="copy(m.encrypted_data)">Copy</v-btn>
+            <v-btn size="x-small" variant="outlined" class="mt-1" prepend-icon="mdi-content-copy" @click="copy(m.encrypted_data)">Copy</v-btn>
           </div>
           <v-textarea v-model="decrypted" label="Decrypted text" rows="3" class="mono" />
         </v-card-text>
@@ -122,5 +122,5 @@ void load();
 </script>
 
 <style scoped>
-.pgp-block { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(var(--v-theme-on-surface), 0.06); padding: 8px; border-radius: 4px; max-height: 180px; overflow: auto; white-space: pre; }
+.pgp-block { font-family: ui-monospace, monospace; font-size: 11px; background: rgba(var(--v-theme-on-surface), 0.06); padding: 8px; max-height: 180px; overflow: auto; white-space: pre; }
 </style>

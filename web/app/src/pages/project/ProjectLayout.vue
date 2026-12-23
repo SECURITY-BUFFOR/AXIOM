@@ -1,31 +1,30 @@
 <template>
   <div v-if="store.project" class="project-shell">
-    <header class="project-header">
-      <div class="project-title">
-        <h1 class="ax-h2 text-truncate" :title="store.project.name">{{ store.project.name }}</h1>
-        <v-tooltip v-if="store.readonly" text="Finished: read-only">
-          <template #activator="{ props: p }"><v-icon v-bind="p" icon="mdi-lock-outline" size="16" class="muted" /></template>
-        </v-tooltip>
-      </div>
-
-      <nav class="project-tabs" aria-label="Project">
-        <router-link v-for="t in tabs" :key="t.title" :to="t.to" class="project-tab" :class="{ 'project-tab--active': t.active }">{{ t.title }}</router-link>
+    <v-theme-provider theme="dark" with-background class="frame-header">
+      <!-- The name is in the breadcrumb right above. -->
+      <h1 class="sr-only">{{ store.project.name }}</h1>
+      <nav class="frame-tabs" aria-label="Project">
+        <router-link v-for="t in tabs" :key="t.title" :to="t.to" class="frame-tab" :class="{ 'frame-tab--active': t.active }" :aria-current="t.active ? 'page' : undefined">{{ t.title }}</router-link>
       </nav>
 
       <v-spacer />
 
-      <severity-strip v-if="riskCounts.total" :counts="riskCounts" class="mr-3 d-none d-md-flex" />
+      <v-tooltip v-if="store.readonly" text="This project is finished and read-only. It can be reopened from the Overview.">
+        <template #activator="{ props: p }"><v-chip v-bind="p" size="small" variant="outlined" prepend-icon="mdi-lock-outline">Finished</v-chip></template>
+      </v-tooltip>
+      <severity-strip v-if="riskCounts.total" :counts="riskCounts" class="d-none d-md-flex" />
       <v-btn
         v-if="aiEnabled"
-        :variant="chatOpen ? 'tonal' : 'text'"
+        :variant="chatOpen ? 'flat' : 'outlined'"
         :color="chatOpen ? 'primary' : undefined"
         prepend-icon="mdi-creation-outline"
         size="small"
+        aria-label="Assistant"
         @click="toggleChat"
       >
         Assistant
       </v-btn>
-    </header>
+    </v-theme-provider>
 
     <div class="project-body">
       <div class="project-content">
@@ -160,24 +159,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .project-shell { display: flex; flex-direction: column; height: calc(100vh - var(--ax-topbar)); }
-.project-header {
-  display: flex; align-items: center; gap: 20px; padding: 0 16px 0 20px; height: 48px; flex-shrink: 0;
-  border-bottom: 1px solid var(--ax-line); background: rgb(var(--v-theme-surface));
-}
-.project-title { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 32%; }
-.project-tabs { display: flex; align-items: stretch; height: 100%; gap: 4px; overflow-x: auto; scrollbar-width: none; }
-.project-tab {
-  display: flex; align-items: center; padding: 0 10px; font-size: 14px; font-weight: 500; white-space: nowrap;
-  color: rgba(var(--v-theme-on-surface), 0.64); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px;
-}
-.project-tab:hover { color: rgb(var(--v-theme-on-surface)); }
-.project-tab--active { color: rgb(var(--v-theme-on-surface)); border-bottom-color: rgb(var(--v-theme-primary)); }
 .project-body { flex: 1; display: flex; min-height: 0; }
 .project-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .chat-column { flex-shrink: 0; max-width: 60vw; border-left: 1px solid var(--ax-line); min-height: 0; background: rgb(var(--v-theme-surface)); }
 @media (max-width: 760px) {
-  .project-header { gap: 8px; padding: 0 8px; }
-  .project-title { display: none; }
   .chat-column { position: fixed; inset: var(--ax-topbar) 0 0 0; width: auto !important; max-width: none; z-index: 5; }
 }
 </style>

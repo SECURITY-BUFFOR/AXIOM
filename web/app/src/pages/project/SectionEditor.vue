@@ -24,7 +24,7 @@
       <status-select :model-value="section.status" :readonly="readonly" @update:model-value="collab.updateKey(`${prefix}.status`, $event, { updateAwareness: true })" />
       <v-btn-group density="compact" variant="text" class="ml-1">
         <v-btn :active="panel === 'history'" icon="mdi-history" title="Version history" aria-label="Version history" @click="togglePanel('history')" />
-        <v-btn :active="panel === 'comments'" title="Comments" aria-label="Comments" @click="togglePanel('comments')">
+        <v-btn :active="panel === 'comments'" title="Comments" aria-label="Comments" min-width="40" class="px-2" @click="togglePanel('comments')">
           <v-badge :content="openComments" :model-value="openComments > 0" color="warning" floating>
             <v-icon icon="mdi-comment-text-multiple-outline" />
           </v-badge>

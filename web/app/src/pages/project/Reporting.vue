@@ -1,5 +1,5 @@
 <template>
-  <div class="workspace">
+  <div class="workspace" :class="{ 'workspace--open': route.name !== 'reporting' }">
     <aside class="ws-sidebar" :style="{ width: `${uiSettings.reportingSidebarWidth}px` }" aria-label="Report structure">
       <div class="ws-sidebar-head">
         <collab-state />
@@ -12,8 +12,7 @@
           placeholder="Filter sections and findings"
           prepend-inner-icon="mdi-magnify"
           density="compact"
-          variant="solo-filled"
-          flat
+          variant="outlined"
           clearable
           hide-details
           class="ws-search"
@@ -29,9 +28,9 @@
           class="ws-row"
           active-class="ws-row--active"
         >
-          <v-icon :icon="statusIcon(s.status)" size="15" class="ws-status" :title="statusLabel(s.status)" />
           <span class="ws-row-title">{{ s.label }}</span>
           <collab-avatars :clients="collab.others(`sections.${s.id}`)" :size="18" :max="2" />
+          <v-icon :icon="statusIcon(s.status)" size="16" class="ws-status" :title="statusLabel(s.status)" />
         </router-link>
 
         <div class="ws-group-title d-flex align-center">
@@ -63,16 +62,16 @@
             <router-link
               :to="{ name: 'finding', params: { projectId, findingId: f.id } }"
               class="ws-row ws-finding"
-              :class="[`sev-border-${risk(f).level}`, { 'ws-row--dragging': dragId === f.id }]"
+              :class="{ 'ws-row--dragging': dragId === f.id }"
               active-class="ws-row--active"
               :draggable="canDrag"
               @dragstart="onDragStart($event, f.id)"
               @dragend="onDragEnd"
             >
+              <span class="sev-badge" :class="`sev-bg-${risk(f).level}`" :title="LEVEL_LABELS[risk(f).level]">{{ risk(f).score?.toFixed(1) ?? '-' }}</span>
               <span class="ws-row-title">{{ (f.data.title as string) || 'Untitled finding' }}</span>
               <collab-avatars :clients="collab.others(`findings.${f.id}`)" :size="18" :max="2" />
-              <span v-if="risk(f).score !== null" class="ws-score" :class="`sev-fg-${risk(f).level}`">{{ risk(f).score!.toFixed(1) }}</span>
-              <v-icon :icon="statusIcon(f.status)" size="15" class="ws-status" :title="statusLabel(f.status)" />
+              <v-icon :icon="statusIcon(f.status)" size="16" class="ws-status" :title="statusLabel(f.status)" />
             </router-link>
           </div>
         </template>
@@ -81,7 +80,7 @@
       </div>
 
       <div v-if="collab.canWrite" class="ws-sidebar-foot">
-        <v-btn block color="primary" variant="tonal" prepend-icon="mdi-plus" @click="dialog = true">Add finding</v-btn>
+        <v-btn block color="primary" prepend-icon="mdi-plus" @click="dialog = true">Add finding</v-btn>
       </div>
     </aside>
     <div
@@ -96,6 +95,7 @@
     />
 
     <div class="ws-main">
+      <router-link :to="{ name: 'reporting', params: { projectId } }" class="phone-back"><v-icon icon="mdi-arrow-left" size="18" />All sections and findings</router-link>
       <router-view v-if="state.data" />
       <div v-else-if="state.connection === 'denied'" class="pa-8 text-center muted">You do not have access to this project.</div>
       <div v-else class="pa-8 text-center"><v-progress-circular indeterminate /></div>
@@ -113,7 +113,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { uiSettings } from '@/stores/settings';
 import type { Finding, Section } from '@/api/types';
-import { findingRisk } from '@/util/cvss';
+import { findingRisk, LEVEL_LABELS } from '@/util/cvss';
 import { groupFindings, isManualOrder } from '@/util/findingOrder';
 import { reportingCollab as collab } from '@/collab/reporting';
 import { usePanelResize } from '@/composables/resize';
@@ -228,27 +228,25 @@ async function onDrop(e: DragEvent) {
 .workspace { display: flex; height: 100%; min-height: 0; }
 .ws-sidebar { display: flex; flex-direction: column; flex-shrink: 0; min-height: 0; background: rgb(var(--v-theme-surface)); border-right: 1px solid var(--ax-line); }
 .ws-sidebar-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px 8px; min-height: 44px; }
-.ws-search :deep(.v-field) { border-radius: var(--ax-radius); font-size: 13px; --v-input-control-height: 34px; }
+.ws-search :deep(.v-field) { font-size: 13px; --v-input-control-height: 34px; }
 .ws-scroll { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
-.ws-group-title { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.58); padding: 14px 8px 6px; min-height: 40px; }
-.ws-count { margin-left: 6px; font-weight: 500; font-family: var(--ax-mono); }
-.ws-subgroup { font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.58); padding: 10px 10px 4px; }
+.ws-group-title { font: 16px/24px var(--ax-machine); color: rgba(var(--v-theme-on-surface), 0.7); padding: 14px 8px 6px; min-height: 40px; }
+.ws-count { margin-left: 9px; }
+.ws-subgroup { font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.62); padding: 10px 10px 4px; }
 .ws-row {
-  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 8px; border-radius: var(--ax-radius);
+  display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 8px;
   color: rgba(var(--v-theme-on-surface), 0.88); text-decoration: none; font-size: 14px; outline-offset: -2px;
 }
 .ws-row:hover { background: var(--ax-hover); }
-.ws-row--active { background: var(--ax-selected); color: rgb(var(--v-theme-on-surface)); }
-.ws-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-status { opacity: 0.55; flex-shrink: 0; }
-/* Severity spine: the finding's level as a bar on its left edge */
-.ws-finding { border-left: 3px solid; border-radius: 0 var(--ax-radius) var(--ax-radius) 0; padding-left: 9px; }
+.ws-row--active { background: rgb(var(--v-theme-primary)); --v-theme-on-surface: var(--v-theme-on-primary); color: rgb(var(--v-theme-on-surface)); }
+/* Titles wrap to a second line before they are cut */
+.ws-row-title { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.35; }
+.ws-status { opacity: 0.7; flex-shrink: 0; }
 .ws-finding[draggable='true'] { cursor: grab; }
 .ws-row--dragging { opacity: 0.4; }
-.ws-score { font: 600 12px/1 var(--ax-mono); flex-shrink: 0; }
 .ws-drop { position: relative; }
 .ws-drop--before::before, .ws-drop--after::after {
-  content: ''; position: absolute; left: 4px; right: 4px; height: 2px; background: rgb(var(--v-theme-primary)); border-radius: 1px; z-index: 1;
+  content: ''; position: absolute; left: 4px; right: 4px; height: 2px; background: rgb(var(--v-theme-primary)); z-index: 1;
 }
 .ws-drop--before::before { top: -1px; }
 .ws-drop--after::after { bottom: -1px; }
@@ -257,7 +255,9 @@ async function onDrop(e: DragEvent) {
 .ws-main { flex: 1; min-width: 0; overflow-y: auto; background: rgb(var(--v-theme-background)); }
 @media (max-width: 760px) {
   .workspace { flex-direction: column; }
-  .ws-sidebar { width: auto !important; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--ax-line); }
+  .ws-sidebar { width: auto !important; flex: 1; border-right: 0; }
+  .ws-row { min-height: 44px; }
+  .workspace--open .ws-sidebar, .workspace:not(.workspace--open) .ws-main { display: none; }
   .ax-resizer { display: none; }
 }
 </style>

@@ -2,7 +2,7 @@
   <div class="publish">
     <aside class="publish-side">
       <div class="publish-scroll">
-        <h1 class="ax-h2 mb-3">Publish</h1>
+        <h1 class="sr-only">Publish</h1>
 
         <div class="readiness" :class="`readiness--${readiness.kind}`">
           <v-icon :icon="readiness.icon" size="22" />
@@ -48,7 +48,7 @@
           </template>
         </v-text-field>
         <v-btn color="primary" block size="large" prepend-icon="mdi-file-pdf-box" :loading="generating" :disabled="hasRenderErrors" @click="generate">Download PDF</v-btn>
-        <v-btn v-if="!store.readonly" variant="tonal" block class="mt-2" prepend-icon="mdi-lock-outline" :disabled="hasRenderErrors || generating" @click="finish">Download and mark finished</v-btn>
+        <v-btn v-if="!store.readonly" variant="outlined" block class="mt-2" prepend-icon="mdi-lock-outline" :disabled="hasRenderErrors || generating" @click="finish">Download and mark finished</v-btn>
         <p v-if="hasRenderErrors" class="ax-meta mt-2" style="color: rgb(var(--v-theme-error))">The report does not render; see the messages above the preview.</p>
         <p v-else-if="!store.readonly" class="ax-meta mt-2">Marking the project finished makes it read-only for everyone; it can be reopened from the Overview.</p>
         <p v-else class="ax-meta mt-2">This project is finished and read-only.</p>
@@ -169,15 +169,16 @@ onMounted(() => {
 .publish-side { width: 400px; flex-shrink: 0; border-right: 1px solid var(--ax-line); background: rgb(var(--v-theme-surface)); min-height: 0; display: flex; flex-direction: column; }
 .publish-scroll { overflow-y: auto; padding: 20px 20px 32px; }
 .publish-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.readiness { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--ax-radius); border: 1px solid; }
+.readiness { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid; }
 .readiness--ok { border-color: rgba(var(--v-theme-success), 0.4); background: rgba(var(--v-theme-success), 0.08); color: rgb(var(--v-theme-success)); }
 .readiness--warning { border-color: rgba(var(--v-theme-warning), 0.4); background: rgba(var(--v-theme-warning), 0.08); color: rgb(var(--v-theme-warning)); }
 .readiness--error { border-color: rgba(var(--v-theme-error), 0.4); background: rgba(var(--v-theme-error), 0.08); color: rgb(var(--v-theme-error)); }
 .readiness--info { border-color: var(--ax-line); color: inherit; }
 .readiness .font-weight-medium { color: rgb(var(--v-theme-on-surface)); }
 .check-group { margin-bottom: 10px; }
-.check-group-title { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.6); padding: 6px 0 4px; }
-.check { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 6px; border-radius: var(--ax-radius); font: 14px var(--ax-font); color: inherit; cursor: pointer; }
+.check-group-title::first-letter { text-transform: uppercase; }
+.check-group-title { font: 16px/24px var(--ax-machine); color: rgba(var(--v-theme-on-surface), 0.7); padding: 6px 0 4px; }
+.check { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 6px; font: 14px var(--ax-font); color: inherit; cursor: pointer; }
 .check:hover:not(:disabled) { background: var(--ax-hover); }
 .check:disabled { cursor: default; }
 .check-icon { margin-top: 2px; flex-shrink: 0; }

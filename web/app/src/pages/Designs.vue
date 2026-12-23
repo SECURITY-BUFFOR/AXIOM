@@ -8,17 +8,17 @@
       <v-select v-model="scopes" :items="[{ title: 'Global', value: 'global' }, { title: 'Private', value: 'private' }]" multiple density="compact" label="Scope" style="max-width: 220px" />
     </template>
     <template #default="{ items }">
-      <v-table hover>
-        <thead><tr><th>Name</th><th>Language</th><th>Status</th><th>Scope</th><th>Tags</th><th>Used by</th><th>Updated</th></tr></thead>
+      <v-table class="ax-table">
+        <thead><tr><th>Name</th><th class="d-none d-sm-table-cell">Language</th><th class="d-none d-sm-table-cell">Status</th><th>Scope</th><th class="d-none d-sm-table-cell">Tags</th><th class="d-none d-sm-table-cell">Used by</th><th class="d-none d-sm-table-cell">Updated</th></tr></thead>
         <tbody>
           <tr v-for="d in items as DesignShort[]" :key="d.id" class="list-row" @click="router.push({ name: 'design', params: { designId: d.id } })">
             <td>{{ d.name }}</td>
-            <td>{{ d.language }}</td>
-            <td>{{ d.status }}</td>
+            <td class="d-none d-sm-table-cell">{{ d.language }}</td>
+            <td class="d-none d-sm-table-cell">{{ d.status }}</td>
             <td>{{ d.scope }}</td>
-            <td><v-chip v-for="t in d.tags" :key="t" size="x-small" class="mr-1">{{ t }}</v-chip></td>
-            <td>{{ d.usage_count }}</td>
-            <td class="muted">{{ relative(d.updated) }}</td>
+            <td class="d-none d-sm-table-cell"><v-chip v-for="t in d.tags" :key="t" size="x-small" class="mr-1">{{ t }}</v-chip></td>
+            <td class="d-none d-sm-table-cell">{{ d.usage_count }}</td>
+            <td class="muted d-none d-sm-table-cell">{{ relative(d.updated) }}</td>
           </tr>
         </tbody>
       </v-table>

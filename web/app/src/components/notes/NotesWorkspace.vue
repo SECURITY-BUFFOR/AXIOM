@@ -1,5 +1,5 @@
 <template>
-  <div class="notes-ws">
+  <div class="notes-ws" :class="{ 'notes-ws--open': selectedId }">
     <aside class="notes-sidebar" :style="{ width: `${uiSettings.notesSidebarWidth}px` }" aria-label="Notes">
       <div class="notes-sidebar-head">
         <collab-state-chip :session="session as unknown as CollabSession<object>" />
@@ -21,15 +21,14 @@
           placeholder="Filter notes"
           prepend-inner-icon="mdi-magnify"
           density="compact"
-          variant="solo-filled"
-          flat
+          variant="outlined"
           clearable
           hide-details
           class="notes-search"
         />
         <v-menu v-if="!readonly && !structureLocked">
           <template #activator="{ props: p }">
-            <v-btn v-bind="p" icon="mdi-plus" size="small" color="primary" variant="tonal" aria-label="New note" />
+            <v-btn v-bind="p" icon="mdi-plus" size="small" color="primary" aria-label="New note" />
           </template>
           <v-list>
             <v-list-item prepend-icon="mdi-note-plus-outline" title="New note" @click="create(rootId ?? null, 'text')" />
@@ -81,6 +80,7 @@
     />
 
     <div class="notes-main">
+      <router-link :to="routeTo(null)" class="phone-back"><v-icon icon="mdi-arrow-left" size="18" />All notes</router-link>
       <div v-if="note" class="note-page">
         <div class="note-head">
           <v-menu v-if="!(readonly || isRoot)" :close-on-content-click="true">
@@ -244,8 +244,9 @@ const readonly = computed(() => !props.session.canWrite);
 const isRoot = computed(() => !!props.rootId && note.value?.id === props.rootId);
 
 // Open the first note when the page is opened without one, once: later tree changes (someone
-// else adding a note) must not pull the view away from what the user picked.
-let autoOpened = false;
+// else adding a note) must not pull the view away from what the user picked. A phone shows the
+// list first: there the note would cover it.
+let autoOpened = window.matchMedia('(max-width: 760px)').matches;
 watch(
   [() => props.selectedId, topLevel],
   ([sel, top]) => {
@@ -365,25 +366,26 @@ async function exportPdf(id: string) {
 .notes-ws { display: flex; height: 100%; min-height: 0; }
 .notes-sidebar { display: flex; flex-direction: column; flex-shrink: 0; min-height: 0; background: rgb(var(--v-theme-surface)); border-right: 1px solid var(--ax-line); }
 .notes-sidebar-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 6px; min-height: 44px; }
-.notes-search :deep(.v-field) { border-radius: var(--ax-radius); font-size: 13px; --v-input-control-height: 34px; }
+.notes-search :deep(.v-field) { font-size: 13px; --v-input-control-height: 34px; }
 .notes-scroll { flex: 1; overflow-y: auto; min-height: 0; }
 .notes-empty { font-size: 13px; color: rgba(var(--v-theme-on-surface), 0.6); padding: 8px 16px; }
-.notes-hint { font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.5); padding: 8px 14px 10px; border-top: 1px solid var(--ax-line); }
+.notes-hint { font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.62); padding: 8px 14px 10px; border-top: 1px solid var(--ax-line); }
 .notes-main { flex: 1; min-width: 0; overflow-y: auto; background: rgb(var(--v-theme-background)); }
 .note-page { max-width: 1600px; margin: 0 auto; padding: 28px 32px 96px; }
 .note-head { display: flex; align-items: center; gap: 10px; }
-.note-emoji-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; font-size: 26px; border: 0; background: none; border-radius: var(--ax-radius); cursor: pointer; flex-shrink: 0; }
+.note-emoji-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; font-size: 26px; border: 0; background: none; cursor: pointer; flex-shrink: 0; }
 button.note-emoji-btn:hover { background: var(--ax-hover); }
 .note-title-input { flex: 1; min-width: 0; font: 600 26px/1.25 var(--ax-font); letter-spacing: -0.01em; color: rgb(var(--v-theme-on-surface)); border: 0; outline: 0; background: none; padding: 4px 0; }
 .note-title-input::placeholder { color: rgba(var(--v-theme-on-surface), 0.35); }
 .note-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 18px; padding-bottom: 14px; border-bottom: 1px solid var(--ax-line); }
 .notes-placeholder { padding: 64px 32px; text-align: center; color: rgba(var(--v-theme-on-surface), 0.6); }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
-.emoji-cell { font-size: 20px; height: 38px; border: 0; background: none; border-radius: var(--ax-radius-sm); cursor: pointer; }
+.emoji-cell { font-size: 20px; height: 38px; border: 0; background: none; cursor: pointer; }
 .emoji-cell:hover { background: var(--ax-hover); }
 @media (max-width: 760px) {
   .notes-ws { flex-direction: column; }
-  .notes-sidebar { width: auto !important; max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--ax-line); }
+  .notes-sidebar { width: auto !important; flex: 1; border-right: 0; }
+  .notes-ws--open .notes-sidebar, .notes-ws:not(.notes-ws--open) .notes-main { display: none; }
   .ax-resizer, .notes-hint { display: none; }
   .note-page { padding: 16px; }
 }

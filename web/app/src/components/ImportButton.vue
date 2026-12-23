@@ -1,5 +1,5 @@
 <template>
-  <v-btn variant="tonal" prepend-icon="mdi-upload" :loading="busy" @click="input?.click()">
+  <v-btn variant="outlined" prepend-icon="mdi-upload" :loading="busy" @click="input?.click()">
     Import
     <input ref="input" type="file" accept=".tar.gz,.tgz,application/gzip" hidden @change="onChange" />
   </v-btn>

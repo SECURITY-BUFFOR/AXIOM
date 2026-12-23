@@ -5,13 +5,21 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 ## [Unreleased]
 
 ### Interface
-- New look: IBM Plex type, quiet slate neutrals with one accent, severity colours used only
-  for risk; light, dark or system theme from the account menu.
+- New look: black, white and one accent, square corners, no shadows. The top bar, navigation and
+  project tabs are black in both modes; the page is white in light and black in dark mode. IBM VGA
+  for navigation, headings and buttons, IBM Plex for everything you write and read. The accent
+  marks what is current, selected or the main action; other strong colours only show severity.
+- Severity colours are the same in light and dark mode, and text on any coloured field (also on
+  colours set by the branding plugin) is black or white, whichever can be read.
+- Sign-in, password and "not found" pages show the AXIOM computer in typed characters. An
+  instance with its own logo shows the logo instead.
+- Phones: the report outline and the note list use the whole screen, and what you open replaces
+  them until you go back.
 - Top bar with breadcrumbs, notifications, personal notes and an account menu; the navigation
   collapses to an icon rail and groups administration pages.
-- Project header with tabs and the project's severity distribution.
-- Reporting sidebar: filter, findings in the design's order and groups with a severity bar and
-  CVSS score, manual order by drag and drop, resizable width.
+- Project header with tabs and the number of findings per severity.
+- Reporting sidebar: filter, findings in the design's order and groups with the score on its
+  severity colour and the whole title, manual order by drag and drop, resizable width.
 - Markdown editor: formatting toolbar (bold, italic, lists, checklists, quotes, code, tables,
   links, finding references, images, undo/redo), shortcuts (Ctrl+B/I/E/K, Ctrl+Alt+M to
   comment), Write/Split/Preview remembered between fields, full screen. The text cursor and

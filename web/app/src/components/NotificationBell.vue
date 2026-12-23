@@ -2,14 +2,14 @@
   <v-menu v-model="open" location="bottom end" :close-on-content-click="false" max-width="380">
     <template #activator="{ props: p }">
       <v-btn v-bind="p" icon variant="text" size="small" :aria-label="unread ? `Notifications, ${unread} unread` : 'Notifications'">
-        <v-badge :content="unread" :model-value="unread > 0" color="error" floating>
+        <v-badge :content="unread" :model-value="unread > 0" color="error">
           <v-icon icon="mdi-bell-outline" />
         </v-badge>
       </v-btn>
     </template>
     <v-card min-width="340">
       <div class="d-flex align-center px-4 pt-3 pb-1">
-        <span class="text-subtitle-2">Notifications</span>
+        <span class="ax-h3">Notifications</span>
         <v-spacer />
         <v-btn v-if="unread" size="small" variant="text" @click="readAll">Mark all read</v-btn>
       </div>
@@ -82,5 +82,5 @@ onBeforeUnmount(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-.notification-unread { background: rgba(var(--v-theme-primary), 0.08); }
+.notification-unread { background: var(--ax-hover); }
 </style>

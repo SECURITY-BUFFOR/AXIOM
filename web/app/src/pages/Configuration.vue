@@ -150,5 +150,5 @@ async function saveAll() {
 <style scoped>
 .setting-help { margin-top: 4px; padding-left: 2px; line-height: 1.45; }
 .setting-id { font-size: 12px; }
-.setting-flag { margin-left: 8px; padding: 0 6px; border-radius: 3px; font-size: 11px; background: rgba(var(--v-theme-on-surface), 0.08); }
+.setting-flag { margin-left: 8px; padding: 0 6px; font-size: 11px; background: rgba(var(--v-theme-on-surface), 0.08); }
 </style>

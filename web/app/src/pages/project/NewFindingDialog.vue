@@ -85,5 +85,5 @@ async function fromTemplate(t: Template) {
 </script>
 
 <style scoped>
-.risk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.risk-dot { display: inline-block; width: 10px; height: 10px; }
 </style>

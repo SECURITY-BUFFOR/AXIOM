@@ -9,24 +9,25 @@
     .ax-page { max-width: 1100px; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
     @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
-    .ax-field input[type='color'] { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--ax-line); border-radius: 6px; background: var(--ax-surface); cursor: pointer; }
+    .ax-field input[type='color'] { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--ax-line); background: var(--ax-surface); cursor: pointer; }
     .color-row { display: flex; gap: 8px; align-items: center; }
     .color-row input[type='text'] { flex: 1; font-family: var(--ax-mono); }
     .image-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-    .thumb { width: 48px; height: 48px; border: 1px solid var(--ax-line); border-radius: 6px; display: grid; place-items: center; background: var(--ax-hover); overflow: hidden; }
+    .thumb { width: 48px; height: 48px; border: 1px solid var(--ax-line); display: grid; place-items: center; background: var(--ax-hover); overflow: hidden; }
     .thumb img { max-width: 100%; max-height: 100%; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
     @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
     textarea { min-height: 90px; resize: vertical; }
     #colors { font-family: var(--ax-mono); font-size: 13px; }
-    .preview { border-radius: 8px; overflow: hidden; border: 1px solid var(--ax-line); margin-bottom: 12px; }
-    .preview .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-weight: 600; }
+    .preview { overflow: hidden; border: 1px solid var(--ax-line); margin-bottom: 12px; }
+    .preview .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font: 16px/1.5 var(--ax-machine); }
     .preview .bar img { height: 22px; max-width: 80px; }
     .preview .content { padding: 14px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .preview .btn { padding: 6px 12px; border-radius: 6px; font-weight: 500; font-size: 13px; }
+    .preview .btn { padding: 6px 12px; font: 16px/1.5 var(--ax-machine); }
     .preview .link { font-size: 13px; text-decoration: underline; }
-    .preview.light { background: #f3f5f8; color: #1a2230; } .preview.light .bar { background: #ffffff; }
-    .preview.dark { background: #151a23; color: #e3e8ef; } .preview.dark .bar { background: #1b2130; }
+    .preview .bar { background: #000000; color: #ffffff; border-bottom: 1px solid rgba(255, 255, 255, 0.28); }
+    .preview.light { background: #ffffff; color: #000000; }
+    .preview.dark { background: #000000; color: #ffffff; }
     .login-preview { font-size: 13px; padding: 0 12px 12px; opacity: 0.8; white-space: pre-wrap; }
     .note { font-size: 12px; }
   </style>
@@ -62,7 +63,7 @@
         </label>
         <div class="grid2">
           <div class="ax-field"><span>Accent, light mode</span><div class="color-row"><input type="color" id="accent_light_pick" aria-label="Pick the light mode accent" /><input type="text" id="accent_light" placeholder="#0b7a80" /></div></div>
-          <div class="ax-field"><span>Accent, dark mode</span><div class="color-row"><input type="color" id="accent_dark_pick" aria-label="Pick the dark mode accent" /><input type="text" id="accent_dark" placeholder="#4cc3c8" /></div></div>
+          <div class="ax-field"><span>Accent, dark mode</span><div class="color-row"><input type="color" id="accent_dark_pick" aria-label="Pick the dark mode accent" /><input type="text" id="accent_dark" placeholder="#0b7a80" /></div></div>
         </div>
         <label class="ax-field"><span>Other colours (JSON, optional)</span><textarea id="colors" spellcheck="false" placeholder='{"light": {"colors": {"sev-critical": "#9f1d4f"}}}'></textarea></label>
 

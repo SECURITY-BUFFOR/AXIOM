@@ -1,0 +1,4 @@
+ibm-vga-9x16.woff2 and ibm-cga-8x8.woff2 are WebPlus_IBM_VGA_9x16 and
+WebPlus_IBM_CGA from The Ultimate Oldschool PC Font Pack by VileR,
+https://int10h.org/oldschool-pc-fonts/, converted to WOFF2.
+Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (LICENSE.txt).

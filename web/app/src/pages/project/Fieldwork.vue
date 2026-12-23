@@ -24,9 +24,9 @@
         </template>
       </nav>
       <v-spacer />
-      <v-text-field v-model="filter" placeholder="Filter" prepend-inner-icon="mdi-magnify" density="compact" variant="solo-filled" flat clearable hide-details class="fw-filter" />
+      <v-text-field v-model="filter" placeholder="Filter" prepend-inner-icon="mdi-magnify" density="compact" clearable hide-details class="fw-filter" />
       <template v-if="canWrite">
-        <v-btn variant="tonal" prepend-icon="mdi-folder-plus-outline" @click="startNewFolder">New folder</v-btn>
+        <v-btn variant="outlined" prepend-icon="mdi-folder-plus-outline" @click="startNewFolder">New folder</v-btn>
         <v-menu>
           <template #activator="{ props: p }">
             <v-btn v-bind="p" color="primary" prepend-icon="mdi-upload">Upload</v-btn>
@@ -143,7 +143,7 @@
         <v-icon icon="mdi-folder-outline" size="44" class="muted mb-2" />
         <div class="mb-1">{{ filter ? `Nothing matches “${filter}”.` : folderId ? 'This folder is empty.' : 'No fieldwork files yet.' }}</div>
         <div v-if="canWrite && !filter" class="ax-meta mb-3">Drop scan output, screenshots or other evidence here, or use Upload.</div>
-        <v-btn v-if="canWrite && !filter" color="primary" variant="tonal" prepend-icon="mdi-upload" @click="fileInput?.click()">Upload files</v-btn>
+        <v-btn v-if="canWrite && !filter" color="primary" prepend-icon="mdi-upload" @click="fileInput?.click()">Upload files</v-btn>
       </div>
       <div v-else class="pa-8 text-center"><v-progress-circular indeterminate /></div>
     </div>
@@ -574,16 +574,16 @@ async function onOsDrop(e: DragEvent) {
 .fw { position: relative; padding: 20px 32px 64px; min-height: 100%; }
 .fw-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .fw-path { display: flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; }
-.fw-crumb { display: inline-flex; align-items: center; font-size: 18px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.6); text-decoration: none; padding: 2px 6px; border-radius: var(--ax-radius-sm); }
+.fw-crumb { display: inline-flex; align-items: center; font: 16px/24px var(--ax-machine); color: rgba(var(--v-theme-on-surface), 0.7); text-decoration: none; padding: 2px 6px; }
 .fw-crumb:hover { background: var(--ax-hover); color: rgb(var(--v-theme-on-surface)); }
 .fw-crumb--current { color: rgb(var(--v-theme-on-surface)); }
 .fw-crumb--target { background: var(--ax-selected); outline: 2px dashed rgb(var(--v-theme-primary)); }
 .fw-filter { max-width: 240px; }
-.fw-filter :deep(.v-field) { border-radius: var(--ax-radius); --v-input-control-height: 36px; }
-.fw-bulk { display: flex; align-items: center; gap: 8px; padding: 6px 12px; margin-bottom: 8px; border-radius: var(--ax-radius); background: var(--ax-selected); font-size: 14px; }
-.fw-table-wrap { background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); border-radius: var(--ax-radius); overflow-x: auto; }
+.fw-filter :deep(.v-field) { --v-input-control-height: 36px; }
+.fw-bulk { display: flex; align-items: center; gap: 8px; padding: 6px 12px; margin-bottom: 8px; background: var(--ax-selected); font-size: 14px; }
+.fw-table-wrap { background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); overflow-x: auto; }
 .fw-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.fw-table th { text-align: left; font-weight: 600; font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.6); padding: 8px 12px; border-bottom: 1px solid var(--ax-line); white-space: nowrap; }
+.fw-table th { text-align: left; font: 16px/24px var(--ax-machine); color: rgba(var(--v-theme-on-surface), 0.7); padding: 8px 12px; border-bottom: 1px solid var(--ax-line); white-space: nowrap; }
 .fw-table td { padding: 4px 12px; border-bottom: 1px solid var(--ax-line); height: 44px; }
 .fw-table tbody tr:last-child td { border-bottom: 0; }
 .fw-row:hover { background: var(--ax-hover); }
@@ -593,14 +593,14 @@ async function onOsDrop(e: DragEvent) {
 .fw-check { width: 44px; padding-right: 0 !important; }
 .fw-name { display: flex; align-items: center; min-width: 240px; }
 .fw-link { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
-.fw-link:hover { color: rgb(var(--v-theme-primary)); text-decoration: underline; }
+.fw-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fw-num { text-align: right; white-space: nowrap; width: 110px; }
 .fw-actions { width: 52px; text-align: right; }
 .fw-sort { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; padding: 0; }
 .fw-empty { display: flex; flex-direction: column; align-items: center; padding: 56px 16px; text-align: center; }
-.fw-uploads { position: fixed; right: 24px; bottom: 24px; width: 340px; max-height: 40vh; overflow-y: auto; z-index: 10; padding: 12px 14px; border-radius: var(--ax-radius); background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); font-size: 13px; }
+.fw-uploads { position: fixed; right: 24px; bottom: 24px; width: 340px; max-height: 40vh; overflow-y: auto; z-index: 10; padding: 12px 14px; background: rgb(var(--v-theme-surface)); border: 1px solid rgb(var(--v-theme-on-surface)); font-size: 13px; }
 .fw-upload { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-.fw-dropzone { position: absolute; inset: 8px; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed rgb(var(--v-theme-primary)); border-radius: var(--ax-radius); background: rgba(var(--v-theme-primary), 0.08); color: rgb(var(--v-theme-primary)); font-weight: 600; pointer-events: none; }
+.fw-dropzone { position: absolute; inset: 8px; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.08); color: rgb(var(--v-theme-primary)); font-weight: 600; pointer-events: none; }
 .fw-move-list { max-height: 360px; overflow-y: auto; }
 .fw-preview-img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto; object-fit: contain; background: rgba(var(--v-theme-on-surface), 0.04); }
 @media (max-width: 760px) {

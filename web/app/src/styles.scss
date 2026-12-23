@@ -1,15 +1,34 @@
 // AXIOM interface: type, spacing and shared utility classes. Colours come from the Vuetify
 // theme (plugins/vuetify.ts) so light and dark stay in one place.
+//
+// Two typefaces with one rule. IBM VGA, the pixel face, is the machine: navigation, tabs, headings,
+// buttons, column names, scores. It is drawn on a 16px grid, so it is only set at 16px or 32px.
+// IBM Plex is everything people write or read: fields, notes, findings, help texts.
+
+@font-face {
+  font-family: 'IBM VGA'; src: url('/fonts/ibm-vga-9x16.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap; // one weight: never a synthetic bold
+}
+@font-face {
+  font-family: 'IBM CGA'; src: url('/fonts/ibm-cga-8x8.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+
+@mixin machine($size: 16px) {
+  font-family: var(--ax-machine) !important; font-size: $size; line-height: 1.5; font-weight: 400; letter-spacing: 0;
+}
 
 :root {
   --ax-font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --ax-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ax-machine: 'IBM VGA', 'IBM Plex Mono', ui-monospace, monospace;
   --ax-topbar: 48px;
+}
+// Also on nested themes: the frame is dark in both modes.
+:root, .v-theme--light, .v-theme--dark {
   --ax-line: rgba(var(--v-border-color), var(--v-border-opacity));
-  --ax-hover: rgba(var(--v-theme-on-surface), 0.05);
-  --ax-selected: rgba(var(--v-theme-primary), 0.12);
-  --ax-radius-sm: 4px;
-  --ax-radius: 6px;
+  --ax-hover: rgba(var(--v-theme-on-surface), 0.09);
+  --ax-selected: rgba(var(--v-theme-primary), 0.3);
 }
 
 html, body, #app { height: 100%; }
@@ -25,28 +44,79 @@ body, .v-overlay-container, .v-application {
   font-feature-settings: 'kern', 'liga';
   -webkit-font-smoothing: antialiased;
 }
-.v-application [class*='text-'], .v-overlay-container [class*='text-'] { font-family: var(--ax-font) !important; }
 .v-application .mono, .v-application code, .v-application pre, .v-overlay-container .mono, .v-overlay-container code { font-family: var(--ax-mono) !important; }
 
-// Sentence case everywhere: buttons and tabs read as plain words.
-.v-btn, .v-tab { text-transform: none !important; letter-spacing: 0 !important; font-weight: 500; }
-.v-btn--size-small { font-size: 13px; }
-.v-list-subheader { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.6); min-height: 32px !important; }
-.v-list-item-title { font-size: 14px; line-height: 1.35; }
-.v-card-title { font-size: 18px; font-weight: 600; letter-spacing: 0; line-height: 1.35; }
-.v-tooltip > .v-overlay__content { font-size: 12px; padding: 4px 8px; }
-.v-field { font-size: 14px; }
-.v-label { font-size: 14px; }
+// Links in running text: underlined, in the text colour.
+:where(.v-application, .v-overlay-container) :where(a) { color: inherit; text-underline-offset: 3px; }
 
-// Type scale (14px base, 1.25 ratio)
-.ax-h1 { font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
-.ax-h2 { font-size: 18px; line-height: 1.3; font-weight: 600; margin: 0; }
-.ax-h3 { font-size: 15px; line-height: 1.35; font-weight: 600; margin: 0; }
-.ax-label { font-size: 12px; line-height: 1.3; font-weight: 500; color: rgba(var(--v-theme-on-surface), 0.62); }
-.ax-meta { font-size: 13px; color: rgba(var(--v-theme-on-surface), 0.62); }
+// The machine face
+.v-btn, .v-tab { @include machine; text-transform: none !important; letter-spacing: 0 !important; font-weight: 400; }
+.v-btn--size-small, .v-btn--size-x-small, .v-btn--size-large { font-size: 16px; }
+.v-btn--size-x-small:not(.v-btn--icon) { height: 26px; padding: 0 8px; }
+.v-avatar { font-family: var(--ax-font); }
+.v-badge__badge { font-family: var(--ax-machine); font-size: 16px; line-height: 1; height: 18px; min-width: 18px; padding: 0 4px; }
+.v-list-subheader { @include machine; color: rgba(var(--v-theme-on-surface), 0.7); min-height: 32px !important; }
+.v-card-title, .text-h5, .text-h6, .text-subtitle-1 { @include machine; }
+.v-table > .v-table__wrapper > table > thead > tr > th { @include machine; font-size: 16px !important; color: rgba(var(--v-theme-on-surface), 0.7); white-space: nowrap; }
+
+.v-list-item-title { font-size: 14px; line-height: 1.35; }
+.v-tooltip > .v-overlay__content { font-size: 13px; padding: 4px 8px; }
+.v-field, .v-label { font-size: 14px; }
+.v-chip { font-size: 13px; }
+.v-chip--size-x-small { font-size: 12px; --v-chip-height: 20px; padding: 0 6px; }
+.v-chip--variant-tonal { border: 1px solid var(--ax-line); }
+
+// Type scale. ax-h1 names a page, ax-h3 a block on it. ax-h2 is a title somebody wrote
+// (a finding, a section), so it is set in the reading face.
+.ax-h1 { @include machine(32px); line-height: 1.25; margin: 0; }
+.ax-h2 { font-size: 19px; line-height: 1.3; font-weight: 600; margin: 0; }
+.ax-h3, .ax-section-title { @include machine; margin: 0; }
+.ax-label { font-size: 12px; line-height: 1.3; font-weight: 500; color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
+.ax-meta { font-size: 13px; color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+// Whatever is current or selected is a solid field of the accent colour.
+.v-list-item--active, .v-tab--selected, .v-btn-toggle > .v-btn--active, .v-btn-group > .v-btn--active {
+  background: rgb(var(--v-theme-primary)) !important; color: rgb(var(--v-theme-on-primary)) !important;
+  > .v-list-item__overlay, > .v-btn__overlay { opacity: 0 !important; }
+}
+.v-list-item--active :is(.v-list-item-subtitle, .v-icon) { color: inherit; opacity: 1; }
+
+// Secondary buttons are outlined and light up when pointed at.
+.v-btn--variant-outlined:not(.v-btn--disabled, .v-btn--active):is(:hover, :focus-visible) {
+  background: rgb(var(--v-theme-primary)) !important; border-color: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)) !important;
+  &.text-error { background: rgb(var(--v-theme-error)) !important; border-color: rgb(var(--v-theme-error)); color: rgb(var(--v-theme-on-error)) !important; }
+  > .v-btn__overlay { opacity: 0; }
+}
+.v-btn-group { overflow: visible; } // keeps the count on the comments button whole
+
+// The main button of a dialog is solid; a button that cannot be used yet is only a frame.
+.v-card-actions .v-btn--variant-text.text-primary:not(.v-btn--disabled) { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)) !important; padding: 0 16px; }
+.v-btn--disabled:is(.v-btn--variant-flat, .text-primary) {
+  background: none !important; color: rgba(var(--v-theme-on-surface), 0.62) !important; box-shadow: inset 0 0 0 1px var(--ax-line); opacity: 1;
+  > .v-btn__overlay { opacity: 0 !important; }
+}
+
+// Switches: a frame with a block in it, filled when on.
+.v-switch--inset {
+  .v-switch__track { height: 20px; min-width: 36px; padding: 0; background: none; border: 1px solid rgba(var(--v-theme-on-surface), 0.6); opacity: 1; }
+  .v-switch__thumb { width: 12px; height: 12px; transform: none !important; background: rgb(var(--v-theme-on-surface)); box-shadow: none; }
+  .v-selection-control__input { transform: translateX(-8px); }
+  .v-selection-control--dirty .v-selection-control__input { transform: translateX(8px); }
+  .v-selection-control--dirty .v-switch__track { background: rgb(var(--v-theme-primary)); border-color: rgb(var(--v-theme-primary)); }
+  .v-selection-control--dirty .v-switch__thumb { background: rgb(var(--v-theme-on-primary)); }
+}
+
+.v-card--variant-outlined { border-color: var(--ax-line); }
+.v-expansion-panel { border: 1px solid var(--ax-line); &:not(:first-child) { margin-top: -1px; } &::after { display: none; } }
+.v-expansion-panel__shadow { display: none; }
+.v-expansion-panel .v-expansion-panel-title { @include machine; }
+
+// Text fields: a clear edge, and the text colour when focused.
+.v-field .v-field__outline { --v-field-border-opacity: 0.5; }
 
 // Visible keyboard focus everywhere (pointer clicks stay quiet).
-:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+:focus-visible { outline: 2px solid rgb(var(--v-theme-on-surface)); outline-offset: 2px; }
 
 // Thin, theme-aware scrollbars
 * { scrollbar-width: thin; scrollbar-color: rgba(var(--v-theme-on-surface), 0.22) transparent; }
@@ -64,34 +134,31 @@ body, .v-overlay-container, .v-application {
 // Utilities kept from earlier pages
 .mono { font-family: var(--ax-mono); }
 .code-editor textarea { font-family: var(--ax-mono); font-size: 13px; line-height: 1.55; white-space: pre; }
-.field-group { border-left: 2px solid rgba(var(--v-theme-primary), 0.35); padding-left: 14px; margin: 8px 0 16px; }
+.field-group { border-left: 1px solid var(--ax-line); padding-left: 14px; margin: 8px 0 16px; }
 .list-row { cursor: pointer; }
-.muted { color: rgba(var(--v-theme-on-surface), 0.62); }
+.muted { color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)); }
 .saving-indicator { font-size: 12px; }
 .ax-divider-v { width: 1px; align-self: stretch; background: var(--ax-line); }
 
-// Severity: the dot/spine colour for a finding row, badge for scores
-.sev-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+// Severity: a solid field with the score in it, or a small square where there is no room.
+// The text colour (on-sev-*) follows each colour, also when an instance sets its own.
+.sev-dot { display: inline-block; width: 10px; height: 10px; flex-shrink: 0; }
 .sev-badge {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 20px; padding: 0 6px;
-  border-radius: var(--ax-radius-sm); font: 600 12px/1 var(--ax-mono); color: #fff;
+  @include machine; display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 22px; padding: 0 5px; line-height: 1; flex-shrink: 0;
 }
 @each $level in critical, high, medium, low, info {
-  .sev-bg-#{$level} { background: rgb(var(--v-theme-sev-#{$level})); }
-  .sev-fg-#{$level} { color: rgb(var(--v-theme-sev-#{$level})); }
-  .sev-border-#{$level} { border-color: rgb(var(--v-theme-sev-#{$level})) !important; }
+  .sev-bg-#{$level} { background: rgb(var(--v-theme-sev-#{$level})); color: rgb(var(--v-theme-on-sev-#{$level})); }
 }
-.sev-bg-low { color: #1b1d22; }
 
 // Panel resize handle (shared by the workspace layouts)
 .ax-resizer {
   width: 6px; margin: 0 -3px; flex-shrink: 0; cursor: col-resize; position: relative; z-index: 2;
   &::after { content: ''; position: absolute; inset: 0 2px; background: transparent; transition: background 0.15s; }
-  &:hover::after, &.ax-resizer--active::after { background: rgba(var(--v-theme-primary), 0.5); }
+  &:hover::after, &.ax-resizer--active::after { background: rgb(var(--v-theme-primary)); }
 }
 
 // Markdown preview (editor preview pane, chat, comments)
-.markdown-preview { font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown-preview { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
 .markdown-preview > :first-child { margin-top: 0; }
 .markdown-preview h1, .markdown-preview h2, .markdown-preview h3 { font-weight: 600; line-height: 1.3; margin: 1.2em 0 0.5em; }
 .markdown-preview h1 { font-size: 1.5em; }
@@ -103,10 +170,10 @@ body, .v-overlay-container, .v-application {
 .markdown-preview li.task-list-item { list-style: none; }
 .markdown-preview li.task-list-item .task-list-item-checkbox { margin: 0 0.45em 0 -1.35em; vertical-align: -0.1em; }
 .markdown-preview blockquote { margin: 0 0 0.8em; padding: 0.1em 0.9em; border-left: 3px solid var(--ax-line); color: rgba(var(--v-theme-on-surface), 0.75); }
-.markdown-preview pre { background: rgba(var(--v-theme-on-surface), 0.05); padding: 10px 14px; border-radius: var(--ax-radius); overflow-x: auto; }
+.markdown-preview pre { margin: 0 0 1em; background: rgba(var(--v-theme-on-surface), 0.05); padding: 10px 14px; overflow-x: auto; }
 .markdown-preview code { font-family: var(--ax-mono); font-size: 0.88em; }
-.markdown-preview :not(pre) > code { background: rgba(var(--v-theme-on-surface), 0.07); padding: 0.1em 0.35em; border-radius: 3px; }
-.markdown-preview a { color: rgb(var(--v-theme-primary)); }
+.markdown-preview :not(pre) > code { background: rgba(var(--v-theme-on-surface), 0.07); padding: 0.1em 0.35em; }
+.markdown-preview a { color: inherit; }
 .markdown-preview img { max-width: 100%; }
 .markdown-preview table { border-collapse: collapse; margin: 0 0 0.8em; }
 .markdown-preview td, .markdown-preview th { border: 1px solid var(--ax-line); padding: 4px 8px; }
@@ -114,32 +181,57 @@ body, .v-overlay-container, .v-application {
 .markdown-preview .mermaid-preview { text-align: center; margin: 8px 0; }
 .markdown-preview .mermaid-preview svg { max-width: 100%; height: auto; }
 .markdown-preview .mermaid-error { border-left: 3px solid rgb(var(--v-theme-error)); }
-.markdown-preview .template-variable { font-family: var(--ax-mono); color: rgb(var(--v-theme-primary)); }
-.markdown-preview .todo, .todo-chip { background: rgb(var(--v-theme-sev-critical)); color: #fff; border-radius: 3px; padding: 0 0.25em; font-weight: 600; }
+.markdown-preview .template-variable { font-family: var(--ax-mono); color: rgb(var(--v-theme-info)); }
+.markdown-preview .todo, .todo-chip { background: rgb(var(--v-theme-sev-critical)); color: rgb(var(--v-theme-on-sev-critical)); padding: 0 0.25em; font-weight: 600; }
 .markdown-preview .math-display { overflow-x: auto; margin: 8px 0; }
 .plugin-iframe { border: 0; width: 100%; height: calc(100vh - var(--ax-topbar)); display: block; background: transparent; }
 
-// Data tables on pages: one surface with a hairline border, quiet header, row hover.
-.ax-table.v-table { background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); border-radius: var(--ax-radius); overflow: hidden; }
-.ax-table.v-table > .v-table__wrapper > table > thead > tr > th { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.6); white-space: nowrap; height: 40px; }
-.ax-table.v-table > .v-table__wrapper > table > tbody > tr > td { height: 48px; }
+// Data tables on pages: one framed block, row hover.
+.ax-table.v-table { border: 1px solid var(--ax-line); overflow: hidden; }
+.ax-table.v-table > .v-table__wrapper > table > thead > tr > th { height: 40px; }
+.ax-table.v-table > .v-table__wrapper > table > tbody > tr > td { height: 44px; }
 .ax-table.v-table > .v-table__wrapper > table > tbody > tr:hover > td { background: var(--ax-hover); }
 
 // Empty states: say what is missing and what to do.
 .ax-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 48px 16px; color: rgba(var(--v-theme-on-surface), 0.72); }
 
 // A titled block inside a card.
-.ax-section-title { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.ax-section-title { margin-bottom: 4px; }
 .ax-two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (max-width: 1100px) { .ax-two-col { grid-template-columns: minmax(0, 1fr); } }
 
-// Dialog cards float above the page: no border, a real shadow.
-.v-overlay__content > .v-card { border: 0 !important; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28) !important; }
-.v-overlay__content > .v-card > .v-card-item { padding: 20px 24px 8px; }
-.v-overlay__content > .v-card > .v-card-text { padding: 12px 24px 8px !important; }
-.v-overlay__content > .v-card > .v-card-actions { padding: 8px 16px 16px; }
+// Menus and dialogs are framed windows. A dialog's title sits in a solid bar.
+.v-overlay-container .v-overlay__content > :is(.v-card, .v-list, .v-sheet) { border: 1px solid rgb(var(--v-theme-on-surface)) !important; box-shadow: none !important; }
+.v-overlay__scrim { background: #000; opacity: 0.6; }
+.v-dialog > .v-overlay__content > .v-card, .v-dialog > .v-overlay__content > form > .v-card {
+  > .v-card-item, > .v-card-title { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); padding: 6px 24px; flex: none; }
+  > .v-card-item > .v-card-item__content > .v-card-title { padding: 0; }
+  > .v-card-text { padding: 20px 24px 8px !important; }
+  > .v-card-actions { padding: 8px 16px 16px; }
+}
+
+// Messages: plain text in a coloured frame.
+.v-alert--variant-tonal { border: 1px solid currentColor; > .v-alert__underlay { opacity: 0.06; } > .v-alert__content { color: rgb(var(--v-theme-on-surface)); } }
 
 // TODO markers in plain text fields (see util/todoHighlight.ts): the mirror sits under the input.
 .todo-mirror { position: absolute; z-index: 0; overflow: hidden; color: transparent; pointer-events: none; border-color: transparent; border-style: solid; margin: 0; }
-.todo-mirror mark { color: transparent; background: rgba(var(--v-theme-sev-critical), 0.22); border-bottom: 2px solid rgb(var(--v-theme-sev-critical)); border-radius: 2px; }
+.todo-mirror mark { color: transparent; background: rgba(var(--v-theme-sev-critical), 0.22); border-bottom: 2px solid rgb(var(--v-theme-sev-critical)); }
 .todo-field { position: relative; z-index: 1; background: transparent !important; }
+
+// Second row of the frame: the tabs of a project or design.
+.frame-header { display: flex; align-items: center; gap: 12px; height: 40px; padding-right: 12px; flex-shrink: 0; border-bottom: 1px solid var(--ax-line); }
+.frame-tabs { display: flex; align-items: stretch; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.frame-tab { @include machine; display: flex; align-items: center; padding: 0 12px; white-space: nowrap; color: #fff; text-decoration: none; outline-offset: -2px; }
+.frame-tab:hover { text-decoration: underline; text-underline-offset: 4px; }
+.frame-tab--active { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }
+@media (max-width: 760px) {
+  .frame-header { gap: 8px; padding-right: 8px; }
+  .frame-header .v-btn .v-btn__content { display: none; } // the icon says enough; the name stays for screen readers
+  .frame-header .v-btn .v-btn__prepend { margin: 0; }
+}
+
+// On a phone the list and the page it opens take turns on the screen.
+.phone-back { display: none; }
+@media (max-width: 760px) {
+  .phone-back { @include machine; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--ax-line); color: inherit; text-decoration: none; }
+}

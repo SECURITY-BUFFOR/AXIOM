@@ -12,7 +12,7 @@
       <v-card-actions>
         <v-spacer />
         <v-btn variant="text" @click="open = false">Cancel</v-btn>
-        <v-btn :color="color || 'error'" :disabled="confirmInput ? typed !== confirmInput : false" :loading="busy" @click="confirm">{{ buttonText || 'Confirm' }}</v-btn>
+        <v-btn variant="flat" :color="color || 'error'" :disabled="confirmInput ? typed !== confirmInput : false" :loading="busy" @click="confirm">{{ buttonText || 'Confirm' }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

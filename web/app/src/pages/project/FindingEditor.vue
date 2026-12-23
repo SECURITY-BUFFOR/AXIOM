@@ -2,7 +2,7 @@
   <editor-frame v-if="finding && store.design">
     <template #title>
       <span v-if="risk.score !== null" class="sev-badge" :class="`sev-bg-${risk.level}`" :title="`CVSS ${risk.score.toFixed(1)}`">{{ risk.score.toFixed(1) }}</span>
-      <span v-else class="sev-dot" :class="`sev-bg-${risk.level}`" />
+      <span v-else class="sev-badge" :class="`sev-bg-${risk.level}`" title="No score yet">-</span>
       <h2 class="ax-h2 text-truncate">{{ (finding.data.title as string) || 'Untitled finding' }}</h2>
       <collab-avatars :clients="collab.others(prefix)" />
     </template>
@@ -26,7 +26,7 @@
       <status-select :model-value="finding.status" :readonly="readonly" @update:model-value="collab.updateKey(`${prefix}.status`, $event, { updateAwareness: true })" />
       <v-btn-group density="compact" variant="text" class="ml-1">
         <v-btn :active="panel === 'history'" icon="mdi-history" title="Version history" aria-label="Version history" @click="togglePanel('history')" />
-        <v-btn :active="panel === 'comments'" title="Comments" aria-label="Comments" @click="togglePanel('comments')">
+        <v-btn :active="panel === 'comments'" title="Comments" aria-label="Comments" min-width="40" class="px-2" @click="togglePanel('comments')">
           <v-badge :content="openComments" :model-value="openComments > 0" color="warning" floating>
             <v-icon icon="mdi-comment-text-multiple-outline" />
           </v-badge>
@@ -142,5 +142,5 @@ async function toTemplate() {
 </script>
 
 <style scoped>
-.meta-field { width: 190px; flex: 0 0 auto; }
+.meta-field { width: 230px; flex: 0 0 auto; }
 </style>

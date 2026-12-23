@@ -1,0 +1,14 @@
+// Vuetify compiled for the AXIOM look: square corners everywhere.
+// Passed to vite-plugin-vuetify in vite.config.ts.
+@use 'vuetify/settings' with (
+  $border-radius-root: 0,
+  $rounded: (0: 0, 'sm': 0, null: 0, 'md': 0, 'lg': 0, 'xl': 0, 'pill': 0, 'circle': 0, 'shaped': 0),
+  $body-font-family: var(--ax-font),
+  $heading-font-family: var(--ax-font),
+  $select-content-border-radius: 0,
+  $badge-border-radius: 0,
+  $badge-dot-border-radius: 0,
+  $switch-inset-track-border-radius: 0,
+  $switch-track-radius: 0,
+  $switch-thumb-radius: 0
+);

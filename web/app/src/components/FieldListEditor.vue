@@ -12,7 +12,7 @@
       @remove="remove(i)"
       @move="move(i, $event)"
     />
-    <v-btn v-if="!readonly" size="small" variant="tonal" prepend-icon="mdi-plus" class="mt-1" @click="add">Field</v-btn>
+    <v-btn v-if="!readonly" size="small" variant="outlined" prepend-icon="mdi-plus" class="mt-1" @click="add">Field</v-btn>
   </div>
 </template>
 

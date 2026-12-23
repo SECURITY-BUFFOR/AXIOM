@@ -104,5 +104,5 @@ onMounted(loadLogs);
 </script>
 
 <style scoped>
-.restore-cmd { font-family: var(--ax-mono); font-size: 13px; padding: 10px 12px; border-radius: var(--ax-radius); background: rgba(var(--v-theme-on-surface), 0.05); white-space: pre-wrap; margin: 0; }
+.restore-cmd { font-family: var(--ax-mono); font-size: 13px; padding: 10px 12px; background: rgba(var(--v-theme-on-surface), 0.05); white-space: pre-wrap; margin: 0; }
 </style>

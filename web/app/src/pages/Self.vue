@@ -1,11 +1,11 @@
 <template>
   <div class="page page-narrow">
-    <div class="d-flex align-center mb-4">
+    <div class="d-flex align-center flex-wrap mb-4" style="gap: 8px">
       <h1 class="ax-h1">Profile</h1>
       <v-spacer />
       <save-state :state="save.state.value" />
-      <v-btn variant="tonal" size="small" class="ml-3" prepend-icon="mdi-shield-lock" :to="{ name: 'security' }">Security</v-btn>
-      <v-btn variant="tonal" size="small" class="ml-2" prepend-icon="mdi-key-variant" :to="{ name: 'publickeys' }">Archiving keys</v-btn>
+      <v-btn variant="outlined" size="small" prepend-icon="mdi-shield-lock" :to="{ name: 'security' }">Security</v-btn>
+      <v-btn variant="outlined" size="small" prepend-icon="mdi-key-variant" :to="{ name: 'publickeys' }">Archiving keys</v-btn>
     </div>
     <user-form v-if="form" :form="form" can-edit :can-edit-roles="false" :show-roles="false" />
     <v-card v-if="auth.user" class="pa-4">

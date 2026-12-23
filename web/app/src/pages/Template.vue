@@ -34,11 +34,11 @@
 
     <div class="tpl-main">
       <div class="page-header">
-        <h1 class="ax-h1 text-truncate" style="min-width: 0; flex: 1">{{ (current?.data.title as string) || 'Untitled template' }}</h1>
+        <h1 class="ax-h2 text-truncate" style="min-width: 0; flex: 1">{{ (current?.data.title as string) || 'Untitled template' }}</h1>
         <save-state :state="save.state.value" />
-        <v-btn variant="tonal" size="small" prepend-icon="mdi-download" @click="exportTemplate">Export</v-btn>
+        <v-btn variant="outlined" size="small" prepend-icon="mdi-download" @click="exportTemplate">Export</v-btn>
         <confirm-dialog v-if="canEdit" title="Delete template?" button-text="Delete" :action="remove">
-          <template #activator="{ props: p }"><v-btn v-bind="p" size="small" variant="tonal" color="error" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
+          <template #activator="{ props: p }"><v-btn v-bind="p" size="small" variant="outlined" color="error" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
         </confirm-dialog>
       </div>
       <v-combobox v-model="form.tags" label="Tags" multiple chips closable-chips :readonly="!canEdit" class="mb-4" />

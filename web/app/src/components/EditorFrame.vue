@@ -30,8 +30,7 @@
 .editor-frame { display: flex; height: 100%; min-height: 0; }
 .editor-scroll { flex: 1; min-width: 0; overflow-y: auto; }
 .editor-head {
-  position: sticky; top: 0; z-index: 3; background: rgba(var(--v-theme-background), 0.92);
-  backdrop-filter: blur(6px); border-bottom: 1px solid var(--ax-line);
+  position: sticky; top: 0; z-index: 3; background: rgb(var(--v-theme-background)); border-bottom: 1px solid var(--ax-line);
 }
 .editor-head-inner { max-width: 1600px; margin: 0 auto; padding: 12px 32px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .editor-title { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 240px; }

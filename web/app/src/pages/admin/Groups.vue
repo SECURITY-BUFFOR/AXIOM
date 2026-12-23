@@ -31,7 +31,7 @@
     <div v-else-if="!loading" class="empty">
       <v-icon icon="mdi-account-group-outline" size="40" class="muted mb-2" />
       <div class="mb-3">{{ search ? `No group matches “${search}”.` : 'No groups yet.' }}</div>
-      <v-btn v-if="canManage && !search" color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openNew">Create the first group</v-btn>
+      <v-btn v-if="canManage && !search" color="primary" prepend-icon="mdi-plus" @click="openNew">Create the first group</v-btn>
     </div>
 
     <v-dialog v-model="dialog" max-width="560">
@@ -147,7 +147,7 @@ async function remove() {
 </script>
 
 <style scoped>
-.groups-table { background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); border-radius: var(--ax-radius); }
+.groups-table { background: rgb(var(--v-theme-surface)); border: 1px solid var(--ax-line); }
 .groups-table tbody tr:hover { background: var(--ax-hover); }
 .empty { display: flex; flex-direction: column; align-items: center; padding: 48px 16px; color: rgba(var(--v-theme-on-surface), 0.75); }
 </style>

@@ -13,7 +13,7 @@
     <slot :items="items" :reload="reload" />
     <div v-if="!loading && !items.length" class="muted text-center py-8">Nothing here yet.</div>
     <div v-if="next" class="text-center mt-4">
-      <v-btn variant="tonal" :loading="loadingMore" @click="loadMore">Load more</v-btn>
+      <v-btn variant="outlined" :loading="loadingMore" @click="loadMore">Load more</v-btn>
     </div>
   </div>
 </template>

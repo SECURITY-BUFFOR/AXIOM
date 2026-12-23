@@ -40,7 +40,7 @@
     <v-form v-if="canChange" class="d-flex ga-2 mt-2" @submit.prevent="addIdentity">
       <v-combobox v-model="provider" :items="providerIds" label="Provider" density="compact" hide-details style="max-width: 200px" />
       <v-text-field v-model="identifier" label="Identifier (e.g. email)" density="compact" hide-details />
-      <v-btn type="submit" variant="tonal" :disabled="!provider || !identifier">Link</v-btn>
+      <v-btn type="submit" variant="outlined" :disabled="!provider || !identifier">Link</v-btn>
     </v-form>
   </v-card>
 </template>

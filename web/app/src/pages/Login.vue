@@ -1,57 +1,43 @@
 <template>
-  <v-container class="fill-height" fluid>
-    <v-row justify="center" align="center">
-      <v-col cols="12" sm="8" md="5" lg="4">
-        <v-card class="pa-6">
-          <div class="d-flex align-center mb-4">
-            <img v-if="branding.logo" :src="branding.logo" alt="" class="login-logo mr-3" />
-            <axiom-mark v-else :size="36" class="mr-3" />
-            <div>
-              <h1 class="ax-h1" style="font-size: 22px">{{ reauth ? 'Confirm it is you' : 'Sign in' }}</h1>
-              <div class="ax-meta">{{ branding.appName }}{{ branding.appName === 'AXIOM' ? ' pentest reporting' : '' }}</div>
-            </div>
-          </div>
-          <p v-if="branding.loginText && !reauth" class="login-text mb-4">{{ branding.loginText }}</p>
+  <auth-frame :title="reauth ? 'Confirm it is you' : 'Sign in'">
+    <p v-if="branding.loginText && !reauth" class="login-text mb-4">{{ branding.loginText }}</p>
 
-          <v-form v-if="step === 'password'" @submit.prevent="submitPassword">
-            <v-text-field v-model="username" label="Username" autocomplete="username" autofocus :readonly="reauth && !!auth.user" class="mb-3" />
-            <v-text-field v-model="password" label="Password" type="password" autocomplete="current-password" class="mb-4" />
-            <v-btn type="submit" color="primary" block :loading="busy">Continue</v-btn>
-            <div v-if="auth.settings?.features?.forgot_password && !reauth" class="text-center mt-2">
-              <router-link :to="{ name: 'forgot-password' }" class="text-body-2">Forgot password?</router-link>
-            </div>
-          </v-form>
+    <v-form v-if="step === 'password'" @submit.prevent="submitPassword">
+      <v-text-field v-model="username" label="Username" autocomplete="username" autofocus :readonly="reauth && !!auth.user" class="mb-3" />
+      <v-text-field v-model="password" label="Password" type="password" autocomplete="current-password" class="mb-4" />
+      <v-btn type="submit" color="primary" block :loading="busy">Continue</v-btn>
+      <div v-if="auth.settings?.features?.forgot_password && !reauth" class="mt-4">
+        <router-link :to="{ name: 'forgot-password' }" class="text-body-2">Forgot password?</router-link>
+      </div>
+    </v-form>
 
-          <v-form v-else-if="step === 'mfa'" @submit.prevent="submitCode">
-            <p class="mb-3">Second factor required.</p>
-            <v-select v-model="mfaId" :items="mfaMethods" item-title="name" item-value="id" label="Method" class="mb-3" />
-            <template v-if="selectedMfa?.method_type === 'fido2'">
-              <v-btn color="primary" block :loading="busy" prepend-icon="mdi-usb-flash-drive" @click="submitFido2">Use security key</v-btn>
-            </template>
-            <template v-else>
-              <v-text-field v-model="code" label="Code" autocomplete="one-time-code" inputmode="numeric" autofocus class="mb-4" />
-              <v-btn type="submit" color="primary" block :loading="busy">Verify</v-btn>
-            </template>
-            <v-btn variant="text" block class="mt-2" @click="reset">Back</v-btn>
-          </v-form>
+    <v-form v-else-if="step === 'mfa'" @submit.prevent="submitCode">
+      <p class="mb-3">Second factor required.</p>
+      <v-select v-model="mfaId" :items="mfaMethods" item-title="name" item-value="id" label="Method" class="mb-3" />
+      <template v-if="selectedMfa?.method_type === 'fido2'">
+        <v-btn color="primary" block :loading="busy" prepend-icon="mdi-usb-flash-drive" @click="submitFido2">Use security key</v-btn>
+      </template>
+      <template v-else>
+        <v-text-field v-model="code" label="Code" autocomplete="one-time-code" inputmode="numeric" autofocus class="mb-4" />
+        <v-btn type="submit" color="primary" block :loading="busy">Verify</v-btn>
+      </template>
+      <v-btn variant="text" block class="mt-2" @click="reset">Back</v-btn>
+    </v-form>
 
-          <v-form v-else-if="step === 'change-password'" @submit.prevent="submitNewPassword">
-            <p class="mb-3">You must set a new password before continuing.</p>
-            <v-text-field v-model="newPassword" label="New password" type="password" autocomplete="new-password" class="mb-3" />
-            <v-text-field v-model="newPassword2" label="Repeat password" type="password" autocomplete="new-password" class="mb-4" />
-            <v-btn type="submit" color="primary" block :loading="busy" :disabled="!newPassword || newPassword !== newPassword2">Set password</v-btn>
-          </v-form>
+    <v-form v-else-if="step === 'change-password'" @submit.prevent="submitNewPassword">
+      <p class="mb-3">You must set a new password before continuing.</p>
+      <v-text-field v-model="newPassword" label="New password" type="password" autocomplete="new-password" class="mb-3" />
+      <v-text-field v-model="newPassword2" label="Repeat password" type="password" autocomplete="new-password" class="mb-4" />
+      <v-btn type="submit" color="primary" block :loading="busy" :disabled="!newPassword || newPassword !== newPassword2">Set password</v-btn>
+    </v-form>
 
-          <template v-if="step === 'password' && ssoProviders.length">
-            <div class="d-flex align-center my-4"><v-divider /><span class="mx-3 muted text-caption">or</span><v-divider /></div>
-            <v-btn v-for="p in ssoProviders" :key="p.id" block variant="outlined" class="mb-2" prepend-icon="mdi-login" :loading="busy" @click="sso(p)">{{ p.type === 'remoteuser' ? 'Single sign-on' : `Sign in with ${p.name}` }}</v-btn>
-          </template>
+    <template v-if="step === 'password' && ssoProviders.length">
+      <div class="d-flex align-center my-4"><v-divider /><span class="mx-3 muted text-caption">or</span><v-divider /></div>
+      <v-btn v-for="p in ssoProviders" :key="p.id" block variant="outlined" class="mb-2" prepend-icon="mdi-login" :loading="busy" @click="sso(p)">{{ p.type === 'remoteuser' ? 'Single sign-on' : `Sign in with ${p.name}` }}</v-btn>
+    </template>
 
-          <v-alert v-if="error" type="error" variant="tonal" class="mt-4" density="compact">{{ error }}</v-alert>
-        </v-card>
-      </v-col>
-    </v-row>
-  </v-container>
+    <v-alert v-if="error" type="error" variant="tonal" class="mt-4" density="compact">{{ error }}</v-alert>
+  </auth-frame>
 </template>
 
 <script setup lang="ts">
@@ -63,7 +49,7 @@ import type { LoginResponse, MfaMethod } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { branding } from '@/stores/branding';
-import AxiomMark from '@/components/shell/AxiomMark.vue';
+import AuthFrame from '@/components/shell/AuthFrame.vue';
 
 const auth = useAuthStore();
 const toast = useToastStore();
@@ -148,6 +134,5 @@ const submitNewPassword = () => run(() => auth.loginChangePassword(newPassword.v
 </script>
 
 <style scoped>
-.login-logo { width: 36px; height: 36px; object-fit: contain; }
-.login-text { font-size: 14px; white-space: pre-line; color: rgba(var(--v-theme-on-surface), 0.75); border-left: 3px solid rgb(var(--v-theme-primary)); padding: 2px 0 2px 10px; }
+.login-text { font-size: 14px; white-space: pre-line; color: rgba(var(--v-theme-on-surface), 0.75); border-left: 1px solid var(--ax-line); padding: 2px 0 2px 12px; }
 </style>

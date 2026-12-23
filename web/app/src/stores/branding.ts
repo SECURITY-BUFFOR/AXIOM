@@ -1,7 +1,7 @@
 // Instance branding from a theme plugin (`frontend_settings.theme_url` in the public settings):
 // product name, logo, browser icon, login message, default appearance and colours per theme.
 import { reactive } from 'vue';
-import { vuetify } from '@/plugins/vuetify';
+import { textOn, vuetify } from '@/plugins/vuetify';
 import { uiSettings, initialTheme } from './settings';
 
 type Theme = { colors?: Record<string, string> };
@@ -25,7 +25,12 @@ function applyColors(themes: Payload['themes']) {
     const target = vuetify.theme.themes.value[mode];
     if (!target) continue;
     original[mode] ??= { ...target.colors } as Record<string, string>;
-    Object.assign(target.colors, original[mode], themes?.[mode]?.colors ?? {});
+    const own = themes?.[mode]?.colors ?? {};
+    Object.assign(target.colors, original[mode], own);
+    // The text on a changed colour follows it, unless the theme names that too.
+    for (const [name, color] of Object.entries(own)) {
+      if (`on-${name}` in original[mode] && !(`on-${name}` in own)) target.colors[`on-${name}`] = textOn(color);
+    }
   }
 }
 

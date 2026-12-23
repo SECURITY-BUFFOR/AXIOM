@@ -109,7 +109,7 @@ const link = computed(() => {
 <style scoped>
 .tool-call { border-left: 2px solid rgba(var(--v-theme-on-surface), 0.15); padding: 2px 0 2px 8px; margin: 4px 0; }
 .tool-call.failed { border-left-color: rgba(var(--v-theme-error), 0.6); }
-.tool-args { font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; background: rgba(var(--v-theme-on-surface), 0.04); padding: 6px; border-radius: 4px; }
+.tool-args { font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; background: rgba(var(--v-theme-on-surface), 0.04); padding: 6px; }
 .plan { list-style: none; padding: 0; }
 .plan .done { text-decoration: line-through; opacity: 0.6; }
 .plan .active { font-weight: 500; }

@@ -10,17 +10,17 @@
       <v-btn v-if="auth.can.createProjects" color="primary" prepend-icon="mdi-plus" :to="{ name: 'project-new' }">New project</v-btn>
     </template>
     <template #default="{ items }">
-      <v-table hover>
+      <v-table class="ax-table">
         <thead>
-          <tr><th>Name</th><th>Tags</th><th>Members</th><th>Updated</th></tr>
+          <tr><th>Name</th><th class="d-none d-sm-table-cell">Tags</th><th class="d-none d-sm-table-cell">Members</th><th>Updated</th></tr>
         </thead>
         <tbody>
           <tr v-for="p in items as ProjectShort[]" :key="p.id" class="list-row" @click="router.push({ name: 'reporting', params: { projectId: p.id } })">
             <td>
               <v-icon v-if="p.readonly" icon="mdi-lock" size="16" class="mr-1 muted" />{{ p.name }}
             </td>
-            <td><v-chip v-for="t in p.tags" :key="t" size="x-small" class="mr-1">{{ t }}</v-chip></td>
-            <td class="muted">{{ p.members.map((m) => m.username).join(', ') }}</td>
+            <td class="d-none d-sm-table-cell"><v-chip v-for="t in p.tags" :key="t" size="x-small" class="mr-1">{{ t }}</v-chip></td>
+            <td class="muted d-none d-sm-table-cell">{{ p.members.map((m) => m.username).join(', ') }}</td>
             <td class="muted">{{ relative(p.updated) }}</td>
           </tr>
         </tbody>

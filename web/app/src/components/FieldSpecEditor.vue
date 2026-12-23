@@ -34,7 +34,7 @@
             <v-text-field :model-value="c.label || ''" label="Label" density="compact" @update:model-value="setChoice(i, 'label', $event)" />
             <v-btn icon="mdi-delete" size="small" variant="text" @click="removeChoice(i)" />
           </div>
-          <v-btn size="small" variant="tonal" prepend-icon="mdi-plus" @click="addChoice">Choice</v-btn>
+          <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" @click="addChoice">Choice</v-btn>
           <v-select :model-value="spec.default ?? null" :items="(spec.choices || []).map((c) => ({ title: c.label || c.value, value: c.value }))" label="Default" density="compact" clearable class="mt-2" @update:model-value="update('default', $event)" />
         </v-col>
         <v-col v-if="spec.type === 'json'" cols="12"><v-textarea :model-value="spec.schema ? JSON.stringify(spec.schema, null, 2) : ''" label="JSON schema" class="code-editor" density="compact" rows="3" :error-messages="schemaError" @update:model-value="setSchema($event)" /></v-col>

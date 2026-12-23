@@ -1,7 +1,17 @@
 const $ = (id) => document.getElementById(id);
 const csrf = () => document.cookie.split('; ').find((c) => c.startsWith('csrftoken='))?.split('=')[1] ?? '';
 const MAX_IMAGE = 256 * 1024;
-const DEFAULT_ACCENT = { light: '#0b7a80', dark: '#4cc3c8' };
+const DEFAULT_ACCENT = { light: '#0b7a80', dark: '#0b7a80' };
+
+// White where it reads well on the colour (4.5:1), black otherwise: what the app does.
+function textOn(hex) {
+  const h = hex.replace('#', '');
+  const [r, g, b] = (h.length < 6 ? [...h].map((c) => c + c) : h.match(/../g)).slice(0, 3).map((c) => {
+    const v = parseInt(c, 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5 ? '#fff' : '#000';
+}
 const IDS = {
   app_name: 'PLUGIN_BRANDING_APP_NAME',
   logo: 'PLUGIN_BRANDING_LOGO',
@@ -61,8 +71,8 @@ function preview() {
     box.replaceChildren(
       el('div', { className: 'bar' }, ...(logo ? [el('img', { src: logo, alt: '' })] : []), name),
       el('div', { className: 'content' },
-        el('span', { className: 'btn', textContent: 'Save', style: `background:${accent};color:${mode === 'light' ? '#fff' : '#0c2a2c'}` }),
-        el('span', { className: 'link', textContent: 'A link', style: `color:${accent}` }),
+        el('span', { className: 'btn', textContent: 'Save', style: `background:${accent};color:${textOn(accent)}` }),
+        el('span', { className: 'link', textContent: 'A link' }),
         el('span', { textContent: mode === 'light' ? 'Light mode' : 'Dark mode', style: 'margin-left:auto;font-size:12px;opacity:.7' })),
       ...($('login').value.trim() ? [el('div', { className: 'login-preview', textContent: $('login').value.trim() })] : []),
     );

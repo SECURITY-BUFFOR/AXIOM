@@ -65,17 +65,17 @@
       <div class="d-flex align-center mb-1">
         <span class="text-subtitle-2">{{ label }}</span>
         <v-spacer />
-        <v-btn v-if="!readonly" size="x-small" variant="tonal" prepend-icon="mdi-plus" @click="addItem">Add</v-btn>
+        <v-btn v-if="!readonly" size="x-small" variant="outlined" prepend-icon="mdi-plus" @click="addItem">Add</v-btn>
       </div>
       <div class="field-group">
         <div v-for="(item, i) in listValue" :key="i" class="d-flex align-start" style="gap: 8px">
           <div class="flex-grow-1">
             <dynamic-field v-if="spec.items" :spec="{ ...spec.items, label: `${label} ${i + 1}` }" :model-value="item" :readonly="readonly" :users="users" :upload-url="uploadUrl" :image-base="imageBase" :collab-path="childPath(`[${i}]`)" @update:model-value="setItem(i, $event)" />
           </div>
-          <div v-if="!readonly" class="d-flex flex-column pt-1">
-            <v-btn size="x-small" variant="text" icon="mdi-chevron-up" :disabled="i === 0" @click="moveItem(i, -1)" />
-            <v-btn size="x-small" variant="text" icon="mdi-chevron-down" :disabled="i === listValue.length - 1" @click="moveItem(i, 1)" />
-            <v-btn size="x-small" variant="text" icon="mdi-delete" @click="removeItem(i)" />
+          <div v-if="!readonly" class="d-flex pt-2">
+            <v-btn size="x-small" variant="text" icon="mdi-chevron-up" aria-label="Move up" :disabled="i === 0" @click="moveItem(i, -1)" />
+            <v-btn size="x-small" variant="text" icon="mdi-chevron-down" aria-label="Move down" :disabled="i === listValue.length - 1" @click="moveItem(i, 1)" />
+            <v-btn size="x-small" variant="text" icon="mdi-delete-outline" aria-label="Remove" @click="removeItem(i)" />
           </div>
         </div>
         <div v-if="!listValue.length" class="text-caption muted">No items</div>

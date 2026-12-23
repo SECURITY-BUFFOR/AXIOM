@@ -51,7 +51,7 @@
       <v-card v-for="i in state.interrupts" :key="i.id" variant="outlined" class="my-2 pa-3">
         <div class="text-body-2 mb-2">{{ i.value.question }}</div>
         <div class="d-flex flex-wrap ga-1 mb-2">
-          <v-btn v-for="o in i.value.options" :key="o" size="small" variant="tonal" :disabled="busy" @click="answer(i.id, o)">{{ o }}</v-btn>
+          <v-btn v-for="o in i.value.options" :key="o" size="small" variant="outlined" :disabled="busy" @click="answer(i.id, o)">{{ o }}</v-btn>
         </div>
         <v-text-field v-model="otherAnswer" density="compact" hide-details placeholder="Other answer…" :disabled="busy" @keydown.enter.prevent="otherAnswer.trim() && answer(i.id, otherAnswer.trim())" />
       </v-card>
@@ -79,7 +79,7 @@
           </v-btn-toggle>
           <v-select v-if="models.length > 1" v-model="model" :items="models" item-title="label" item-value="id" density="compact" hide-details variant="plain" class="model-select" :disabled="running" />
           <v-spacer />
-          <v-btn v-if="running" icon="mdi-stop" size="small" color="error" variant="tonal" title="Stop" @click="stop" />
+          <v-btn v-if="running" icon="mdi-stop" size="small" color="error" variant="outlined" title="Stop" @click="stop" />
           <v-btn v-else icon="mdi-send" size="small" color="primary" :disabled="!input.trim() || busy" title="Send (Enter)" @click="send" />
         </div>
         <div v-if="disclaimer" class="text-caption text-medium-emphasis mt-1">{{ disclaimer }}</div>
@@ -272,7 +272,7 @@ onBeforeUnmount(() => abort?.abort());
 
 <style scoped>
 .chat-panel { min-height: 0; }
-.msg-user { background: rgba(var(--v-theme-primary), 0.08); border-radius: 8px; padding: 6px 10px; white-space: pre-wrap; margin-left: 24px; }
+.msg-user { background: var(--ax-hover); padding: 6px 10px; white-space: pre-wrap; margin-left: 24px; }
 .reasoning summary { cursor: pointer; }
 .reasoning .pre { white-space: pre-wrap; padding-left: 12px; border-left: 2px solid rgba(var(--v-theme-on-surface), 0.12); }
 .model-select { max-width: 170px; }

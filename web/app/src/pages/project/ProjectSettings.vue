@@ -11,7 +11,7 @@
           <h2 class="ax-h3 mb-4">General</h2>
           <v-text-field v-model="form.name" label="Name" :readonly="!canEdit" class="mb-4" />
           <v-combobox v-model="form.tags" label="Tags" multiple chips closable-chips :readonly="!canEdit" class="mb-4" />
-          <div class="d-flex flex-wrap" style="gap: 16px">
+          <div class="d-flex flex-wrap align-start" style="gap: 16px">
             <v-select v-model="form.language" :items="languages" item-title="name" item-value="code" label="Language" :readonly="!canEdit" style="flex: 1 1 200px" />
             <v-autocomplete v-model="form.project_type" :items="designs" item-title="name" item-value="id" label="Design" :readonly="!canEdit" style="flex: 2 1 280px" hint="Changing the design migrates existing data to the new field structure." persistent-hint />
           </div>
@@ -21,15 +21,15 @@
         <v-card class="pa-5 mb-4">
           <h2 class="ax-h3 mb-3">Actions</h2>
           <div class="d-flex flex-wrap" style="gap: 8px">
-            <v-btn variant="tonal" prepend-icon="mdi-download" @click="exportProject(false)">Export</v-btn>
-            <v-btn variant="tonal" prepend-icon="mdi-download-multiple" @click="exportProject(true)">Export with notes and files</v-btn>
-            <v-btn variant="tonal" prepend-icon="mdi-content-copy" @click="copy">Duplicate</v-btn>
-            <v-btn v-if="!store.readonly" variant="tonal" prepend-icon="mdi-lock-outline" @click="setReadonly(true)">Mark finished</v-btn>
-            <v-btn v-else variant="tonal" prepend-icon="mdi-lock-open-outline" @click="setReadonly(false)">Reopen</v-btn>
-            <v-btn v-if="store.design?.scope !== 'project'" variant="tonal" prepend-icon="mdi-palette-outline" @click="customize">Customize design</v-btn>
-            <v-btn v-else variant="tonal" prepend-icon="mdi-palette-outline" :to="{ name: 'design', params: { designId: store.design.id } }">Edit project design</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-download" @click="exportProject(false)">Export</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-download-multiple" @click="exportProject(true)">Export with notes and files</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-content-copy" @click="copy">Duplicate</v-btn>
+            <v-btn v-if="!store.readonly" variant="outlined" prepend-icon="mdi-lock-outline" @click="setReadonly(true)">Mark finished</v-btn>
+            <v-btn v-else variant="outlined" prepend-icon="mdi-lock-open-outline" @click="setReadonly(false)">Reopen</v-btn>
+            <v-btn v-if="store.design?.scope !== 'project'" variant="outlined" prepend-icon="mdi-palette-outline" @click="customize">Customize design</v-btn>
+            <v-btn v-else variant="outlined" prepend-icon="mdi-palette-outline" :to="{ name: 'design', params: { designId: store.design.id } }">Edit project design</v-btn>
             <confirm-dialog v-if="auth.can.deleteProjects" title="Delete project?" text="This permanently removes the project with all findings, notes and files." button-text="Delete" :confirm-input="store.project?.name" :action="remove">
-              <template #activator="{ props: p }"><v-btn v-bind="p" color="error" variant="tonal" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
+              <template #activator="{ props: p }"><v-btn v-bind="p" color="error" variant="outlined" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
             </confirm-dialog>
           </div>
         </v-card>

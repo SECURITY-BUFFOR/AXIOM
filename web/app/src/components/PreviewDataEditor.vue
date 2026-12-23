@@ -23,7 +23,7 @@
           <v-btn v-if="!readonly" icon="mdi-close" size="x-small" variant="text" :aria-label="`Remove ${f.title || 'finding'}`" @click.stop="removeFinding(i)" />
         </div>
         <div v-if="!findings.length" class="ax-meta pa-3">No sample findings.</div>
-        <v-btn v-if="!readonly" block variant="tonal" prepend-icon="mdi-plus" class="mt-2" @click="addFinding">Add finding</v-btn>
+        <v-btn v-if="!readonly" block variant="outlined" prepend-icon="mdi-plus" class="mt-2" @click="addFinding">Add finding</v-btn>
       </aside>
       <div class="pde-body">
         <template v-if="findings[current]">
@@ -123,16 +123,16 @@ function onJson(text: string) {
 <style scoped>
 .pde { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .pde-tabs { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--ax-line); flex-shrink: 0; }
-.pde-tab { border: 0; background: none; font: 500 13px var(--ax-font); color: rgba(var(--v-theme-on-surface), 0.64); padding: 10px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
-.pde-tab--on { color: rgb(var(--v-theme-on-surface)); border-bottom-color: rgb(var(--v-theme-primary)); }
-.pde-count { margin-left: 6px; font-family: var(--ax-mono); font-size: 12px; opacity: 0.7; }
+.pde-tab { border: 0; background: none; font: 16px/24px var(--ax-machine); color: inherit; padding: 10px 10px; cursor: pointer; }
+.pde-tab--on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }
+.pde-count { margin-left: 6px; opacity: 0.8; }
 .pde-body { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 20px 48px; }
 .pde-section { padding-bottom: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--ax-line); }
 .pde-section:last-child { border-bottom: 0; }
 .pde-findings { flex: 1; display: flex; min-height: 0; }
 .pde-list { width: 240px; flex-shrink: 0; overflow-y: auto; padding: 8px; border-right: 1px solid var(--ax-line); }
-.pde-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; min-height: 34px; border-radius: var(--ax-radius); cursor: pointer; font-size: 14px; }
+.pde-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; min-height: 34px; cursor: pointer; font-size: 14px; }
 .pde-item:hover { background: var(--ax-hover); }
-.pde-item--on { background: var(--ax-selected); }
+.pde-item--on { background: rgb(var(--v-theme-primary)); --v-theme-on-surface: var(--v-theme-on-primary); color: rgb(var(--v-theme-on-surface)); }
 .pde-json { flex: 1; min-height: 0; }
 </style>

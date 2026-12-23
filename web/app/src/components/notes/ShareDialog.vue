@@ -37,7 +37,7 @@
         </v-card>
 
         <template v-if="!readonly">
-          <div class="text-subtitle-2 mt-2 mb-2">New link</div>
+          <div class="ax-h3 mt-2 mb-2">New link</div>
           <div class="d-flex flex-wrap" style="gap: 12px">
             <v-text-field v-model="form.expire_date" type="date" label="Expires" density="compact" style="max-width: 180px" />
             <v-text-field v-model="form.password" label="Password" density="compact" :hint="passwordRequired ? 'Required by the configuration' : 'Optional'" persistent-hint style="max-width: 220px" />

@@ -18,7 +18,7 @@
       <v-spacer />
       <confirm-dialog title="Archive project?" text="The project is encrypted, removed from this instance and can only be restored by the listed key holders together." button-text="Archive" :confirm-input="projectName" :action="archive">
         <template #activator="{ props: p }">
-          <v-btn v-bind="p" color="primary" variant="tonal" prepend-icon="mdi-archive-lock" :disabled="!check?.can_archive">Archive</v-btn>
+          <v-btn v-bind="p" color="primary" prepend-icon="mdi-archive-lock" :disabled="!check?.can_archive">Archive</v-btn>
         </template>
       </confirm-dialog>
     </div>

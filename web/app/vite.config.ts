@@ -8,7 +8,7 @@ import vuetify from 'vite-plugin-vuetify';
 export default defineConfig({
   base: '/static/',
   define: { 'process.env.IS_PREACT': JSON.stringify('false') },
-  plugins: [vue(), vuetify({ autoImport: true })],
+  plugins: [vue(), vuetify({ autoImport: true, styles: { configFile: 'src/vuetify-settings.scss' } })],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

@@ -4,7 +4,7 @@
       <h1 class="ax-h1">Report fields</h1>
       <v-spacer />
       <save-state :state="save.state.value" />
-      <v-btn size="small" variant="tonal" prepend-icon="mdi-plus" class="ml-3" @click="addSection">Section</v-btn>
+      <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" class="ml-3" @click="addSection">Section</v-btn>
     </div>
     <v-card v-for="(s, i) in sections" :key="i" class="pa-4 mb-4">
       <div class="d-flex align-center mb-3" style="gap: 8px">

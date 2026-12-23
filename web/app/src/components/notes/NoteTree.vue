@@ -373,18 +373,18 @@ onBeforeUnmount(() => window.clearTimeout(expandTimer));
 .note-tree { position: relative; padding: 2px 0 24px; min-height: 100%; }
 .note-row {
   position: relative; display: flex; align-items: center; gap: 4px; min-height: 32px; padding-right: 4px; margin: 0 6px;
-  border-radius: var(--ax-radius); cursor: pointer; font-size: 14px; color: rgba(var(--v-theme-on-surface), 0.88); outline-offset: -2px;
+  cursor: pointer; font-size: 14px; color: rgba(var(--v-theme-on-surface), 0.88); outline-offset: -2px;
 }
 .note-row:hover { background: var(--ax-hover); }
-.note-row--active { background: var(--ax-selected); color: rgb(var(--v-theme-on-surface)); }
-.note-row--target { background: rgba(var(--v-theme-primary), 0.08); }
+.note-row--active { background: rgb(var(--v-theme-primary)); --v-theme-on-surface: var(--v-theme-on-primary); color: rgb(var(--v-theme-on-surface)); }
+.note-row--target { background: var(--ax-selected); }
 .note-row--dragging { opacity: 0.4; }
 .note-row[draggable='true']:active { cursor: grabbing; }
 /* Indent guides: one hairline per ancestor level */
 .note-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ax-line); pointer-events: none; }
 .note-twisty, .note-check, .note-menu {
   display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0;
-  border: 0; background: none; padding: 0; border-radius: 4px; color: rgba(var(--v-theme-on-surface), 0.6); cursor: pointer;
+  border: 0; background: none; padding: 0; color: rgba(var(--v-theme-on-surface), 0.6); cursor: pointer;
 }
 .note-twisty:hover, .note-check:hover:not(:disabled), .note-menu:hover { background: rgba(var(--v-theme-on-surface), 0.08); color: rgb(var(--v-theme-on-surface)); }
 .note-check:disabled { cursor: default; }
@@ -392,11 +392,11 @@ onBeforeUnmount(() => window.clearTimeout(expandTimer));
 .note-icon { width: 22px; flex-shrink: 0; opacity: 0.55; }
 .note-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
 .note-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note-title--done { text-decoration: line-through; color: rgba(var(--v-theme-on-surface), 0.5); }
-.note-assignee { font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.55); white-space: nowrap; }
+.note-title--done { text-decoration: line-through; color: rgba(var(--v-theme-on-surface), 0.62); }
+.note-assignee { font-size: 12px; color: rgba(var(--v-theme-on-surface), 0.62); white-space: nowrap; }
 .note-menu { opacity: 0; }
 .note-row:hover .note-menu, .note-row--active .note-menu, .note-row:focus-visible .note-menu, .note-menu[aria-expanded='true'] { opacity: 1; }
-.note-drop-line { position: absolute; right: 8px; height: 2px; margin-top: -1px; background: rgb(var(--v-theme-primary)); border-radius: 1px; pointer-events: none; z-index: 2; }
-.note-drop-line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid rgb(var(--v-theme-primary)); background: rgb(var(--v-theme-surface)); }
+.note-drop-line { position: absolute; right: 8px; height: 2px; margin-top: -1px; background: rgb(var(--v-theme-primary)); pointer-events: none; z-index: 2; }
+.note-drop-line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border: 2px solid rgb(var(--v-theme-primary)); background: rgb(var(--v-theme-surface)); }
 .note-empty { font-size: 13px; color: rgba(var(--v-theme-on-surface), 0.6); padding: 8px 16px; }
 </style>

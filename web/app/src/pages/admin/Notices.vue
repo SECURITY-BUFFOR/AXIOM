@@ -104,9 +104,9 @@ void load();
 </script>
 
 <style scoped>
-.notice-preview { display: flex; align-items: flex-start; padding: 12px 14px; border-radius: var(--ax-radius); background: rgba(var(--v-theme-primary), 0.06); border: 1px solid rgba(var(--v-theme-primary), 0.2); }
+.notice-preview { display: flex; align-items: flex-start; padding: 12px 14px; border: 1px solid rgb(var(--v-theme-on-surface)); }
 .notice-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.notice-list { display: flex; flex-direction: column; border: 1px solid var(--ax-line); border-radius: var(--ax-radius); background: rgb(var(--v-theme-surface)); }
+.notice-list { display: flex; flex-direction: column; border: 1px solid var(--ax-line); background: rgb(var(--v-theme-surface)); }
 .notice-item { display: flex; align-items: flex-start; gap: 12px; padding: 14px 12px 14px 16px; border-bottom: 1px solid var(--ax-line); }
 .notice-item:last-child { border-bottom: 0; }
 </style>

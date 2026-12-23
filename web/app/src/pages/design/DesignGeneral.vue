@@ -31,12 +31,12 @@
         <v-card class="pa-5">
           <h2 class="ax-section-title mb-3">Actions</h2>
           <div class="d-flex flex-wrap" style="gap: 8px">
-            <v-btn variant="tonal" prepend-icon="mdi-download" @click="exportDesign">Export</v-btn>
-            <v-btn variant="tonal" prepend-icon="mdi-content-copy" @click="copy">Duplicate</v-btn>
-            <v-btn variant="tonal" prepend-icon="mdi-note-plus-outline" @click="notesInput?.click()">Import default notes</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-download" @click="exportDesign">Export</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-content-copy" @click="copy">Duplicate</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-note-plus-outline" @click="notesInput?.click()">Import default notes</v-btn>
             <input ref="notesInput" type="file" accept=".tar.gz,.tgz,application/gzip" hidden @change="importNotes" />
             <confirm-dialog title="Delete design?" text="Projects using this design keep their own copy. This cannot be undone." button-text="Delete" :action="remove">
-              <template #activator="{ props: p }"><v-btn v-bind="p" color="error" variant="tonal" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
+              <template #activator="{ props: p }"><v-btn v-bind="p" color="error" variant="outlined" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
             </confirm-dialog>
           </div>
           <p class="ax-meta mt-3 mb-0">Default notes are added to every new project that uses this design; import them from a notes export.</p>

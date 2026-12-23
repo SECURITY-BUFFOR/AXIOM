@@ -10,14 +10,14 @@
     .endpoint { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(160px, 1.4fr) minmax(140px, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0; border-bottom: 1px solid var(--ax-line); }
     .endpoint:last-of-type { border-bottom: 0; }
     .endpoint .ax-field { margin: 0; }
-    .endpoint input { width: 100%; font: inherit; color: inherit; background: var(--ax-surface); border: 1px solid var(--ax-line); border-radius: 6px; padding: 8px 10px; }
+    .endpoint input { width: 100%; font: inherit; color: inherit; background: var(--ax-surface); border: 1px solid var(--ax-field); padding: 8px 10px; }
     @media (max-width: 760px) { .endpoint { grid-template-columns: 1fr; } }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; font-size: 12px; color: var(--ax-muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--ax-line); }
+    th { text-align: left; font: 16px/1.5 var(--ax-machine); color: var(--ax-muted); padding: 8px 10px; border-bottom: 1px solid var(--ax-line); }
     td { padding: 8px 10px; border-bottom: 1px solid var(--ax-line); vertical-align: top; }
     tr:last-child td { border-bottom: 0; }
     td.url { font-family: var(--ax-mono); word-break: break-all; }
-    .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 500; background: var(--ax-hover); }
+    .badge { display: inline-block; padding: 1px 8px; font-size: 12px; font-weight: 500; background: var(--ax-hover); }
     .badge.delivered { color: var(--ax-success); }
     .badge.failed { color: var(--ax-error); }
     .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }

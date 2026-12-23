@@ -20,6 +20,7 @@ import { tags as t } from '@lezer/highlight';
 import { insertLink, toggleWrap } from '@/util/mdCommands';
 import { FIELD_COLLAB, type RemoteCursor } from '@/collab/context';
 import type { Comment } from '@/api/types';
+import { textOn } from '@/plugins/vuetify';
 
 const props = defineProps<{
   modelValue: string;
@@ -62,6 +63,7 @@ class CursorWidget extends WidgetType {
     const label = document.createElement('span');
     label.className = 'cm-remote-cursor-label';
     label.style.background = this.color;
+    label.style.color = textOn(this.color);
     label.textContent = this.name;
     el.appendChild(label);
     return el;
@@ -116,13 +118,13 @@ function refreshDecorations() {
 // explicit colours or they stay black on the dark theme.
 const editorTheme = EditorView.theme({
   '&': { color: 'rgb(var(--v-theme-on-surface))', backgroundColor: 'transparent' },
-  '.cm-content': { fontFamily: 'var(--ax-font)', fontSize: '14.5px', lineHeight: '1.7', padding: '10px 0', caretColor: 'rgb(var(--v-theme-primary))' },
+  '.cm-content': { fontFamily: 'var(--ax-font)', fontSize: '15px', lineHeight: '1.7', padding: '10px 0', caretColor: 'rgb(var(--v-theme-on-surface))' },
   '.cm-line': { padding: '0 14px' },
-  '.cm-cursor, .cm-dropCursor': { borderLeft: '2px solid rgb(var(--v-theme-primary))', marginLeft: '-1px' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'rgba(var(--v-theme-primary), 0.24) !important' },
-  '.cm-selectionMatch': { backgroundColor: 'rgba(var(--v-theme-primary), 0.12)' },
-  '.cm-placeholder': { color: 'rgba(var(--v-theme-on-surface), 0.4)', fontStyle: 'normal' },
-  '.cm-panels': { backgroundColor: 'rgb(var(--v-theme-surface-variant))', color: 'rgb(var(--v-theme-on-surface))', borderColor: 'var(--ax-line)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeft: '2px solid rgb(var(--v-theme-on-surface))', marginLeft: '-1px' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'rgba(var(--v-theme-primary), 0.45) !important' },
+  '.cm-selectionMatch': { backgroundColor: 'rgba(var(--v-theme-primary), 0.25)' },
+  '.cm-placeholder': { color: 'rgba(var(--v-theme-on-surface), 0.6)', fontStyle: 'normal' },
+  '.cm-panels': { backgroundColor: 'rgb(var(--v-theme-surface))', color: 'rgb(var(--v-theme-on-surface))', borderColor: 'var(--ax-line)' },
   '.cm-panels input, .cm-panels button': { fontSize: '13px' },
   '.cm-searchMatch': { backgroundColor: 'rgba(var(--v-theme-warning), 0.3)' },
   '.cm-searchMatch-selected': { backgroundColor: 'rgba(var(--v-theme-warning), 0.55)' },
@@ -137,15 +139,14 @@ const markdownHighlight = HighlightStyle.define([
   { tag: t.strong, fontWeight: '600' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
-  { tag: [t.link], color: 'rgb(var(--v-theme-primary))' },
-  { tag: [t.url], color: 'rgba(var(--v-theme-on-surface), 0.55)', textDecoration: 'underline' },
-  { tag: [t.processingInstruction, t.meta, t.contentSeparator], color: 'rgba(var(--v-theme-on-surface), 0.42)' },
-  { tag: t.monospace, fontFamily: 'var(--ax-mono)', fontSize: '0.9em', backgroundColor: 'rgba(var(--v-theme-on-surface), 0.06)', borderRadius: '3px' },
+  { tag: [t.link], textDecoration: 'underline' },
+  { tag: [t.url], color: 'rgba(var(--v-theme-on-surface), 0.65)', textDecoration: 'underline' },
+  { tag: [t.processingInstruction, t.meta, t.contentSeparator], color: 'rgba(var(--v-theme-on-surface), 0.6)' },
+  { tag: t.monospace, fontFamily: 'var(--ax-mono)', fontSize: '0.9em', backgroundColor: 'rgba(var(--v-theme-on-surface), 0.06)' },
   { tag: t.quote, color: 'rgba(var(--v-theme-on-surface), 0.72)', fontStyle: 'italic' },
-  { tag: t.list, color: 'rgb(var(--v-theme-primary))' },
   { tag: [t.labelName, t.string], color: 'rgb(var(--v-theme-info))' },
-  { tag: [t.comment], color: 'rgba(var(--v-theme-on-surface), 0.5)' },
-  { tag: [t.keyword, t.typeName], color: 'rgb(var(--v-theme-primary))' },
+  { tag: [t.comment], color: 'rgba(var(--v-theme-on-surface), 0.65)' },
+  { tag: [t.keyword, t.typeName], color: 'rgb(var(--v-theme-info))' },
 ]);
 
 // TODO markers stand out in red, like in the rendered preview (only the visible part is scanned).
@@ -326,8 +327,8 @@ defineExpose({
 .md-editor .cm-editor { flex: 1; outline: none; }
 .md-editor .cm-scroller { overflow: auto; }
 .md-editor--readonly .cm-content { caret-color: transparent; }
-.cm-todo { background-color: rgb(var(--v-theme-sev-critical)); color: #fff; border-radius: 3px; padding: 0 0.2em; font-weight: 600; }
+.cm-todo { background-color: rgb(var(--v-theme-sev-critical)); color: rgb(var(--v-theme-on-sev-critical)); padding: 0 0.2em; font-weight: 600; }
 .cm-comment-range { background-color: rgba(var(--v-theme-warning), 0.22); border-bottom: 2px solid rgba(var(--v-theme-warning), 0.85); }
 .cm-remote-cursor { position: relative; border-left: 2px solid; margin-left: -1px; margin-right: -1px; }
-.cm-remote-cursor-label { position: absolute; top: -1.35em; left: -2px; font-size: 10px; line-height: 1.3; color: white; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; pointer-events: none; font-family: var(--ax-font); }
+.cm-remote-cursor-label { position: absolute; top: -1.35em; left: -2px; font-size: 10px; line-height: 1.3; padding: 0 4px; white-space: nowrap; pointer-events: none; font-family: var(--ax-font); }
 </style>

@@ -14,7 +14,7 @@
       <div class="text-subtitle-1 mb-2">Actions</div>
       <div class="d-flex flex-wrap" style="gap: 8px">
         <v-dialog v-model="pwDialog" max-width="400">
-          <template #activator="{ props: p }"><v-btn v-bind="p" variant="tonal" prepend-icon="mdi-key">Reset password</v-btn></template>
+          <template #activator="{ props: p }"><v-btn v-bind="p" variant="outlined" prepend-icon="mdi-key">Reset password</v-btn></template>
           <v-card>
             <v-card-title>Reset password</v-card-title>
             <v-card-text><v-text-field v-model="password" label="New password" type="password" autofocus /></v-card-text>
@@ -22,10 +22,10 @@
           </v-card>
         </v-dialog>
         <confirm-dialog title="Reset MFA?" text="All second factors of this user are removed." button-text="Reset" :action="resetMfa">
-          <template #activator="{ props: p }"><v-btn v-bind="p" variant="tonal" prepend-icon="mdi-two-factor-authentication">Reset MFA</v-btn></template>
+          <template #activator="{ props: p }"><v-btn v-bind="p" variant="outlined" prepend-icon="mdi-two-factor-authentication">Reset MFA</v-btn></template>
         </confirm-dialog>
         <confirm-dialog title="Delete user?" :text="`${form.username} is removed from all projects.`" button-text="Delete" :action="remove">
-          <template #activator="{ props: p }"><v-btn v-bind="p" variant="tonal" color="error" prepend-icon="mdi-delete">Delete</v-btn></template>
+          <template #activator="{ props: p }"><v-btn v-bind="p" variant="outlined" color="error" prepend-icon="mdi-delete">Delete</v-btn></template>
         </confirm-dialog>
       </div>
     </v-card>

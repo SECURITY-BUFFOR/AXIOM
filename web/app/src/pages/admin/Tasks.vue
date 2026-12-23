@@ -29,7 +29,7 @@
           </td>
           <td class="text-no-wrap" :title="dateTime(t.last_success)">{{ t.last_success ? relative(t.last_success) : 'Never' }}</td>
           <td class="text-right">
-            <v-btn size="small" variant="tonal" prepend-icon="mdi-play" :loading="running === t.id" @click="run(t.id)">Run now</v-btn>
+            <v-btn size="small" variant="outlined" prepend-icon="mdi-play" :loading="running === t.id" @click="run(t.id)">Run now</v-btn>
           </td>
         </tr>
       </tbody>
@@ -90,7 +90,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-.status-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(var(--v-theme-on-surface), 0.35); }
+.status-dot { width: 8px; height: 8px; background: rgba(var(--v-theme-on-surface), 0.35); }
 .status-dot--success { background: rgb(var(--v-theme-success)); }
 .status-dot--failed { background: rgb(var(--v-theme-error)); }
 .status-dot--running { background: rgb(var(--v-theme-info)); }

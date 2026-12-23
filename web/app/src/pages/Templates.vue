@@ -5,16 +5,16 @@
       <v-btn v-if="auth.can.templateEditor || auth.can.admin" color="primary" prepend-icon="mdi-plus" @click="create">New template</v-btn>
     </template>
     <template #default="{ items }">
-      <v-table hover>
-        <thead><tr><th>Title</th><th>Risk</th><th>Languages</th><th>Tags</th><th>Used</th><th>Updated</th></tr></thead>
+      <v-table class="ax-table">
+        <thead><tr><th>Title</th><th>Risk</th><th class="d-none d-sm-table-cell">Languages</th><th class="d-none d-sm-table-cell">Tags</th><th class="d-none d-sm-table-cell">Used</th><th class="d-none d-sm-table-cell">Updated</th></tr></thead>
         <tbody>
           <tr v-for="t in items as Template[]" :key="t.id" class="list-row" @click="router.push({ name: 'template', params: { templateId: t.id } })">
             <td>{{ main(t)?.data.title }}</td>
             <td><span v-if="main(t)?.risk_level" class="d-inline-flex align-center" style="gap: 6px"><span class="sev-dot" :class="`sev-bg-${main(t)!.risk_level}`" />{{ main(t)!.risk_level }}</span></td>
-            <td class="muted">{{ t.translations.map((x) => x.language).join(', ') }}</td>
-            <td><v-chip v-for="g in t.tags" :key="g" size="x-small" class="mr-1">{{ g }}</v-chip></td>
-            <td>{{ t.usage_count }}</td>
-            <td class="muted">{{ relative(t.updated) }}</td>
+            <td class="muted d-none d-sm-table-cell">{{ t.translations.map((x) => x.language).join(', ') }}</td>
+            <td class="d-none d-sm-table-cell"><v-chip v-for="g in t.tags" :key="g" size="x-small" class="mr-1">{{ g }}</v-chip></td>
+            <td class="d-none d-sm-table-cell">{{ t.usage_count }}</td>
+            <td class="muted d-none d-sm-table-cell">{{ relative(t.updated) }}</td>
           </tr>
         </tbody>
       </v-table>

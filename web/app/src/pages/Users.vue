@@ -4,13 +4,13 @@
       <v-btn v-if="auth.can.userManager || auth.can.admin" color="primary" prepend-icon="mdi-plus" :to="{ name: 'user-new' }">New user</v-btn>
     </template>
     <template #default="{ items }">
-      <v-table hover>
-        <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Roles</th><th>Active</th></tr></thead>
+      <v-table class="ax-table">
+        <thead><tr><th>Username</th><th>Name</th><th class="d-none d-sm-table-cell">Email</th><th>Roles</th><th>Active</th></tr></thead>
         <tbody>
           <tr v-for="u in items as User[]" :key="u.id" class="list-row" @click="open(u)">
             <td>{{ u.username }}</td>
             <td>{{ u.name }}</td>
-            <td class="muted">{{ u.email }}</td>
+            <td class="muted d-none d-sm-table-cell">{{ u.email }}</td>
             <td><v-chip v-for="s in roles(u)" :key="s" size="x-small" class="mr-1">{{ s }}</v-chip></td>
             <td><v-icon :icon="u.is_active ? 'mdi-check' : 'mdi-close'" size="16" /></td>
           </tr>

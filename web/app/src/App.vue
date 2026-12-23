@@ -1,7 +1,7 @@
 <template>
   <v-app>
     <template v-if="showShell">
-      <v-app-bar :height="48" flat border="b" color="surface" class="topbar">
+      <v-app-bar :height="48" theme="dark" flat border="b" color="surface" class="topbar">
         <v-btn
           icon
           variant="text"
@@ -13,18 +13,18 @@
           <img v-if="branding.logo" :src="branding.logo" alt="" class="brand-logo" />
           <axiom-mark v-else :size="26" />
         </v-btn>
-        <router-link :to="{ name: 'projects' }" class="wordmark ml-1 mr-4">{{ branding.appName }}</router-link>
+        <router-link :to="{ name: 'projects' }" class="wordmark">{{ branding.appName }}</router-link>
 
         <nav aria-label="Breadcrumb" class="crumbs">
           <template v-for="(c, i) in crumbs" :key="i">
-            <v-icon v-if="i > 0" icon="mdi-chevron-right" size="16" class="crumb-sep" />
-            <router-link v-if="c.to && i < crumbs.length - 1" :to="c.to" class="crumb">{{ c.title }}</router-link>
+            <span class="crumb-sep" :class="{ 'crumb--far': i < crumbs.length - 1 }" aria-hidden="true">/</span>
+            <router-link v-if="c.to && i < crumbs.length - 1" :to="c.to" class="crumb" :class="{ 'crumb--far': i < crumbs.length - 2 }">{{ c.title }}</router-link>
             <span v-else class="crumb crumb--current" :aria-current="i === crumbs.length - 1 ? 'page' : undefined">{{ c.title }}</span>
           </template>
         </nav>
 
         <v-spacer />
-        <v-chip v-if="auth.can.admin" size="small" color="warning" variant="tonal" prepend-icon="mdi-shield-account" class="mr-2">Superuser</v-chip>
+        <v-chip v-if="auth.can.admin" size="small" color="warning" variant="tonal" prepend-icon="mdi-shield-account" class="superuser mr-2" title="Superuser mode is on"><span>Superuser</span></v-chip>
         <v-tooltip text="Personal notes">
           <template #activator="{ props: p }">
             <v-btn v-bind="p" icon="mdi-notebook-outline" variant="text" size="small" :to="{ name: 'personal-notes' }" aria-label="Personal notes" />
@@ -42,6 +42,7 @@
         :mobile="mobile"
         :width="232"
         :rail-width="56"
+        theme="dark"
         color="surface"
         border="e"
         class="nav"
@@ -152,7 +153,7 @@ const NavItem = defineComponent({
     return () =>
       h(VTooltip, { text: props.title, location: 'end', disabled: !railMode.value }, {
         activator: ({ props: p }: { props: Record<string, unknown> }) =>
-          h(VListItem, { ...p, to: props.to, prependIcon: props.icon, title: props.title, active: active.value, rounded: 'md', class: 'nav-item' }),
+          h(VListItem, { ...p, to: props.to, prependIcon: props.icon, title: props.title, active: active.value, class: 'nav-item' }),
       });
   },
 });
@@ -184,18 +185,21 @@ const crumbs = computed<Crumb[]>(() => appBar.crumbs ?? ROUTE_TITLES[String(rout
 
 <style scoped>
 .topbar :deep(.v-toolbar__content) { padding: 0 4px; }
-.brand-logo { width: 26px; height: 26px; object-fit: contain; border-radius: 4px; }
-.wordmark { font-weight: 600; font-size: 15px; letter-spacing: 0.08em; color: rgb(var(--v-theme-on-surface)); text-decoration: none; }
-.crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; }
-.crumb { font-size: 14px; color: rgba(var(--v-theme-on-surface), 0.64); text-decoration: none; overflow: hidden; text-overflow: ellipsis; padding: 2px 4px; border-radius: var(--ax-radius-sm); }
-a.crumb:hover { color: rgb(var(--v-theme-on-surface)); background: var(--ax-hover); }
-.crumb--current { color: rgb(var(--v-theme-on-surface)); font-weight: 500; }
-.crumb-sep { opacity: 0.4; flex-shrink: 0; }
-.nav-group { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.55); padding: 16px 20px 4px; min-height: 37px; white-space: nowrap; }
-.nav :deep(.nav-item) { min-height: 38px; margin-bottom: 2px; }
-.nav :deep(.nav-item .v-list-item-title) { font-size: 14px; font-weight: 500; }
-.nav :deep(.v-list-item--active) { color: rgb(var(--v-theme-primary)); }
-.nav :deep(.v-list-item--active .v-list-item__overlay) { opacity: 0.1; }
+.brand-logo { width: 26px; height: 26px; object-fit: contain; }
+.wordmark, .crumbs { font: 16px/24px var(--ax-machine); }
+.wordmark { color: rgb(var(--v-theme-on-surface)); text-decoration: none; margin: 0 8px 0 4px; white-space: nowrap; flex-shrink: 0; }
+.crumbs { margin-right: 12px; display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; color: #c0c0c0; }
+.crumb { text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+a.crumb:hover { color: rgb(var(--v-theme-on-surface)); text-decoration: underline; text-underline-offset: 4px; }
+.crumb--current { color: rgb(var(--v-theme-on-surface)); flex-shrink: 0; }
+.crumb-sep { color: #808080; flex-shrink: 0; }
+.nav-group { font: 16px/24px var(--ax-machine); color: #c0c0c0; padding: 16px 20px 4px; min-height: 44px; white-space: nowrap; }
+.nav :deep(.nav-item) { min-height: 40px; margin-bottom: 2px; }
+.nav :deep(.nav-item .v-list-item-title) { font: 16px/24px var(--ax-machine); }
 .main { min-height: 100vh; }
-@media (max-width: 600px) { .wordmark { display: none; } }
+@media (max-width: 600px) {
+  .wordmark, .crumb--far, .crumb-sep:first-child, .superuser span { display: none; }
+  .superuser { flex-shrink: 0; padding: 0 6px; }
+  .superuser :deep(.v-chip__prepend) { margin: 0; }
+}
 </style>

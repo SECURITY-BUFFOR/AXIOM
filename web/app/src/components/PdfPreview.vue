@@ -1,7 +1,7 @@
 <template>
   <div class="pdf-preview">
     <div class="pp-bar">
-      <v-btn size="small" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="emit('refresh')">Refresh</v-btn>
+      <v-btn size="small" variant="outlined" prepend-icon="mdi-refresh" :loading="loading" @click="emit('refresh')">Refresh</v-btn>
       <v-switch v-if="autoToggle" :model-value="auto" label="Auto" density="compact" hide-details class="pp-auto" @update:model-value="emit('update:auto', !!$event)" />
       <span v-if="timing" class="ax-meta">{{ timing }}</span>
       <v-spacer />
@@ -72,7 +72,7 @@ onBeforeUnmount(revoke);
 .pp-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; min-height: 44px; border-bottom: 1px solid var(--ax-line); background: rgb(var(--v-theme-surface)); flex-shrink: 0; }
 .pp-auto { flex: none; }
 .pp-auto :deep(.v-label) { font-size: 13px; }
-.pp-summary { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; cursor: pointer; padding: 4px 6px; border-radius: var(--ax-radius-sm); color: inherit; font: 500 13px var(--ax-font); }
+.pp-summary { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; cursor: pointer; padding: 4px 6px; color: inherit; font: 500 13px var(--ax-font); }
 .pp-summary:hover { background: var(--ax-hover); }
 .pp-count { display: inline-flex; align-items: center; gap: 3px; }
 .pp-count--error { color: rgb(var(--v-theme-error)); }

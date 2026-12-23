@@ -2,7 +2,7 @@
   <div class="collab-avatars d-inline-flex align-center">
     <v-tooltip v-for="c in shown" :key="c.client_id" :text="name(c)" location="bottom">
       <template #activator="{ props: p }">
-        <v-avatar v-bind="p" :size="size" :style="{ background: c.client_color, color: 'white' }" class="collab-avatar">
+        <v-avatar v-bind="p" :size="size" :style="{ background: c.client_color, color: textOn(c.client_color) }" class="collab-avatar">
           <span :style="{ fontSize: `${Math.round(size * 0.45)}px` }">{{ initials(c) }}</span>
         </v-avatar>
       </template>
@@ -14,6 +14,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { CollabClientInfo } from '@/api/types';
+import { textOn } from '@/plugins/vuetify';
 
 const props = withDefaults(defineProps<{ clients: CollabClientInfo[]; size?: number; max?: number }>(), { size: 24, max: 5 });
 

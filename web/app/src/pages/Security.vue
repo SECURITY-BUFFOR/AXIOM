@@ -12,12 +12,12 @@
     </v-card>
 
     <v-card class="pa-4 mb-4">
-      <div class="d-flex align-center mb-2">
+      <div class="d-flex align-center flex-wrap mb-2" style="row-gap: 8px">
         <div class="text-subtitle-1">Multi-factor authentication</div>
         <v-spacer />
-        <v-btn v-if="fido2" size="small" variant="tonal" prepend-icon="mdi-usb-flash-drive" class="mr-2" @click="addSecurityKey">Add security key</v-btn>
-        <v-btn size="small" variant="tonal" prepend-icon="mdi-cellphone-key" class="mr-2" @click="startTotp">Add authenticator app</v-btn>
-        <v-btn size="small" variant="tonal" prepend-icon="mdi-shield-refresh" :disabled="mfa.some((m) => m.method_type === 'backup')" @click="startBackup">Backup codes</v-btn>
+        <v-btn v-if="fido2" size="small" variant="outlined" prepend-icon="mdi-usb-flash-drive" class="mr-2" @click="addSecurityKey">Add security key</v-btn>
+        <v-btn size="small" variant="outlined" prepend-icon="mdi-cellphone-key" class="mr-2" @click="startTotp">Add authenticator app</v-btn>
+        <v-btn size="small" variant="outlined" prepend-icon="mdi-shield-refresh" :disabled="mfa.some((m) => m.method_type === 'backup')" @click="startBackup">Backup codes</v-btn>
       </div>
       <v-table v-if="mfa.length" density="compact">
         <tbody>
@@ -68,10 +68,10 @@
     </v-dialog>
 
     <v-card class="pa-4">
-      <div class="d-flex align-center mb-2">
+      <div class="d-flex align-center flex-wrap mb-2" style="row-gap: 8px">
         <div class="text-subtitle-1">API tokens</div>
         <v-spacer />
-        <v-btn size="small" variant="tonal" prepend-icon="mdi-plus" @click="tokenDialog = true">New token</v-btn>
+        <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" @click="tokenDialog = true">New token</v-btn>
       </div>
       <v-table v-if="tokens.length" density="compact">
         <thead><tr><th>Name</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
