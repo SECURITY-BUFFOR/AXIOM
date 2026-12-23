@@ -241,3 +241,36 @@ mod line_break_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod hostile_json_tests {
+    use super::{ApiJson, FromRequest, Request};
+    use serde_json::Value;
+
+    /// JSON whose strings hold more JSON, each marked as `serde_json`'s private raw value. The
+    /// recursion limit started over in every layer (RUSTSEC-2026-0650), so a small body
+    /// overflowed the stack and ended the whole process.
+    fn nested_raw_values(layers: usize) -> String {
+        let mut body = "1".to_string();
+        for _ in 0..layers {
+            let inner = format!("{}{body}{}", "[".repeat(120), "]".repeat(120))
+                .replace('\\', "\\u005c")
+                .replace('"', "\\u0022");
+            body = format!("{{\"$serde_json::private::RawValue\":\"{inner}\"}}");
+        }
+        body
+    }
+
+    #[tokio::test]
+    async fn nested_raw_values_do_not_overflow_the_stack() {
+        for layers in 1..=8 {
+            let req = Request::builder()
+                .method("POST")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(nested_raw_values(layers)))
+                .unwrap();
+            // Accepted or refused: either is fine, as long as the process survives.
+            let _ = ApiJson::<Value>::from_request(req, &()).await;
+        }
+    }
+}
