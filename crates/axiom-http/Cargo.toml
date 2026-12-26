@@ -1,0 +1,49 @@
+[package]
+publish = false
+name = "axiom-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-core.workspace = true
+axiom-ai.workspace = true
+axiom-config.workspace = true
+axiom-crypto.workspace = true
+axiom-db.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+http.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tokio-util = { version = "0.7", features = ["io"] }
+mime_guess.workspace = true
+futures-util.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+cookie.workspace = true
+base64.workspace = true
+form_urlencoded.workspace = true
+axiom-fields.workspace = true
+axiom-storage.workspace = true
+axiom-render.workspace = true
+urlencoding.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+
+[dev-dependencies]
+hmac.workspace = true
+sha2.workspace = true
+http-body-util.workspace = true
+totp-rs.workspace = true
+tar = "0.4"
+flate2 = "1"
+tokio-tungstenite = "0.26"
+pgp = "0.21"
+tracing-subscriber.workspace = true
+axiom-crypto = { workspace = true, features = ["testing"] }
+axiom-ot.workspace = true
+futures-util.workspace = true

@@ -1,0 +1,101 @@
+name: axiom
+
+# Connection settings (DATABASE_URL, REDIS_URL, PDF_SIDECAR_URL, …) live in app.env, written by
+# deploy/install.sh, so they can be changed there (for example to use an external database).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-axiom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-axiom}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-axiom}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD"'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in deploy/.env}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  axiom:
+    image: ${AXIOM_IMAGE:-axiom:dev}
+    build: ..
+    command: ["serve", "--migrate"]
+    env_file: app.env
+    environment:
+      # Maintenance runs in axiom-worker.
+      DISABLE_PERIODIC_TASKS: "true"
+    volumes:
+      - app-data:/data
+    ports:
+      - ${BIND_PORT:-127.0.0.1:8000}:8000
+    networks: [default, rendering]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      axiom-pdf:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/public/utils/healthcheck/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  # Periodic maintenance (sessions, collaboration events, history, search index, files) and
+  # queued jobs. Same image as axiom.
+  axiom-worker:
+    image: ${AXIOM_IMAGE:-axiom:dev}
+    command: ["worker"]
+    env_file: app.env
+    volumes:
+      - app-data:/data
+    networks: [default, rendering]
+    depends_on:
+      redis:
+        condition: service_healthy
+      axiom:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # HTML -> PDF with WeasyPrint. Reachable only by axiom on an internal network: no access to
+  # the database, Redis or the internet.
+  axiom-pdf:
+    image: ${AXIOM_PDF_IMAGE:-axiom-pdf:dev}
+    build:
+      context: ..
+      dockerfile: pdf-sidecar/Dockerfile
+    init: true
+    networks: [rendering]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  default:
+  rendering:
+    internal: true
+
+volumes:
+  db-data:
+  app-data:

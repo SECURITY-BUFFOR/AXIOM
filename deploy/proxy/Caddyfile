@@ -1,0 +1,46 @@
+# HTTPS in front of AXIOM. The values in braces come from .env, by way of docker-compose.yml.
+{
+	http_port {$HTTP_PORT}
+	https_port {$HTTPS_PORT}
+	admin off
+	# Otherwise it asks the authority of a certificate whether that was withdrawn.
+	ocsp_stapling off
+	# HTTP/3 needs UDP, and docker-compose.yml opens only TCP.
+	servers {
+		protocols h1 h2
+	}
+}
+
+# certificate <name>: the files certs/<name>.pem, with its chain, and certs/<name>.key
+(certificate) {
+	tls /certs/{args[0]}.pem /certs/{args[0]}.key {
+		# When the file is for another name, Caddy would ask Let's Encrypt for a certificate by
+		# itself. Nobody asked for that, so here it finds nobody.
+		issuer acme https://127.0.0.1:1/
+	}
+}
+
+# certificate-from-letsencrypt <name> <email address>
+(certificate-from-letsencrypt) {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			email {args[1]}
+		}
+	}
+}
+
+https://{$AXIOM_HOST} {
+	import {$AXIOM_CERTIFICATE} axiom {$AXIOM_LETSENCRYPT}
+	request_body {
+		max_size 200MiB
+	}
+	# AXIOM can sign in whoever this header names. This proxy signs nobody in, so nobody may send it.
+	request_header -Remote-User
+	# Passes on WebSockets and live output of the assistant at once, and the address of the client in
+	# X-Forwarded-For. What a client writes there itself is dropped.
+	reverse_proxy axiom:8000
+}
+
+http://{$AXIOM_HOST} {
+	redir https://{$AXIOM_HOST}:{$HTTPS_PORT}{uri} 308
+}

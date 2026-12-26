@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Base styles test (en)</title>
+<style>
+@import "/assets/global/base.css";
+/* Only the test page sets a margin and a page number; base.css itself leaves @page margins to
+   the design. */
+@page { margin: 2cm; @bottom-center { content: counter(page); font-size: 8pt; } }
+.check { color: #06c; font-size: 0.8em; }
+.fixed-height { height: 20px; }
+</style>
+</head>
+<body>
+
+<h1 class="numbered" id="intro">Introduction</h1>
+<p class="check">Expect: "1 Introduction", 2rem, bold. Paragraph spacing 0.8em, last block in a
+container without bottom margin.</p>
+<p>A paragraph with <code>inline code</code>, a long word
+Supercalifragilisticexpialidocious_Supercalifragilisticexpialidocious_Supercalifragilisticexpialidocious_wraps
+and a footnote call<footnote>First footnote text.</footnote> followed by two adjacent
+calls<footnote>Second footnote.</footnote><span class="footnote-call-separator"></span><footnote>Third footnote, a long one that wraps onto a second line to show how the text continues below the right-aligned marker box.</footnote>.</p>
+
+<h2 class="numbered" id="scope">Scope</h2>
+<p class="check">Expect: "1.1 Scope".</p>
+<div><section><h3 class="numbered" id="deep">Deeply nested heading</h3></section></div>
+<p class="check">Expect: "1.1.1" although the h3 is nested two levels deeper than the h2.</p>
+<h3 class="numbered">Second h3</h3>
+<h4 class="numbered" id="h4">Fourth level</h4>
+<h5 class="numbered">Fifth level</h5>
+<h6 class="numbered" id="h6">Sixth level</h6>
+<p class="check">Expect: 1.1.2, 1.1.2.1, 1.1.2.1.1, 1.1.2.1.1.1.</p>
+<h2>Unnumbered h2</h2>
+<h3 class="numbered">After unnumbered h2</h3>
+<p class="check">Expect: "1.1.1" (the unnumbered h2 reset h3 without stepping h2).</p>
+
+<h1 class="numbered" id="results">Results</h1>
+<h2 class="numbered" id="results-a">First result</h2>
+<p class="check">Expect: "2" and "2.1".</p>
+
+<h3>References</h3>
+<ul>
+  <li><a class="ref ref-heading ref-heading-level1" href="#results"><span class="ref-title">Results</span></a> (expect "2 Results")</li>
+  <li><a class="ref ref-heading ref-heading-level2" href="#scope"><span class="ref-title">Scope</span></a> (expect "1.1 Scope")</li>
+  <li><a class="ref ref-heading ref-heading-level3" href="#deep"><span class="ref-title">Deeply nested heading</span></a> (expect "1.1.1 …")</li>
+  <li><a class="ref ref-heading ref-heading-level4" href="#h4"><span class="ref-title">Fourth level</span></a> (expect "1.1.2.1 …")</li>
+  <li><a class="ref ref-heading ref-heading-level6" href="#h6"><span class="ref-title">Sixth level</span></a> (expect "1.1.2.1.1.1 …")</li>
+  <li><a class="ref ref-heading ref-heading-level1 ref-custom" href="#results"><span class="ref-title">the results</span></a> (custom body, expect "the results" without number)</li>
+  <li><a class="ref ref-heading ref-appendix ref-appendix-level1" href="#app-b"><span class="ref-title">Second appendix</span></a> (expect "B Second appendix")</li>
+  <li><a class="ref ref-heading ref-appendix ref-appendix-level2" href="#app-b1"><span class="ref-title">Tools</span></a> (expect "B.1 Tools")</li>
+  <li><a class="ref ref-heading ref-appendix ref-appendix-level3" href="#app-b11"><span class="ref-title">Scanner</span></a> (expect "B.1.1 Scanner")</li>
+  <li><a class="ref ref-figure" href="#fig-net"><span class="ref-title">Network overview</span></a> (expect "Figure 2", no title)</li>
+  <li><a class="ref ref-figure" href="#fig-net-caption"><span class="ref-title">Network overview</span></a> (reference to the figcaption, expect "Figure 2")</li>
+  <li><a class="ref ref-figure ref-custom" href="#fig-login"><span class="ref-title">the login form</span></a> (custom body, expect "Figure 1 the login form")</li>
+  <li><a class="ref ref-table" href="#tbl-hosts"><span class="ref-title">Scanned hosts</span></a> (expect "Table 1 - Scanned hosts")</li>
+  <li><a class="ref ref-table" href="#tbl-long"><span class="ref-title">Long table</span></a> (expect "Table 2 - Long table")</li>
+  <li><a class="ref" href="#intro">Plain markdown link</a> and <a class="link-none" href="#intro">link-none</a> (expect normal text colour, no underline)</li>
+  <li><em>Italic text with <a class="ref" href="#intro">a ref inside</a></em> (ref inherits italic)</li>
+  <li><a href="#intro">Ordinary link</a> for comparison (engine default link style)</li>
+</ul>
+
+<h3>Lists</h3>
+<ul>
+  <li>Bullet item, indented 1.5em</li>
+  <li>Second item
+    <ol><li>Nested ordered</li><li>Nested ordered two</li></ol>
+  </li>
+</ul>
+<ul class="contains-task-list">
+  <li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled> Open task</li>
+  <li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" checked disabled> Done task</li>
+  <li class="task-list-item"><p><input class="task-list-item-checkbox" type="checkbox" checked disabled> Task in a loose list paragraph</p></li>
+</ul>
+
+<blockquote><p>A block quote with grey background and a 5px left border.</p><p>Second paragraph in the quote.</p></blockquote>
+
+<pre class="code-block language-bash"><code class="hljs language-bash">curl -s https://example.invalid/api/v1/very/long/path/that/keeps/going/and/going/until/it/must/wrap/onto/the/next/line?with=query&amp;and=more
+echo "second line"</code></pre>
+
+<div class="markdown"><p>Inside a markdown container.</p><p>Last paragraph (no bottom margin).</p></div>
+<div>Inline container: before <div class="markdown-inline"><p>inline markdown paragraph</p></div> after (expect one line).</div>
+
+<h3>Figures</h3>
+<figure><svg xmlns="http://www.w3.org/2000/svg" width="300" height="40"><rect width="300" height="40" fill="#9cf"/></svg></figure>
+<p class="check">Figure above has no caption: no number.</p>
+<figure id="fig-login"><svg xmlns="http://www.w3.org/2000/svg" width="300" height="60"><rect width="300" height="60" fill="#fc9"/></svg><figcaption>Login page</figcaption></figure>
+<figure id="fig-net"><img alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%222000%22 height=%22100%22%3E%3Crect width=%222000%22 height=%22100%22 fill=%22%23cf9%22/%3E%3C/svg%3E"><figcaption id="fig-net-caption">Network overview</figcaption></figure>
+<p class="check">Expect "Figure 1 - Login page", "Figure 2 - Network overview", centred, bold; the 2000px wide image of figure 2 is scaled down to the text width.</p>
+<p class="check">Aspect ratio: a 2000x500 image is clamped to the text width and keeps 4:1
+(expect a wide, short orange bar, not a 500px tall one, although its attributes say
+2000x500); a height set by design CSS is kept.</p>
+<p><img alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%222000%22 height=%22500%22%3E%3Crect width=%222000%22 height=%22500%22 fill=%22%23f93%22/%3E%3C/svg%3E" width="2000" height="500" class="wide-clamped"></p>
+<p><img alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22100%22 height=%22100%22%3E%3Crect width=%22100%22 height=%22100%22 fill=%22%2399c%22/%3E%3C/svg%3E" class="fixed-height" style="width: 3cm"> (3cm wide, 20px high from design CSS)</p>
+<p>Pixel image scaled up (no smoothing):
+<img alt="" style="width: 2cm" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4zwAEIOI/kAAAG/ID/VxhF44AAAAASUVORK5CYII="></p>
+
+<div class="mermaid-diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 80"><rect x="2" y="2" width="396" height="76" fill="none" stroke="#333"/><text x="200" y="45" text-anchor="middle" font-size="16">mermaid stand-in (full width)</text></svg></div>
+
+<h3>Tables</h3>
+<table id="tbl-hosts">
+  <caption>Scanned hosts</caption>
+  <thead><tr><th>Host</th><th>Port</th><th>Note</th></tr></thead>
+  <tbody>
+    <tr><td>10.0.0.1</td><td>443</td><td>https://example.invalid/aVeryLongUnbrokenTokenThatMustBreakInsideTheCellAAAAAAAAAAAAAAAA</td></tr>
+    <tr><td>10.0.0.2</td><td>22</td><td>Image centred as a block:<img alt="" style="width: 1cm" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4zwAEIOI/kAAAG/ID/VxhF44AAAAASUVORK5CYII="></td></tr>
+  </tbody>
+</table>
+<table><tr><td>Table without caption</td><td>no number</td></tr></table>
+
+<p>Display math stand-in (0.8em gap below, from the .math-display wrapper):</p>
+<div class="math-display"><span class="katex-display"><span class="katex">E = mc^2 (display block, full width, no extra margin)</span></span></div>
+<p>Paragraph after display math.</p>
+
+<h3>Helpers</h3>
+<p class="text-center">.text-center</p>
+<p><span class="debug">.debug (red background)</span></p>
+<div class="avoid-break"><p>.avoid-break block</p></div>
+<div class="pagebreak"></div>
+
+<h2 class="numbered">Long table on a new page</h2>
+<p class="check">Expect: after .pagebreak this starts page top; the table header repeats and is
+never alone at a page bottom; rows never split; caption below and bold.</p>
+<table id="tbl-long">
+  <caption>Long table</caption>
+  <thead><tr><th>#</th><th>Finding</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Row</td></tr><tr><td>2</td><td>Row</td></tr><tr><td>3</td><td>Row</td></tr>
+    <tr><td>4</td><td>Row</td></tr><tr><td>5</td><td>Row</td></tr><tr><td>6</td><td>Row</td></tr>
+    <tr><td>7</td><td>Row</td></tr><tr><td>8</td><td>Row</td></tr><tr><td>9</td><td>Row</td></tr>
+    <tr><td>10</td><td>Row</td></tr><tr><td>11</td><td>Row</td></tr><tr><td>12</td><td>Row</td></tr>
+    <tr><td>13</td><td>Row</td></tr><tr><td>14</td><td>Row</td></tr><tr><td>15</td><td>Row</td></tr>
+    <tr><td>16</td><td>Row</td></tr><tr><td>17</td><td>Row</td></tr><tr><td>18</td><td>Row</td></tr>
+    <tr><td>19</td><td>Row</td></tr><tr><td>20</td><td>Row</td></tr><tr><td>21</td><td>Row</td></tr>
+    <tr><td>22</td><td>Row</td></tr><tr><td>23</td><td>Row</td></tr><tr><td>24</td><td>Row</td></tr>
+    <tr><td>25</td><td>Row</td></tr><tr><td>26</td><td>Row</td></tr><tr><td>27</td><td>Row</td></tr>
+    <tr><td>28</td><td>Row</td></tr><tr><td>29</td><td>Row</td></tr><tr><td>30</td><td>Row</td></tr>
+    <tr><td>31</td><td>Row</td></tr><tr><td>32</td><td>Row</td></tr><tr><td>33</td><td>Row</td></tr>
+    <tr><td>34</td><td>Row</td></tr><tr><td>35</td><td>Row</td></tr><tr><td>36</td><td>Row</td></tr>
+    <tr><td>37</td><td>Row</td></tr><tr><td>38</td><td>Row</td></tr><tr><td>39</td><td>Row</td></tr>
+    <tr><td>40</td><td>A row with a lot of text that wraps over several lines to show that a row is moved to the next page as a whole instead of being split. A row with a lot of text that wraps over several lines to show that a row is moved to the next page as a whole instead of being split.</td></tr>
+    <tr><td>41</td><td>Row</td></tr><tr><td>42</td><td>Row</td></tr>
+  </tbody>
+</table>
+
+<div class="page-break"></div>
+<div class="appendix">
+  <h1 class="numbered" id="app-a">First appendix</h1>
+  <h2 class="numbered">Appendix section</h2>
+  <h1 class="numbered" id="app-b">Second appendix</h1>
+  <h2 class="numbered" id="app-b1">Tools</h2>
+  <h3 class="numbered" id="app-b11">Scanner</h3>
+  <p class="check">Expect: A, A.1, B, B.1, B.1.1.</p>
+</div>
+<h1 class="numbered">Back to main numbering</h1>
+<h2 class="numbered">Section</h2>
+<p class="check">Expect: "3" and "3.1" (appendix headings did not step the main counters).</p>
+
+</body>
+</html>

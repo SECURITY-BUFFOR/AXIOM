@@ -1,0 +1,12 @@
+{
+  "name": "axiom-ot-fixtures-gen",
+  "private": true,
+  "type": "module",
+  "description": "Generates crates/axiom-ot/tests/fixtures.json by running @codemirror/state",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "dependencies": {
+    "@codemirror/state": "6.7.6"
+  }
+}

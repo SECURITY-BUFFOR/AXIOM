@@ -1,0 +1,14 @@
+[package]
+name = "axiom-cvss"
+description = "CVSS v2, v3.0, v3.1 and v4.0 vector validation and scoring (FIRST specifications)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

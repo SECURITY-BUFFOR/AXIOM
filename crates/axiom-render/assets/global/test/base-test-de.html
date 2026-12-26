@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="de-DE">
+<head>
+<meta charset="utf-8">
+<title>Base styles test (de)</title>
+<style>
+@import "/assets/global/base.css";
+@page { margin: 2cm; }
+.check { color: #06c; font-size: 0.8em; }
+</style>
+</head>
+<body>
+<h1 class="numbered">Prüfung der Präfixe</h1>
+<figure id="abb"><svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><rect width="200" height="40" fill="#fc9"/></svg><figcaption>Anmeldeseite</figcaption></figure>
+<table id="tab"><caption>Geprüfte Systeme</caption><tr><th>Host</th><th>Port</th></tr><tr><td>10.0.0.1</td><td>443</td></tr></table>
+<p>Siehe <a class="ref ref-figure" href="#abb"><span class="ref-title">Anmeldeseite</span></a> und
+<a class="ref ref-table" href="#tab"><span class="ref-title">Geprüfte Systeme</span></a>.</p>
+<p class="check">Expect: "Abbildung 1 - Anmeldeseite", "Tabelle 1 - Geprüfte Systeme",
+references "Abbildung 1" and "Tabelle 1 - Geprüfte Systeme".</p>
+</body>
+</html>

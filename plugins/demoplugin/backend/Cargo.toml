@@ -1,0 +1,20 @@
+[package]
+name = "demoplugin"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+# Not part of the AXIOM workspace: built for wasm32-unknown-unknown.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+extism-pdk = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

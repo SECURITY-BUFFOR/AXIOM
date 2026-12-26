@@ -1,0 +1,76 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/SECURITY-BUFFOR/AXIOM"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["macros", "ws", "json", "query", "multipart"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "normalize-path", "limit"] }
+http = "1"
+http-body-util = "0.1"
+bytes = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+dotenvy = "0.15"
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+aes-gcm = { version = "0.10", features = ["std"] }
+argon2 = { version = "0.5", features = ["std"] }
+pbkdf2 = { version = "0.12", features = ["simple"] }
+password-hash = { version = "0.5", features = ["std"] }
+hmac = "0.12"
+sha2 = "0.10"
+sha3 = "0.10"
+subtle = "2"
+rand = "0.8"
+base64 = "0.22"
+totp-rs = { version = "5", features = ["otpauth", "qr"] }
+zeroize = { version = "1", features = ["derive"] }
+cookie = { version = "0.18", features = ["percent-encode"] }
+regex = "1"
+indexmap = { version = "2", features = ["serde"] }
+mime_guess = "2"
+urlencoding = "2"
+form_urlencoded = "1"
+futures-util = "0.3"
+unicode-normalization = "0.1"
+
+axiom-config = { path = "crates/axiom-config" }
+axiom-crypto = { path = "crates/axiom-crypto" }
+axiom-fields = { path = "crates/axiom-fields" }
+axiom-cvss = { path = "crates/axiom-cvss" }
+axiom-ot = { path = "crates/axiom-ot" }
+axiom-storage = { path = "crates/axiom-storage" }
+axiom-render = { path = "crates/axiom-render" }
+axiom-db = { path = "crates/axiom-db" }
+axiom-core = { path = "crates/axiom-core" }
+axiom-http = { path = "crates/axiom-http" }
+axiom-plugins = { path = "crates/axiom-plugins" }
+axiom-ai = { path = "crates/axiom-ai" }
+
+# Password hashing (Argon2id) is far too slow without optimisation; keep debug builds and
+# tests usable.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

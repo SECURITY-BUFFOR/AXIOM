@@ -1,0 +1,47 @@
+name: axiom-proxy
+
+# HTTPS in front of AXIOM. The settings are in .env, the guide is
+# https://axiom.securitybuffor.com/docs/setup/https/.
+
+services:
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    environment:
+      AXIOM_HOST: ${AXIOM_HOST:?set AXIOM_HOST in deploy/proxy/.env}
+      AXIOM_LETSENCRYPT: ${AXIOM_LETSENCRYPT:-}
+      AXIOM_CERTIFICATE: certificate${AXIOM_LETSENCRYPT:+-from-letsencrypt}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      # Only for certificates from Let's Encrypt.
+      - data:/data
+    ports:
+      # The same inside, where the health check opens the usual address.
+      - ${BIND:+${BIND}:}${HTTP_PORT:-80}:${HTTP_PORT:-80}
+      - ${BIND:+${BIND}:}${HTTPS_PORT:-443}:${HTTPS_PORT:-443}
+    networks:
+      axiom:
+        aliases: ["${AXIOM_HOST}"]
+    healthcheck:
+      # AXIOM answers under its name. Whether browsers trust the certificate is up to them.
+      test: ["CMD-SHELL", "wget -q -O /dev/null --no-check-certificate https://$$AXIOM_HOST:$$HTTPS_PORT/api/public/utils/healthcheck/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    cap_drop: [ALL]
+    # Ports below 1024, and keys that only their owner may read.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  axiom:
+    name: ${AXIOM_NETWORK:-axiom_default}
+    external: true
+
+volumes:
+  data:

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Import scan</title>
+  <link rel="stylesheet" href="/static/plugin-ui/plugin-ui.css" />
+  <style>
+    /* The same severity colours as in the app, in both modes. */
+    :root { --sev-critical: #b8175a; --sev-high: #cf3a28; --sev-medium: #f0922a; --sev-low: #e3c02f; --sev-info: #6f9bc8; --on-sev: #000000; }
+
+    .ax-page { max-width: 1100px; }
+    .hidden { display: none !important; }
+    .formats { margin: 12px 0 0; font-size: 13px; }
+    .files { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .files:empty { display: none; }
+    .files li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--ax-line); background: var(--ax-surface); }
+    .files .name { flex: 1; font-family: var(--ax-mono); font-size: 13px; word-break: break-all; }
+    .files .info { color: var(--ax-muted); font-size: 12px; text-align: right; }
+    .files .info.is-error { color: var(--ax-error); }
+    .files .info.is-ok { color: var(--ax-success); }
+    .files .remove { background: none; border: 0; color: var(--ax-muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px; }
+    .files .remove:hover { color: var(--ax-text); background: var(--ax-hover); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+
+    .warnings { margin: 0 0 16px; padding: 10px 16px 10px 34px; border: 1px solid var(--sev-medium); }
+    .warnings li + li { margin-top: 4px; }
+
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .toolbar h2 { margin: 0 !important; flex: 1; }
+    .toolbar .ax-btn { min-height: 30px; padding: 3px 12px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font: 16px/1.5 var(--ax-machine); color: var(--ax-muted); padding: 8px 10px; border-bottom: 1px solid var(--ax-line); white-space: nowrap; }
+    td { padding: 8px 10px; border-bottom: 1px solid var(--ax-line); vertical-align: top; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr.is-off td:not(.pick) { opacity: 0.5; }
+    th.pick, td.pick { width: 32px; }
+    .pick input { width: 16px; height: 16px; accent-color: var(--ax-primary); margin: 2px 0 0; cursor: pointer; }
+    .title { font-weight: 500; }
+    .meta { color: var(--ax-muted); font-size: 12px; margin-top: 2px; }
+    .chip { display: inline-block; font-size: 11px; font-weight: 500; padding: 0 7px; background: var(--ax-hover); color: var(--ax-muted); margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+    .chip.template { color: var(--ax-on-primary); background: var(--ax-primary); }
+    .sev { display: inline-block; min-width: 72px; text-align: center; font-size: 12px; font-weight: 600; padding: 1px 8px; color: var(--on-sev); background: var(--sev); }
+    .sev.critical { --sev: var(--sev-critical); --on-sev: #ffffff; } .sev.high { --sev: var(--sev-high); --on-sev: #ffffff; } .sev.medium { --sev: var(--sev-medium); }
+    .sev.low { --sev: var(--sev-low); } .sev.info { --sev: var(--sev-info); }
+    details summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-size: 12px; margin-top: 4px; width: fit-content; }
+    details ul { margin: 6px 0 0; padding-left: 18px; font-family: var(--ax-mono); font-size: 12px; word-break: break-all; }
+    .cvss { font-family: var(--ax-mono); font-size: 11px; color: var(--ax-muted); word-break: break-all; max-width: 220px; }
+    .table-wrap { overflow-x: auto; }
+    .footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ax-line); }
+    .footer .ax-status { margin: 0; flex: 1; }
+    @media (max-width: 700px) { .col-tool, .col-cvss { display: none; } .ax-page { padding: 16px; } }
+  </style>
+</head>
+<body>
+  <main class="ax-page">
+    <h1 class="ax-title">Import scan</h1>
+    <p class="ax-lead">Turn scanner results into findings. Results of the same check are merged into one finding that lists every affected host or URL. A finding template tagged <code>import:&lt;tool&gt;:&lt;check id&gt;</code>, or with the same title, provides the texts and stays linked to the finding.</p>
+
+    <section class="ax-card">
+      <h2>1. Choose files</h2>
+      <label class="ax-drop" id="drop">
+        <input type="file" id="file" multiple accept=".nessus,.xml,.json,application/xml,text/xml,application/json" />
+        <strong>Drop scan exports here or click to choose</strong>
+        <span>Several files and tools can be combined.</span>
+      </label>
+      <p class="formats ax-muted" id="formats"></p>
+      <ul class="files" id="files"></ul>
+      <div class="actions">
+        <button type="button" id="analyse" class="ax-btn ax-btn--primary" disabled>Analyse</button>
+        <button type="button" id="clear" class="ax-btn hidden">Clear</button>
+      </div>
+      <p id="status" class="ax-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="ax-card hidden" id="review">
+      <ul class="warnings hidden" id="warnings"></ul>
+      <div class="toolbar">
+        <h2>2. Review findings</h2>
+        <button type="button" class="ax-btn" id="select-all">Select all</button>
+        <button type="button" class="ax-btn" id="select-rated">Skip informational</button>
+        <button type="button" class="ax-btn" id="select-none">Select none</button>
+      </div>
+      <p class="ax-muted hidden" id="empty">The files contain no results that could become findings.</p>
+      <div class="table-wrap" id="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="pick"><input type="checkbox" id="toggle-all" aria-label="Select all findings" /></th>
+              <th>Severity</th>
+              <th>Finding</th>
+              <th class="col-tool">Source</th>
+              <th class="col-cvss">CVSS</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="footer">
+        <p id="result" class="ax-status" role="status" aria-live="polite"></p>
+        <button type="button" id="import" class="ax-btn ax-btn--primary" disabled>Import</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="index.js"></script>
+</body>
+</html>

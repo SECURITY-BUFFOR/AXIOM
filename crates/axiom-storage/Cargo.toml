@@ -1,0 +1,19 @@
+[package]
+publish = false
+name = "axiom-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-crypto.workspace = true
+object_store = { version = "0.14", features = ["aws"] }
+bytes.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico"] }
+
+[dev-dependencies]
+zeroize.workspace = true

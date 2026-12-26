@@ -1,0 +1,9 @@
+{
+  "description": "Containers produced by AXIOM 1.0.0 (black-box output, data only). New code must decrypt them. Test key only.",
+  "encryption_keys": [{"id": "interop-test-key", "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "cipher": "AES-GCM", "revoked": false}],
+  "default_key_id": "interop-test-key",
+  "vectors": [
+    {"plaintext_b64": "QVhJT00gaW50ZXJvcCB2ZWN0b3I=", "container_b64": "wllQVHsiY2lwaGVyIjoiQUVTLUdDTSIsIm5vbmNlIjoiZjZKaU9pR0t0UDR4aWVuaSIsImtleV9pZCI6ImludGVyb3AtdGVzdC1rZXkifQCS0s5uLAin5eXaZpAvgU8V100/KkOR9SzpPgeIao1zh8wQU/c="},
+    {"plaintext_b64": "", "container_b64": "wllQVHsiY2lwaGVyIjoiQUVTLUdDTSIsIm5vbmNlIjoialEyenpsUlZzUTJwSVNXOSIsImtleV9pZCI6ImludGVyb3AtdGVzdC1rZXkifQBJn4WJSEL3JkyQYlDGWSr/"}
+  ]
+}

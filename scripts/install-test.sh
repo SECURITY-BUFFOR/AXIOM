@@ -1,0 +1,466 @@
+#!/usr/bin/env bash
+# Tests the installation in Docker: installs AXIOM from source in throwaway copies of this folder,
+# with the proxy in deploy/proxy and without it, and updates it.
+#
+#   scripts/install-test.sh
+#   scripts/install-test.sh proxy     only the part with the proxy
+#   scripts/install-test.sh update    only the part without it, with an update
+#
+# The two parts can run at the same time.
+# Uses ports 18200 to 18202 and 18243 to 18246, and names of its own that begin with
+# axiom-install-test. Containers, volumes, images and copies are removed at the end, also after a
+# failure. Other installations of AXIOM on this machine are left alone.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work="$(mktemp -d)"
+name="axiom-install-test-$$"
+export AXIOM_IMAGE="axiom-install-test:$$" AXIOM_PDF_IMAGE="axiom-pdf-install-test:$$"
+siphon="$name-siphon" model="$name-model" other="$name-other"
+listener=""
+export AXIOM_ADMIN=firstadmin AXIOM_PASSWORD="Install-Test-Pass-$$"
+
+clean_up() {
+  local status=$? copy
+  [[ -z "$listener" ]] || kill "$listener" 2> /dev/null || true
+  docker rm -f "$siphon" "$model" "$other" > /dev/null 2>&1 || true
+  for copy in one two three; do
+    [[ -s "$work/$copy/deploy/proxy/.env" ]] || continue
+    (
+      export COMPOSE_PROJECT_NAME="$name-$copy-proxy"
+      cd "$work/$copy/deploy/proxy"
+      [[ $status -eq 0 ]] || docker compose logs --tail 30
+      docker compose down --volumes
+    ) 2> /dev/null || true
+  done
+  for copy in one two three; do
+    [[ -s "$work/$copy/deploy/.env" ]] || continue
+    (
+      export COMPOSE_PROJECT_NAME="$name-$copy"
+      cd "$work/$copy/deploy"
+      [[ $status -eq 0 ]] || docker compose logs --tail 30 axiom
+      docker compose down --volumes --remove-orphans
+    ) 2> /dev/null || true
+  done
+  docker image rm "$AXIOM_IMAGE" "$AXIOM_PDF_IMAGE" > /dev/null 2>&1 || true
+  rm -rf "$work"
+  if [[ $status -eq 0 ]]; then echo "Installation test: passed"; else echo "Installation test: FAILED" >&2; fi
+}
+trap clean_up EXIT
+
+step() { echo "== $* ($SECONDS s)"; }
+fail() { echo "$*" >&2; exit 1; }
+
+# An empty repository beside the copies knows what .gitignore leaves out, also where this folder
+# is not a repository itself.
+git init -q "$work/git"
+in_git() { git --git-dir="$work/git/.git" --work-tree="$PWD" "$@"; }
+
+# copy_of_repository <copy>: the installer never runs in this folder.
+copy_of_repository() {
+  mkdir "$work/$1"
+  in_git ls-files -z --others --exclude-standard | tar --null -T - -c | tar -x -C "$work/$1"
+}
+
+# install <copy> <port> [arguments]
+install() {
+  local copy="$1" port="$2"
+  shift 2
+  COMPOSE_PROJECT_NAME="$name-$copy" "$work/$copy/deploy/install.sh" --port "127.0.0.1:$port" "$@"
+}
+
+compose() { (cd "$work/$1/deploy" && shift && docker compose "$@"); }
+
+# request <base address> <method> <path> [curl arguments]: the answer, or a failure for an error status.
+request() {
+  local base="$1" method="$2" path="$3" jar="$work/cookies-${1##*:}"
+  shift 3
+  curl -sS --cacert "$work/authority.pem" --resolve axiom.test:18243:127.0.0.1 --resolve axiom.test:18245:127.0.0.1 --fail-with-body -b "$jar" -c "$jar" \
+    -o "$work/answer" -X "$method" "$@" "$base$path" || { head -c 2000 "$work/answer" >&2; fail " <- $method $path"; }
+  cat "$work/answer"
+}
+post() { request "$1" POST "$2" -H 'Content-Type: application/json' --data "$3"; }
+# Twice: administrator rights need an identity confirmed a moment ago.
+sign_in() {
+  local login="{\"username\": \"$AXIOM_ADMIN\", \"password\": \"$AXIOM_PASSWORD\"}"
+  post "$1" /api/v1/auth/login/ "$login" > /dev/null
+  post "$1" /api/v1/auth/login/ "$login" > /dev/null
+  post "$1" /api/v1/pentestusers/self/admin/enable/ '{}' > /dev/null
+}
+# project <base address>: a new project; prints its id.
+project() {
+  local design
+  design="$(request "$1" GET '/api/v1/projecttypes/?scope=global' | field results.0.id)"
+  post "$1" /api/v1/pentestprojects/ "{\"name\": \"Install test\", \"project_type\": \"$design\"}" | field id
+}
+
+# field <path>: one value of the JSON on standard input, such as id or results.0.id.
+field() {
+  python3 -I -c '
+import json, sys
+value = json.load(sys.stdin)
+for part in sys.argv[1].split("."):
+    value = value[int(part)] if isinstance(value, list) else value[part]
+print(json.dumps(value) if isinstance(value, (bool, list, dict)) else value)' "$1"
+}
+
+# until_true <what> <command …>: waits up to half a minute.
+until_true() {
+  local what="$1"
+  shift
+  for _ in $(seq 60); do
+    if "$@"; then return; fi
+    sleep 0.5
+  done
+  fail "never happened: $what"
+}
+
+# ---- The proxy ----
+
+proxy_part() {
+  local host=axiom.test https=18243 http=18244 dir="$work/one/deploy/proxy"
+  local settings="$dir/.env" own="$work/own" base="https://axiom.test:18243" said sums before
+  mkdir "$own" "$work/away"
+
+  install_proxy() {
+    local copy="$1" port="$2"
+    shift 2
+    install "$copy" "$port" --host "$host" --proxy "$@" < /dev/null
+  }
+  in_proxy() { (cd "$dir" && docker compose "$@"); }
+  begin_anew() { in_proxy up -d --wait --force-recreate > /dev/null 2>&1; }
+  through() { curl -sS --resolve "$host:$https:127.0.0.1" --resolve "$host:$http:127.0.0.1" "$@"; }
+  answers_through() { through -fo /dev/null --cacert "$work/authority.pem" "$base/" 2> /dev/null; }
+
+  # An authority of a company, with another one below it that signs the certificates.
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Acme root" -addext keyUsage=critical,keyCertSign \
+    -keyout "$own/root.key" -out "$own/root.pem" 2> /dev/null
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=Acme servers" -keyout "$own/below.key" \
+    -out "$own/below.csr" 2> /dev/null
+  openssl x509 -req -in "$own/below.csr" -CA "$own/root.pem" -CAkey "$own/root.key" -days 30 \
+    -set_serial 2 -extfile <(printf '%s\n' basicConstraints=critical,CA:TRUE keyUsage=critical,keyCertSign \
+      subjectKeyIdentifier=hash authorityKeyIdentifier=keyid) -out "$own/below.pem" 2> /dev/null
+  # own_certificate <host>: a new key and its certificate with the chain, as axiom.key and axiom.pem.
+  own_certificate() {
+    openssl req -newkey rsa:2048 -nodes -subj "/O=Acme" -keyout "$dir/certs/axiom.key" \
+      -out "$own/server.csr" 2> /dev/null
+    openssl x509 -req -in "$own/server.csr" -CA "$own/below.pem" -CAkey "$own/below.key" -days 30 \
+      -set_serial "0x$(openssl rand -hex 8)" -extfile <(printf '%s\n' "subjectAltName=DNS:$1" \
+      subjectKeyIdentifier=hash authorityKeyIdentifier=keyid) 2> /dev/null \
+      | cat - "$own/below.pem" > "$dir/certs/axiom.pem"
+  }
+
+  step "A proxy that cannot work is refused before anything is written"
+  copy_of_repository one
+  for script in install.sh update.sh proxy/example-certs.sh proxy/check-certs.sh; do
+    said="$(cd "$work/one" && "deploy/$script" --help)" || fail "$script does not explain itself"
+    [[ "$said" == *"deploy/$script"* && "$said" != *'set -e'* ]] || fail "$script says: $said"
+  done
+  # refused <reason> [arguments]
+  refused() {
+    local reason="$1" said
+    shift
+    if said="$(install_proxy one 18200 "$@" 2>&1)"; then fail "installed, although: $reason"; fi
+    grep -q -- "$reason" <<< "$said" || fail "no good reason, expected \"$reason\": $said"
+    [[ ! -e "$work/one/deploy/app.env" && ! -e "$work/one/deploy/.env" ]] || fail "settings were written, although: $reason"
+  }
+  refused 'without --no-tls and --force-wildcard' --no-tls
+  refused 'without --no-tls and --force-wildcard' --force-wildcard
+  refused 'needs a full name' --host 192.0.2.7
+  # Docker finds AXIOM's own services under such names.
+  refused 'needs a full name' --host axiom
+  refused 'needs a full name' --host https://axiom.test
+  AXIOM_PASSWORD=short refused '12 or more characters'
+  echo 'HTTPS_PORT=https' > "$settings"
+  refused '"https" is not a port'
+  # As people write it, also in an editor that leaves out the end of the last line.
+  printf 'HTTP_PORT="%s"\r\nAXIOM_LETSENCRYPT=""\nHTTPS_PORT=%s # not the usual one' $http $https > "$settings"
+  python3 -I -c "import socket, time; s = socket.create_server(('127.0.0.1', $https)); time.sleep(300)" &
+  listener=$!
+  until_true "the port is taken" bash -c ": <> /dev/tcp/127.0.0.1/$https" 2> /dev/null
+  refused "Another program uses port $https"
+  kill $listener
+  wait $listener 2> /dev/null || true
+  listener=""
+  docker run -d --name "$siphon" -e SIPHON_HOST=siphon.test -p "127.0.0.1:$https:$https" caddy:2-alpine sleep 300 > /dev/null
+  refused "SIPHON's proxy uses port $https.*$siphon.*siphon.test"
+  refused 'Together with SIPHON'
+  docker rm -f "$siphon" > /dev/null
+  own_certificate other.test
+  refused "not for $host"
+  own_certificate "$host"
+  openssl genpkey -algorithm RSA -out "$dir/certs/axiom.key" 2> /dev/null
+  refused 'does not belong to'
+  mv "$dir/certs/axiom.key" "$work/away/"
+  refused 'axiom.key is missing'
+  mv "$dir/certs/axiom.pem" "$work/away/"
+
+  step "Install with the proxy: without a certificate it gets an example"
+  install_proxy one 18200 | tee "$work/said"
+  grep -q 'copy of deploy/proxy/certs' "$work/said" || fail "it does not say that no backup has the key of the proxy"
+  for line in "ALLOWED_HOSTS=$host" SECURE_SSL_REDIRECT=true USE_X_FORWARDED_FOR=true; do
+    grep -qx "$line" "$work/one/deploy/app.env" || fail "not in app.env: $line"
+  done
+  cp "$dir/authority/authority.pem" "$work/authority.pem"
+  openssl verify -x509_strict -purpose sslserver -verify_hostname "$host" -CAfile "$work/authority.pem" \
+    "$dir/certs/axiom.pem" || fail "not every program accepts the certificate"
+  if through "$base/" > /dev/null 2>&1; then fail "the certificate is trusted without the authority"; fi
+  request $base GET / | grep -q '<div id="app">' || fail "the web app is missing"
+  to="$(through -o /dev/null -w '%{http_code} %{redirect_url}' "http://$host:$http/login?next=%2Fa")"
+  [[ "$to" == "308 $base/login?next=%2Fa" ]] || fail "HTTP leads to: $to"
+  sign_in $base
+  project="$(project $base)"
+
+  step "Keys are for their owner only, and no file is written twice"
+  for file in certs/axiom.key authority/authority.key; do
+    [[ "$(stat -c %a "$dir/$file")" == 600 ]] || fail "$file can be read by others"
+  done
+  for file in .env certs/axiom.key certs/axiom.pem authority/authority.key; do
+    in_git check-ignore -q "deploy/proxy/$file" || fail "$file could be committed"
+    grep -qxE "deploy/proxy/(\.env|certs|authority)" <(grep -F "deploy/proxy/${file%%/*}" .dockerignore) \
+      || fail "$file is sent to Docker with the source"
+  done
+  if in_proxy exec -T caddy sh -c 'touch /certs/axiom.pem' 2> /dev/null; then fail "the proxy can change certificates"; fi
+  if in_proxy exec -T caddy sh -c 'cat /certs/*uthority* /certs/*/*uthority*' 2> /dev/null; then fail "the proxy sees the authority"; fi
+  sums="$(cd "$dir" && sha256sum certs/* authority/*)"
+  "$dir/example-certs.sh" > /dev/null
+  [[ "$(cd "$dir" && sha256sum certs/* authority/*)" == "$sums" ]] || fail "a file was written again"
+
+  step "AXIOM starts anew behind the proxy, as after an update"
+  axiom_address() { docker inspect -f "{{(index .NetworkSettings.Networks \"$name-one_default\").IPAddress}}" "$(compose one ps -q axiom)"; }
+  before="$(axiom_address)"
+  compose one rm -sf axiom > /dev/null 2>&1
+  # Something else gets the address that it had.
+  docker run -d --name "$other" --network "$name-one_default" redis:7-alpine sleep infinity > /dev/null
+  # From here on it would sign in whoever a proxy names (this proxy names nobody), and has a model for
+  # the assistant.
+  echo REMOTE_USER_AUTH_ENABLED=true >> "$work/one/deploy/app.env"
+  echo "AI_AGENT_MODELS=[{\"id\":\"mock\",\"model\":\"mock-1\",\"base_url\":\"http://$model:8099/v1\"}]" >> "$work/one/deploy/app.env"
+  docker run -d --name "$model" --network "$name-one_default" -v "$PWD/scripts/mock-llm.py:/mock-llm.py:ro" \
+    python:3-alpine python /mock-llm.py --host 0.0.0.0 > /dev/null
+  compose one up -d --wait > /dev/null 2>&1
+  [[ "$(axiom_address)" != "$before" ]] || fail "it has its old address, so this proves nothing"
+  until_true "the proxy finds it" answers_through
+
+  said="$(through --cacert "$work/authority.pem" -H 'Content-Type: application/json' --data '{}' \
+    -H "Remote-User: $AXIOM_ADMIN" "$base/api/v1/auth/login/remoteuser/")"
+  grep -q 'did not identify a user' <<< "$said" || fail "people can say themselves who they are: $said"
+
+  step "People write together: WebSockets"
+  python3 -I - "$work/authority.pem" "$work/cookies-$https" "$host" "$https" << 'END' || fail "no WebSocket through the proxy"
+import base64, json, os, socket, ssl, struct, sys
+authority, jar, host, port = sys.argv[1:]
+cookies = []
+for line in open(jar):
+    parts = line.rstrip("\n").removeprefix("#HttpOnly_").split("\t")
+    if len(parts) == 7:
+        cookies.append(f"{parts[5]}={parts[6]}")
+def connect(origin):
+    plain = socket.create_connection(("127.0.0.1", int(port)), timeout=10)
+    s = ssl.create_default_context(cafile=authority).wrap_socket(plain, server_hostname=host)
+    key = base64.b64encode(os.urandom(16)).decode()
+    s.sendall((f"GET /api/ws/pentestusers/self/notes/ HTTP/1.1\r\nHost: {host}:{port}\r\nOrigin: {origin}\r\n"
+               f"Cookie: {'; '.join(cookies)}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+               f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\n\r\n").encode())
+    f = s.makefile("rb")
+    status = f.readline().decode().split()[1]
+    while f.readline() not in (b"\r\n", b""):
+        pass
+    return s, f, status
+def message(f):
+    while True:
+        first, second = f.read(2)
+        size = second & 127
+        if size >= 126:
+            size = int.from_bytes(f.read(2 if size == 126 else 8), "big")
+        data = f.read(size)
+        if first & 15 == 1:
+            return json.loads(data)
+s, f, status = connect(f"https://{host}:{port}")
+assert status == "101", status
+print("  AXIOM says first:", message(f)["type"])
+mask, text = os.urandom(4), b"not JSON"
+s.sendall(struct.pack("!BB", 0x81, 0x80 | len(text)) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(text)))
+while (said := message(f)).get("message") != "Invalid JSON.":
+    pass
+# Another website cannot open one with somebody's cookies.
+assert connect("https://other.test")[2] == "403"
+END
+
+  step "The assistant answers live"
+  chat="$(post $base /api/v1/utils/chat/ "{\"agent\": \"project_ask\", \"model\": \"mock\", \"project\": \"$project\", \"messages\": [\"Be slow\"]}" | field thread_id)"
+  # The model waits for 20 seconds. What there is so far has to arrive before that.
+  said="$(through --cacert "$work/authority.pem" -b "$work/cookies-$https" -N --max-time 6 "$base/api/v1/utils/chat/$chat/stream/" 2> /dev/null || true)"
+  grep -q '^data:' <<< "$said" || fail "the proxy holds back what the assistant writes: $said"
+  # Only a chat that is still going can be ended, so this fails if the answer was finished already.
+  post $base "/api/v1/utils/chat/$chat/cancel/" '{}' > /dev/null
+
+  step "Uploads of up to 200 MB"
+  # scan <bytes>: a result of Nmap of this size.
+  scan() {
+    local start='<?xml version="1.0"?><nmaprun scanner="nmap" version="7.95"><host><status state="up"/><address addr="192.0.2.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="22"><state state="open"/><service name="ssh"/></port></ports></host><!--' end='--></nmaprun>'
+    { printf '%s' "$start"; head -c "$(($1 - ${#start} - ${#end}))" /dev/zero | tr '\0' x; printf '%s' "$end"; } > "$work/scan.xml"
+  }
+  # upload [curl arguments]
+  upload() {
+    through --cacert "$work/authority.pem" -b "$work/cookies-$https" -H "X-CSRFToken: $(awk '$6 == "csrftoken" {print $7}' "$work/cookies-$https")" \
+      -F "file=@$work/scan.xml" -w '%{http_code}' -o "$work/answer" "$base/api/plugins/5ab78421-488a-421b-90d1-9d7c67eac7a6/api/projects/$project/preview"
+  }
+  scan 200000000
+  said="$(upload)"
+  [[ "$said" == 200 ]] || fail "200 MB do not arrive: $said $(head -c 500 "$work/answer")"
+  grep -q '192.0.2.1' "$work/answer" || fail "the scan was not read: $(head -c 500 "$work/answer")"
+  scan 220000000
+  said="$(upload || true)"
+  [[ "$said" == 413 ]] || fail "there is no limit for uploads: $said"
+
+  step "AXIOM sees the address of each person, and nobody can make one up"
+  wrong='{"username": "nobody-here", "password": "wrong"}'
+  # guess <number>: one of many guesses, each time from another invented address.
+  guess() {
+    through --cacert "$work/authority.pem" -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: 192.0.2.$1" \
+      -H 'Content-Type: application/json' --data "$wrong" "$base/api/v1/auth/login/"
+  }
+  for number in $(seq 10); do
+    said="$(guess "$number")"
+    [[ "$said" == 400 ]] || fail "guess $number is answered with $said"
+  done
+  [[ "$(guess 11)" == 429 ]] || fail "invented addresses avoid the limit for guesses"
+  # Somebody elsewhere is not held up by that.
+  said="$(compose one exec -T axiom curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+    --data "$wrong" "$base/api/v1/auth/login/" < /dev/null)"
+  [[ "$said" == 400 ]] || fail "all people have the same address for AXIOM: $said"
+
+  step "A renewed certificate, then an own one"
+  mv "$dir/certs/axiom.pem" "$work/away/renewed.pem"
+  "$dir/example-certs.sh"
+  if cmp -s "$dir/certs/axiom.pem" "$work/away/renewed.pem"; then fail "it is the old certificate"; fi
+  begin_anew
+  request $base GET / > /dev/null
+  own_certificate "$host"
+  # As the guide says: looked at before they are put in place.
+  said="$(cd "$dir" && ./check-certs.sh certs/axiom.pem certs/axiom.key)" || fail "a good certificate is refused: $said"
+  grep -q "is for $host" <<< "$said" || fail "the check does not say what it is for: $said"
+  "$dir/example-certs.sh" | grep -q 'certs/axiom.pem is there and stays' || fail "it does not say what it leaves"
+  begin_anew
+  # Only the root is known here, so the proxy has to send the chain.
+  cp "$own/root.pem" "$work/authority.pem"
+  request $base GET / > /dev/null
+
+  step "Without its certificate the proxy says what is missing"
+  mv "$dir/certs/axiom.pem" "$work/away/own.pem"
+  before="$(date +%s)"
+  in_proxy restart > /dev/null 2>&1
+  names_the_file() { in_proxy logs --since "$before" caddy 2>&1 | grep -q 'axiom.pem: no such file'; }
+  until_true "the proxy names the file" names_the_file
+  if answers_through; then fail "it answers without a certificate"; fi
+
+  step "With a certificate for another name it asks nobody for a better one, and the check says what is wrong"
+  "$dir/check-certs.sh" > /dev/null 2>&1 && fail "the check misses that there is no certificate"
+  mv "$dir/certs/axiom.key" "$work/away/own.key"
+  own_certificate other.test
+  before="$(date +%s)"
+  in_proxy restart > /dev/null 2>&1
+  tried() { in_proxy logs --since "$before" caddy 2>&1 | grep -q 'https://127.0.0.1:1/'; }
+  until_true "it looks for another certificate where nobody is" tried
+  if in_proxy logs --since "$before" caddy 2>&1 | grep -qiE 'letsencrypt|zerossl'; then fail "it asks an authority on the internet"; fi
+  if answers_through; then fail "browsers do not notice"; fi
+  for check in check-certs example-certs; do
+    if said="$("$dir/$check.sh" 2>&1)"; then fail "$check.sh finds nothing wrong"; fi
+    grep -q "axiom.pem is not for $host" <<< "$said" || fail "$check.sh says: $said"
+  done
+  mv "$work/away/own.key" "$dir/certs/axiom.key"
+  mv "$work/away/own.pem" "$dir/certs/axiom.pem"
+  begin_anew
+  request $base GET / > /dev/null
+  "$dir/check-certs.sh" || fail "the check refuses the certificate in use"
+
+  step "Let's Encrypt only with an email address, and nobody else then"
+  read_by_caddy() { in_proxy run --rm --no-deps -T caddy caddy adapt --config /etc/caddy/Caddyfile 2> /dev/null; }
+  said="$(read_by_caddy)"
+  if grep -qiE 'letsencrypt|zerossl|email' <<< "$said"; then fail "it would ask Let's Encrypt without being told to"; fi
+  # Some certificates name a server that knows whether they were withdrawn. Caddy would ask it.
+  grep -q '"disable_ocsp_stapling":true' <<< "$said" || fail "it asks the authority of a certificate about it"
+  said="$(AXIOM_LETSENCRYPT=anna@example.com read_by_caddy)"
+  grep -q '"email":"anna@example.com"' <<< "$said" || fail "the email address is missing: $said"
+  [[ "$(grep -oE 'https://[^"]+' <<< "$said" | grep -v "^https://$host" | sort -u)" == https://acme-v02.api.letsencrypt.org/directory ]] \
+    || fail "it would ask somebody else: $said"
+  if grep -q '/certs/' <<< "$said"; then fail "it needs the files, too: $said"; fi
+
+  step "On another server with the files of this one, after an installation that was interrupted"
+  in_proxy down
+  docker rm -f "$other" "$model" > /dev/null
+  compose one stop
+  copy_of_repository two
+  cp -a "$dir/.env" "$dir/certs" "$dir/authority" "$work/two/deploy/proxy/"
+  # AXIOM itself refuses this password, because it is like the user name.
+  if AXIOM_PASSWORD="$AXIOM_ADMIN-12" install_proxy two 18201; then fail "installed with a password like the user name"; fi
+  if said="$(install_proxy two 18201 2>&1)"; then fail "installed over an installation"; fi
+  # What it says is what helps.
+  compose two up -d --wait
+  compose two exec -T -e AXIOM_PASSWORD axiom axiom user create --username "$AXIOM_ADMIN" --superuser < /dev/null
+  compose two exec -T axiom axiom seed --as "$AXIOM_ADMIN" < /dev/null
+  said="$(sed -n 's/^ *\(cd deploy\/proxy && .*\)$/\1/p' <<< "$said")"
+  [[ -n "$said" ]] || fail "it does not say how to start the proxy"
+  (cd "$work/two" && bash -c "$said")
+  rm "$work/cookies-$https"
+  sign_in $base
+  project $base > /dev/null
+  cmp "$dir/certs/axiom.key" "$work/two/deploy/proxy/certs/axiom.key"
+  (cd "$work/two/deploy/proxy" && docker compose down)
+  compose two down --volumes
+  compose one down --volumes
+}
+
+cp /dev/null "$work/authority.pem"
+[[ "${1:-}" == update ]] || proxy_part
+[[ "${1:-}" != proxy ]] || exit 0
+
+# ---- Without the proxy ----
+
+base=http://localhost:18202
+step "Install without the proxy: the installer asks for the first user"
+copy_of_repository three
+admin="$AXIOM_ADMIN" password="$AXIOM_PASSWORD"
+unset AXIOM_ADMIN AXIOM_PASSWORD
+# The two passwords differ at first, so it asks again.
+printf '%s\n' "$admin" "$password" "another-$password" "$password" "$password" \
+  | install three 18202 --host localhost --no-tls | tee "$work/said"
+export AXIOM_ADMIN="$admin" AXIOM_PASSWORD="$password"
+grep -q 'AXIOM is running on 127.0.0.1:18202' "$work/said" || fail "it does not say where AXIOM runs"
+for line in ALLOWED_HOSTS=localhost SECURE_SSL_REDIRECT=false USE_X_FORWARDED_FOR=true; do
+  grep -qx "$line" "$work/three/deploy/app.env" || fail "not in app.env: $line"
+done
+[[ ! -e "$work/three/deploy/proxy/.env" && ! -e "$work/three/deploy/proxy/authority" ]] || fail "it set up the proxy, too"
+[[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$name-three-proxy")" ]] || fail "the proxy runs, too"
+sign_in $base
+project="$(project $base)"
+
+step "Secrets are only readable by the owner, and a second installation is refused"
+for file in .env app.env; do
+  [[ "$(stat -c %a "$work/three/deploy/$file")" == 600 ]] || fail "$file can be read by others"
+done
+if said="$(install three 18202 --host localhost < /dev/null 2>&1)"; then fail "installed over an installation"; fi
+grep -q 'AXIOM is installed' <<< "$said" || fail "no good reason: $said"
+if grep -q 'deploy/proxy' <<< "$said"; then fail "it names a proxy that is not there"; fi
+
+step "Update"
+"$work/three/deploy/update.sh"
+[[ -s "$(ls "$work"/three/deploy/backups/*.axiombak)" ]] || fail "the update made no backup"
+request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is lost"
+
+step "Add the proxy to it, as the guide says"
+export COMPOSE_PROJECT_NAME="$name-three"
+proxy="$work/three/deploy/proxy"
+sed -e 's/^AXIOM_HOST=.*/AXIOM_HOST=axiom.test/' -e "s/^AXIOM_NETWORK=.*/AXIOM_NETWORK=$name-three_default/" \
+  -e "s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=$name-three-proxy/" "$proxy/.env.example" > "$proxy/.env"
+printf 'HTTPS_PORT=18245\nHTTP_PORT=18246\n' >> "$proxy/.env"
+"$proxy/example-certs.sh"
+sed -i -e 's/^ALLOWED_HOSTS=.*/ALLOWED_HOSTS=axiom.test/' -e 's/^SECURE_SSL_REDIRECT=.*/SECURE_SSL_REDIRECT=true/' "$work/three/deploy/app.env"
+compose three up -d --wait
+(unset COMPOSE_PROJECT_NAME && cd "$proxy" && docker compose up -d --wait)
+cp "$proxy/authority/authority.pem" "$work/authority.pem"
+base=https://axiom.test:18245
+sign_in $base
+request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is not there through the proxy"
+grep -q '^#HttpOnly_axiom.test.*TRUE' <(awk '$4 == "TRUE"' "$work/cookies-18245") || fail "the session would also be sent without HTTPS"

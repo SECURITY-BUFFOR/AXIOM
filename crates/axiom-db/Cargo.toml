@@ -1,0 +1,20 @@
+[package]
+publish = false
+name = "axiom-db"
+description = "PostgreSQL pool, schema migrations, sealed (encrypted) columns and repositories"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axiom-crypto.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

@@ -1,0 +1,122 @@
+<!-- AXIOM Standard Report: starter design shipped with AXIOM (AGPL-3.0-or-later). -->
+<section class="cover">
+  <div class="cover-band"></div>
+  <div class="cover-body">
+    <p class="cover-kicker">Penetration Test Report</p>
+    <h1 class="cover-title">{{ report.title }}</h1>
+    <p class="cover-customer">{{ report.customer }}</p>
+    <p class="cover-meta">
+      <span v-if="report.start_date">Testing period {{ report.start_date }} – {{ report.end_date }}</span><br />
+      <span v-if="report.report_date">Report date {{ report.report_date }}</span>
+    </p>
+  </div>
+  <p class="cover-class">Confidential</p>
+</section>
+
+<table-of-contents v-slot="tocItems">
+  <h1>Contents</h1>
+  <ul class="toc">
+    <li v-for="item in tocItems" :key="item.id" :class="'toc-level-' + item.level">
+      <a :href="item.href">{{ item.title }}</a>
+    </li>
+  </ul>
+</table-of-contents>
+<pagebreak />
+
+<h1 class="in-toc">Management Summary</h1>
+<markdown :text="report.executive_summary" />
+
+<h2 class="in-toc">Overview of findings</h2>
+<div class="overview">
+  <chart
+    :width="9"
+    :height="6"
+    :config="{
+      type: 'doughnut',
+      data: {
+        labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
+        datasets: [{ data: [finding_stats.count_critical, finding_stats.count_high, finding_stats.count_medium, finding_stats.count_low, finding_stats.count_info], backgroundColor: ['#7a1f2b', '#c0392b', '#d68910', '#2e86c1', '#7f8c8d'] }],
+      },
+      options: { plugins: { legend: { position: 'right' } } },
+    }"
+  />
+  <table class="stats">
+    <tr><th>Critical</th><td>{{ finding_stats.count_critical }}</td></tr>
+    <tr><th>High</th><td>{{ finding_stats.count_high }}</td></tr>
+    <tr><th>Medium</th><td>{{ finding_stats.count_medium }}</td></tr>
+    <tr><th>Low</th><td>{{ finding_stats.count_low }}</td></tr>
+    <tr><th>Info</th><td>{{ finding_stats.count_info }}</td></tr>
+    <tr class="total"><th>Total</th><td>{{ finding_stats.count_total }}</td></tr>
+  </table>
+</div>
+
+<table v-if="findings.length" class="findings-table">
+  <thead><tr><th>#</th><th>Finding</th><th>Severity</th><th>Recommendation</th></tr></thead>
+  <tbody>
+    <tr v-for="(f, i) in findings" :key="f.id">
+      <td>{{ i + 1 }}</td>
+      <td><a :href="'#' + f.id">{{ f.title }}</a></td>
+      <td><span :class="'sev sev-' + f.cvss.level">{{ f.cvss.level }}</span></td>
+      <td><markdown :text="f.short_recommendation" class="markdown-inline" /></td>
+    </tr>
+  </tbody>
+</table>
+<pagebreak />
+
+<h1 class="in-toc">Scope and Approach</h1>
+<table class="meta">
+  <tr v-if="report.start_date"><th>Testing period</th><td>{{ report.start_date }} – {{ report.end_date }}</td></tr>
+  <tr v-if="report.test_type && report.test_type.label"><th>Approach</th><td>{{ report.test_type.label }}</td></tr>
+  <tr v-if="report.duration"><th>Effort</th><td>{{ report.duration }}</td></tr>
+  <tr v-if="pentesters.length"><th>Testers</th><td>{{ pentesters.map((p) => p.name || p.username).join(', ') }}</td></tr>
+</table>
+<h2 class="in-toc">Scope</h2>
+<markdown :text="report.scope" />
+<template v-if="report.methodology">
+  <h2 class="in-toc">Methodology</h2>
+  <markdown :text="report.methodology" />
+</template>
+<h2 class="in-toc">Rating</h2>
+<p>
+  Findings are rated with the Common Vulnerability Scoring System (CVSS). The score describes the technical severity;
+  the risk for the organisation also depends on how exposed and how important the affected systems are.
+</p>
+<table class="rating">
+  <tr><td><span class="sev sev-critical">critical</span></td><td>9.0 – 10.0</td></tr>
+  <tr><td><span class="sev sev-high">high</span></td><td>7.0 – 8.9</td></tr>
+  <tr><td><span class="sev sev-medium">medium</span></td><td>4.0 – 6.9</td></tr>
+  <tr><td><span class="sev sev-low">low</span></td><td>0.1 – 3.9</td></tr>
+  <tr><td><span class="sev sev-info">info</span></td><td>0.0, or no CVSS score</td></tr>
+</table>
+<pagebreak />
+
+<h1 class="in-toc findings-heading">Findings</h1>
+<section v-for="(f, i) in findings" :key="f.id" class="finding">
+  <h2 :id="f.id" class="in-toc" :data-toc-title="(i + 1) + '. ' + f.title">{{ i + 1 }}. {{ f.title }}</h2>
+  <table class="finding-meta">
+    <tr><th>Severity</th><td><span :class="'sev sev-' + f.cvss.level">{{ f.cvss.level }}</span> <span v-if="f.cvss.score">({{ f.cvss.score }})</span></td></tr>
+    <tr v-if="f.cvss.vector && f.cvss.vector !== 'n/a'"><th>CVSS vector</th><td class="mono">{{ f.cvss.vector }}</td></tr>
+    <tr v-if="f.cwe && f.cwe.value"><th>CWE</th><td>{{ f.cwe.value }}<span v-if="f.cwe.name">: {{ f.cwe.name }}</span></td></tr>
+    <tr v-if="f.affected_components && f.affected_components.length"><th>Affected</th><td><div v-for="c in f.affected_components" :key="c" class="mono">{{ c }}</div></td></tr>
+  </table>
+  <h3>Summary</h3>
+  <markdown :text="f.summary" />
+  <h3>Technical description</h3>
+  <markdown :text="f.description" />
+  <template v-if="f.impact">
+    <h3>Impact</h3>
+    <markdown :text="f.impact" />
+  </template>
+  <h3>Recommendation</h3>
+  <markdown :text="f.recommendation" />
+  <template v-if="f.references && f.references.length">
+    <h3>References</h3>
+    <ul class="references"><li v-for="r in f.references" :key="r">{{ r }}</li></ul>
+  </template>
+</section>
+
+<template v-if="report.appendix">
+  <pagebreak />
+  <h1 class="in-toc">Appendix</h1>
+  <markdown :text="report.appendix" />
+</template>

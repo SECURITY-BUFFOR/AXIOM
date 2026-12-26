@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Demo plugin</title>
+  <!-- The AXIOM look for plugin pages; the host keeps its theme (light/dark) in sync. -->
+  <link rel="stylesheet" href="/static/plugin-ui/plugin-ui.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="ax-page">
+    <h1 id="greeting" class="ax-title">…</h1>
+    <p id="project" class="ax-lead"></p>
+    <section class="ax-card">
+      <h2>Notes (stored by the plugin)</h2>
+      <form id="note-form" class="ax-row">
+        <label class="ax-field" style="flex: 1; margin: 0"><input type="text" id="note-text" placeholder="Write a note" autocomplete="off" aria-label="Note" /></label>
+        <button class="ax-btn ax-btn--primary">Add</button>
+      </form>
+      <ul id="notes" class="ax-list"></ul>
+    </section>
+    <section class="ax-card">
+      <h2>Events received</h2>
+      <ul id="events" class="ax-list"></ul>
+      <p class="ax-muted empty-hint">Events appear here when projects change.</p>
+    </section>
+    <section class="ax-card">
+      <h2>Your projects (via the AXIOM API)</h2>
+      <ul id="projects" class="ax-list"></ul>
+    </section>
+  </main>
+  <script type="module" src="index.js"></script>
+</body>
+</html>

@@ -1,0 +1,464 @@
+//! Archiving with key splitting end-to-end: users register OpenPGP keys, a finished project is
+//! archived, and two key holders together restore it.
+//!
+//! Run with `DATABASE_URL=… cargo test -p axiom-http --test archive -- --include-ignored`.
+
+#![allow(clippy::result_large_err)]
+
+mod common;
+
+use axiom_crypto::openpgp::testkeys;
+use http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+use common::*;
+
+/// Register a generated key for the logged-in client; returns the secret key.
+async fn register_key(c: &mut Client, name: &str) -> pgp::composed::SignedSecretKey {
+    let (secret, public) = testkeys::generate(&format!("{name} <{name}@example.com>"));
+    let (s, begin) = c
+        .post(
+            "/api/v1/pentestusers/self/publickeys/register/begin/",
+            json!({"name": name, "public_key": public}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{begin}");
+    assert_eq!(begin["status"], "verify-key");
+    let verification = String::from_utf8(testkeys::decrypt(
+        &secret,
+        begin["verification"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let (s, key) = c
+        .post(
+            "/api/v1/pentestusers/self/publickeys/register/complete/",
+            json!({"verification": verification}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{key}");
+    assert!(
+        key["public_key_info"]["fingerprint"]
+            .as_str()
+            .unwrap()
+            .len()
+            >= 32
+    );
+    secret
+}
+
+async fn release(
+    c: &mut Client,
+    archive: &str,
+    secret: &pgp::composed::SignedSecretKey,
+    user_id: &Value,
+) -> Value {
+    let (_, parts) = c
+        .get(&format!("/api/v1/archivedprojects/{archive}/keyparts/"))
+        .await;
+    let part = parts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["user"]["id"] == *user_id)
+        .unwrap()
+        .clone();
+    let pid = part["id"].as_str().unwrap();
+    let (s, data) = c
+        .get(&format!(
+            "/api/v1/archivedprojects/{archive}/keyparts/{pid}/public-key-encrypted-data/"
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{data}");
+    let plain = String::from_utf8(testkeys::decrypt(
+        secret,
+        data[0]["encrypted_data"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let (s, out) = c
+        .post(
+            &format!("/api/v1/archivedprojects/{archive}/keyparts/{pid}/decrypt/"),
+            json!({"data": plain}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    out
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn archive_and_restore_with_two_key_holders() {
+    let Some(ctx) = context().await else { return };
+    let (admin_name, admin_pw) = create_user(&ctx, true).await;
+    let (b_name, b_pw) = create_user(&ctx, false).await;
+    let (c_name, c_pw) = create_user(&ctx, false).await;
+    let mut a = Client::new(ctx.clone());
+    for _ in 0..2 {
+        assert_eq!(
+            a.post(
+                "/api/v1/auth/login/",
+                json!({"username": &admin_name, "password": &admin_pw})
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        a.post("/api/v1/pentestusers/self/admin/enable/", json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let mut b = login(&ctx, &b_name, &b_pw).await;
+    let mut c = login(&ctx, &c_name, &c_pw).await;
+    let (_, a_self) = a.get("/api/v1/pentestusers/self/").await;
+    let (_, b_self) = b.get("/api/v1/pentestusers/self/").await;
+    let (_, c_self) = c.get("/api/v1/pentestusers/self/").await;
+
+    // Keys: invalid keys and wrong proofs are rejected.
+    let (s, _) = a
+        .post(
+            "/api/v1/pentestusers/self/publickeys/register/begin/",
+            json!({"name": "x", "public_key": "garbage"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, pubkey) = testkeys::generate("Mallory");
+    a.post(
+        "/api/v1/pentestusers/self/publickeys/register/begin/",
+        json!({"name": "m", "public_key": pubkey}),
+    )
+    .await;
+    let (s, _) = a
+        .post(
+            "/api/v1/pentestusers/self/publickeys/register/complete/",
+            json!({"verification": "guess"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let a_secret = register_key(&mut a, "alice").await;
+    let b_secret = register_key(&mut b, "bob").await;
+
+    // A finished project with an image.
+    let (_, design) = a
+        .post(
+            "/api/v1/projecttypes/",
+            json!({"name": "Archive Design", "scope": "global"}),
+        )
+        .await;
+    let name = format!("Archive me {}", axiom_crypto::hash::random_hex(3));
+    let (_, project) = a
+        .post(
+            "/api/v1/pentestprojects/",
+            json!({"name": name, "project_type": design["id"], "members": [
+                {"id": a_self["id"], "roles": ["lead"]}, {"id": b_self["id"], "roles": ["pentester"]}, {"id": c_self["id"], "roles": ["reviewer"]}
+            ]}),
+        )
+        .await;
+    let pid = project["id"].as_str().unwrap().to_string();
+    let (_, img) = a
+        .post_multipart(
+            &format!("/api/v1/pentestprojects/{pid}/upload/"),
+            &[],
+            Some(("file", "proof.png", &tiny_png())),
+        )
+        .await;
+    let img_name = img["name"].as_str().unwrap().to_string();
+    a.post(&format!("/api/v1/pentestprojects/{pid}/findings/"), json!({"data": {"title": "Archived finding", "description": format!("![p](/images/name/{img_name})")}})).await;
+
+    let (_, check) = a
+        .get(&format!("/api/v1/pentestprojects/{pid}/archive-check/"))
+        .await;
+    assert_eq!(
+        check["can_archive"], false,
+        "only finished projects: {check}"
+    );
+    assert_eq!(
+        a.post(
+            &format!("/api/v1/pentestprojects/{pid}/archive/"),
+            json!({})
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    a.patch(
+        &format!("/api/v1/pentestprojects/{pid}/readonly/"),
+        json!({"readonly": true}),
+    )
+    .await;
+    let (_, check) = a
+        .get(&format!("/api/v1/pentestprojects/{pid}/archive-check/"))
+        .await;
+    assert_eq!(check["can_archive"], true, "{check}");
+    assert_eq!(check["threshold"], 2);
+    let can_restore = |id: &Value| {
+        check["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["id"] == *id)
+            .unwrap()["can_restore"]
+            .clone()
+    };
+    assert_eq!(can_restore(&a_self["id"]), true);
+    assert_eq!(can_restore(&c_self["id"]), false);
+
+    // Archive: the project is gone, the archive lists one key part per key holder.
+    let (s, archive) = a
+        .post(
+            &format!("/api/v1/pentestprojects/{pid}/archive/"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{archive}");
+    let aid = archive["id"].as_str().unwrap().to_string();
+    assert_eq!(archive["key_parts"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        a.get(&format!("/api/v1/pentestprojects/{pid}/")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, listed) = b.get("/api/v1/archivedprojects/").await;
+    assert!(
+        listed["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == aid.as_str())
+    );
+    assert_eq!(
+        c.get(&format!("/api/v1/archivedprojects/{aid}/")).await.0,
+        StatusCode::NOT_FOUND,
+        "no key part, no access"
+    );
+    // The archive file is encrypted: neither the name nor the finding is readable in it.
+    let file: String = axiom_db::sqlx::query_scalar(
+        "SELECT storage_key FROM archived_projects WHERE id = $1::uuid",
+    )
+    .bind(&aid)
+    .fetch_one(&ctx.db.pool)
+    .await
+    .unwrap();
+    let raw = ctx.storages.archived.get_raw(&file).await.unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("Archived finding"));
+    let (_, notes) = b.get("/api/v1/pentestusers/self/notifications/").await;
+    assert!(
+        notes
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["type"] == "archived")
+    );
+
+    // Keys and users protecting archives cannot be deleted.
+    let (_, keys) = a.get("/api/v1/pentestusers/self/publickeys/").await;
+    let kid = keys[0]["id"].as_str().unwrap();
+    assert_eq!(
+        a.delete(&format!("/api/v1/pentestusers/self/publickeys/{kid}/"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        a.delete(&format!(
+            "/api/v1/pentestusers/{}/",
+            b_self["id"].as_str().unwrap()
+        ))
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Restore: holders only release their own part; one part is not enough.
+    let (_, parts) = b
+        .get(&format!("/api/v1/archivedprojects/{aid}/keyparts/"))
+        .await;
+    let a_part = parts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["user"]["id"] == a_self["id"])
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (s, _) = b
+        .get(&format!(
+            "/api/v1/archivedprojects/{aid}/keyparts/{a_part}/public-key-encrypted-data/"
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let b_part = parts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["user"]["id"] == b_self["id"])
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (s, _) = b
+        .post(
+            &format!("/api/v1/archivedprojects/{aid}/keyparts/{b_part}/decrypt/"),
+            json!({"data": "{\"key\": \"forged\"}"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let out = release(&mut b, &aid, &b_secret, &b_self["id"]).await;
+    assert_eq!(out["status"], "key-part-decrypted");
+    let (_, arch) = a.get(&format!("/api/v1/archivedprojects/{aid}/")).await;
+    assert!(arch["reencrypt_key_parts_after_inactivity_date"].is_string());
+    let out = release(&mut a, &aid, &a_secret, &a_self["id"]).await;
+    assert_eq!(out["status"], "project-restored", "{out}");
+    let new_pid = out["project_id"].as_str().unwrap().to_string();
+
+    // The project is back with its findings, files and members; the archive is gone.
+    let (s, restored) = b.get(&format!("/api/v1/pentestprojects/{new_pid}/")).await;
+    assert_eq!(s, StatusCode::OK, "{restored}");
+    assert_eq!(restored["name"], name.as_str());
+    let (_, findings) = b
+        .get(&format!("/api/v1/pentestprojects/{new_pid}/findings/"))
+        .await;
+    assert_eq!(findings[0]["data"]["title"], "Archived finding");
+    let (s, _, _) = b
+        .raw(
+            Method::GET,
+            &format!("/api/v1/pentestprojects/{new_pid}/images/name/{img_name}"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        a.get(&format!("/api/v1/archivedprojects/{aid}/")).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // With the archive gone, the key can be deleted again.
+    assert_eq!(
+        a.delete(&format!("/api/v1/pentestusers/self/publickeys/{kid}/"))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+}
+
+/// A user with the given roles; returns `(username, password)`.
+async fn role_user(ctx: &axiom_core::AppContext, guest: bool, archiver: bool) -> (String, String) {
+    let username = format!("arch-{}", axiom_crypto::hash::random_hex(6));
+    let password = format!("Pw-{}-xyz!", axiom_crypto::hash::random_hex(8));
+    axiom_core::users::UserService::create(
+        ctx,
+        axiom_core::users::CreateUserInput {
+            username: username.clone(),
+            password: Some(password.clone()),
+            is_active: true,
+            is_guest: guest,
+            is_global_archiver: archiver,
+            can_login_local: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("create user");
+    (username, password)
+}
+
+fn member_ids(project: &Value) -> Vec<String> {
+    project["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A restore is not an import: a guest without the import permission can complete it, and
+/// whoever completes it is not added as a member (members come from the archive).
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn restore_is_not_an_import() {
+    let Some(ctx) = context().await else { return };
+    let (admin_name, admin_pw) = create_user(&ctx, true).await;
+    let (g_name, g_pw) = role_user(&ctx, true, false).await;
+    let (r_name, r_pw) = role_user(&ctx, false, true).await;
+    let mut a = Client::new(ctx.clone());
+    for _ in 0..2 {
+        a.post(
+            "/api/v1/auth/login/",
+            json!({"username": &admin_name, "password": &admin_pw}),
+        )
+        .await;
+    }
+    a.post("/api/v1/pentestusers/self/admin/enable/", json!({}))
+        .await;
+    let mut g = login(&ctx, &g_name, &g_pw).await;
+    let mut r = login(&ctx, &r_name, &r_pw).await;
+    let (_, a_self) = a.get("/api/v1/pentestusers/self/").await;
+    let (_, g_self) = g.get("/api/v1/pentestusers/self/").await;
+    let (_, r_self) = r.get("/api/v1/pentestusers/self/").await;
+    let g_secret = register_key(&mut g, "guest").await;
+    let r_secret = register_key(&mut r, "archiver").await;
+
+    // The guest may not import projects (default setting).
+    let (s, _) = g
+        .post_multipart(
+            "/api/v1/pentestprojects/import/",
+            &[],
+            Some(("file", "p.tar.gz", b"not an archive")),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (_, design) = a
+        .post(
+            "/api/v1/projecttypes/",
+            json!({"name": "Restore Design", "scope": "global"}),
+        )
+        .await;
+    let (_, project) = a
+        .post(
+            "/api/v1/pentestprojects/",
+            json!({"name": format!("Restore me {}", axiom_crypto::hash::random_hex(3)),
+                   "project_type": design["id"], "members": [
+                {"id": a_self["id"], "roles": ["lead"]}, {"id": g_self["id"], "roles": ["pentester"]}
+            ]}),
+        )
+        .await;
+    let mut pid = project["id"].as_str().unwrap().to_string();
+    let rid = r_self["id"].as_str().unwrap().to_string();
+    let gid = g_self["id"].as_str().unwrap().to_string();
+
+    // Round 1: the guest completes the restore; round 2: the archiver (not a member) does.
+    for guest_last in [true, false] {
+        a.patch(
+            &format!("/api/v1/pentestprojects/{pid}/readonly/"),
+            json!({"readonly": true}),
+        )
+        .await;
+        let (s, archive) = a
+            .post(
+                &format!("/api/v1/pentestprojects/{pid}/archive/"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{archive}");
+        let aid = archive["id"].as_str().unwrap().to_string();
+        let out = if guest_last {
+            release(&mut r, &aid, &r_secret, &r_self["id"]).await;
+            release(&mut g, &aid, &g_secret, &g_self["id"]).await
+        } else {
+            release(&mut g, &aid, &g_secret, &g_self["id"]).await;
+            release(&mut r, &aid, &r_secret, &r_self["id"]).await
+        };
+        assert_eq!(out["status"], "project-restored", "{out}");
+        pid = out["project_id"].as_str().unwrap().to_string();
+        let (s, restored) = a.get(&format!("/api/v1/pentestprojects/{pid}/")).await;
+        assert_eq!(s, StatusCode::OK, "{restored}");
+        let members = member_ids(&restored);
+        assert!(members.contains(&gid), "archived member stays: {members:?}");
+        assert!(
+            !members.contains(&rid),
+            "the restorer is not added: {members:?}"
+        );
+        assert_eq!(restored["readonly"], true);
+    }
+}

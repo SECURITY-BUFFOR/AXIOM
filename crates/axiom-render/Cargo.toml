@@ -1,0 +1,28 @@
+[package]
+publish = false
+name = "axiom-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Report data, headless Chromium render host and PDF service client (spec S05)"
+
+[dependencies]
+axiom-cvss.workspace = true
+axiom-fields.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+libc = "0.2"
+regex.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+urlencoding.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
