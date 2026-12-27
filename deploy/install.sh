@@ -2,10 +2,12 @@
 # Install AXIOM with Docker Compose: generates secrets, builds or pulls the images, starts the
 # stack, creates the first superuser and loads the starter content.
 #
-#   deploy/install.sh --host axiom.example.com [--port 127.0.0.1:8000]
+#   deploy/install.sh [--host axiom.example.com] [--port 127.0.0.1:8000]
 #                     [--image registry.example.com/axiom:1.0.0 [--pdf-image registry.example.com/axiom-pdf:1.0.0]]
 #                     [--proxy | --no-tls] [--force-wildcard]
 #
+# Asks for the name under which people open AXIOM, unless --host has it. Offers to install Docker when
+# it is missing or too old.
 # --proxy also sets up HTTPS in front of AXIOM (deploy/proxy), with the certificate in
 # deploy/proxy/certs or an example. Without it, use your own reverse proxy.
 # The first superuser is asked for, or read from AXIOM_ADMIN and AXIOM_PASSWORD.
@@ -23,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     --no-tls) TLS=false; shift ;;
     --force-wildcard) FORCE=true; shift ;;
     --proxy) PROXY=true; shift ;;
-    -h|--help) sed -n '2,11p' "${0##*/}"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "${0##*/}"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -32,20 +34,29 @@ if $PROXY && { $FORCE || ! $TLS; }; then
   echo "Pass --proxy without --no-tls and --force-wildcard: the proxy answers HTTPS under one name." >&2
   exit 2
 fi
-command -v docker >/dev/null || { echo "Docker is required" >&2; exit 1; }
-docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required" >&2; exit 1; }
-if [[ -z "$HOST" ]]; then
-  if ! $FORCE; then
-    echo "Pass --host <name users reach AXIOM under>. A wildcard host disables origin checks, FIDO2 and password reset;" >&2
-    echo "use --force-wildcard to install anyway." >&2
-    exit 2
+[[ -n "$HOST" ]] || ! $FORCE || HOST="*"
+# host_problem: why AXIOM cannot be opened under $HOST, or nothing.
+host_problem() {
+  if [[ -z "$HOST" ]]; then
+    echo "Pass --host <name users reach AXIOM under>. A wildcard host disables origin checks, FIDO2 and password reset;"
+    echo "use --force-wildcard to install anyway."
+  elif $PROXY && ! is_name "$HOST"; then
+    echo "The proxy needs a full name such as axiom.example.com, not \"$HOST\"."
+  elif [[ "$HOST" == */* ]]; then
+    echo "Pass only the name, without https:// and without a path: --host axiom.example.com"
+  elif [[ "$HOST" == example.com || "$HOST" == *.example.com ]]; then
+    echo "$HOST is the example from the guide. Pass the name under which people will open AXIOM."
   fi
-  HOST="*"
+}
+if [[ ! -t 0 && -n "$(host_problem)" ]]; then
+  host_problem >&2
+  exit 2
 fi
+if [[ -n "$IMAGE" ]]; then require_docker; else require_docker build; fi
 if [[ -n "$IMAGE" && -z "$PDF_IMAGE" ]]; then
   PDF_IMAGE="$(pdf_image_for "$IMAGE")"
 fi
-if [[ -e app.env ]]; then
+if [[ -s app.env ]]; then
   echo "deploy/app.env exists: AXIOM is installed. Use deploy/update.sh to update." >&2
   echo "To finish an interrupted installation: docker compose up -d, then" >&2
   echo "  docker compose exec axiom axiom user create --username <name> --superuser" >&2
@@ -57,6 +68,10 @@ if [[ -e app.env ]]; then
   exit 1
 fi
 project="${COMPOSE_PROJECT_NAME:-axiom}"
+while [[ -n "$(host_problem)" ]]; do
+  [[ -z "$HOST" ]] || host_problem >&2
+  read -rp "Name under which people will open AXIOM, such as axiom.your-company.com: " HOST
+done
 
 # The proxy uses what is in deploy/proxy/.env and deploy/proxy/certs already.
 HTTP_PORT="$(get_env proxy/.env HTTP_PORT)" HTTPS_PORT="$(get_env proxy/.env HTTPS_PORT)"
@@ -68,10 +83,6 @@ with_proxy() { (cd proxy && COMPOSE_PROJECT_NAME="$project-proxy" docker compose
 check_proxy() {
   local number problem siphon
   command -v openssl >/dev/null || { echo "openssl is required for --proxy." >&2; exit 1; }
-  if ! is_name "$HOST"; then
-    echo "The proxy needs a full name such as axiom.example.com, not \"$HOST\"." >&2
-    exit 2
-  fi
   for number in "$HTTP_PORT" "$HTTPS_PORT"; do
     if [[ ! "$number" =~ ^[0-9]{1,5}$ ]]; then
       echo "\"$number\" is not a port. Change it in deploy/proxy/.env." >&2
@@ -94,6 +105,10 @@ check_proxy() {
     problem="$(certificate_problem proxy/certs/axiom.pem proxy/certs/axiom.key "$HOST")"
     if [[ -n "$problem" ]]; then
       echo "The proxy cannot use this certificate: deploy/$problem" >&2
+      if openssl verify -CAfile proxy/authority/authority.pem "proxy/certs/axiom.pem" > /dev/null 2>&1; then
+        echo "It is an example. Remove it and start this again to get a new one for the same key:" >&2
+        echo "  rm deploy/proxy/certs/axiom.pem" >&2
+      fi
       exit 1
     fi
   fi
@@ -197,6 +212,7 @@ else
   echo
   echo "AXIOM is running on $PORT. Put a TLS reverse proxy in front of it for https://$HOST."
 fi
+[[ "$HOST" == "*" ]] || how_to_find "$HOST"
 cat <<MSG
 
 Keep deploy/app.env safe and backed up separately: without ENCRYPTION_KEYS the data cannot be

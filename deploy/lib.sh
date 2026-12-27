@@ -39,6 +39,62 @@ get_env() {
 # services in Docker's networks, and an address cannot be the name of a site.
 is_name() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ && "$1" == *.* && ! "$1" =~ ^[0-9.]+$ ]]; }
 
+# docker_problem [build]: what the Docker of this machine lacks, or nothing. With "build", for building images, too.
+docker_problem() {
+  local version
+  command -v docker > /dev/null || { echo "Docker is not installed."; return; }
+  version="$(docker version --format '{{.Server.Version}}' 2> /dev/null)" || version=""
+  # The Compose files use start_interval, which came with 25.
+  if [[ "$version" =~ ^([0-9]+)\. && "${BASH_REMATCH[1]}" -lt 25 ]]; then
+    echo "Docker ${version%%+*} is too old: 25 or newer is needed."
+  fi
+  docker compose version > /dev/null 2>&1 || echo "Docker's Compose plugin is missing."
+  [[ "${1:-}" != build ]] || docker buildx version > /dev/null 2>&1 \
+    || echo "Docker's buildx plugin is missing, which builds the images."
+}
+
+# require_docker [build]: goes on with a Docker that has everything, which it offers to install.
+require_docker() {
+  local problem answer="" script
+  if command -v docker > /dev/null && ! problem="$(docker version --format '{{.Server.Version}}' 2>&1)"; then
+    echo "Docker does not answer: $problem" >&2
+    echo "Start it (systemctl start docker), and run this as root or as a member of the group docker." >&2
+    exit 1
+  fi
+  problem="$(docker_problem "$@")"
+  [[ -n "$problem" ]] || return 0
+  printf '%s\n' "$problem" >&2
+  if [[ -t 0 && "$(id -u)" == 0 ]] && command -v curl > /dev/null; then
+    echo "Docker's own packages have everything. Docker's script from https://get.docker.com can install them" >&2
+    echo "now, in place of what is here. Containers that run on this machine stop meanwhile." >&2
+    read -rp "Install Docker's own packages? [y/N] " answer
+  fi
+  if [[ "$answer" == [yY]* ]]; then
+    script="$(mktemp)"
+    if ! { curl -fsSL https://get.docker.com -o "$script" && sh "$script" < /dev/null; }; then
+      echo "Docker's script failed, see above." >&2
+    fi
+    rm -f "$script"
+    problem="$(docker_problem "$@")"
+    [[ -n "$problem" ]] || return 0
+    printf '%s\n' "$problem" >&2
+  fi
+  echo "Install Docker's own packages, then start this again:" >&2
+  echo "  curl -fsSL https://get.docker.com | sudo sh" >&2
+  echo "Other ways: https://docs.docker.com/engine/install/" >&2
+  exit 1
+}
+
+# how_to_find <name>: what to do when no DNS server knows the name.
+how_to_find() {
+  local address
+  if timeout 5 getent ahosts "$1" > /dev/null; then return; fi
+  # The address with which this machine goes to others. Nothing is sent.
+  address="$(ip -4 route get 192.0.2.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || true
+  echo "No DNS server knows $1 yet. Add it there, or to the hosts file of every computer that opens it:"
+  echo "  ${address:-<address of this machine>} $1"
+}
+
 # port_taken <port> [address]: whether a program on this machine listens there, by default on any address.
 port_taken() {
   if [[ -n "${2:-}" ]]; then

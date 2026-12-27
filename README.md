@@ -29,14 +29,16 @@ data to stay on servers they control.
 
 ## Install
 
-You need a Linux server with Docker and its Compose plugin, 2 CPU cores and 4 GB of memory.
+You need a Linux server with 2 CPU cores and 4 GB of memory, and Docker 25 or newer with its Compose and buildx plugins. The
+script checks Docker first and offers to install it: Debian and Ubuntu often have an older one.
 
 ```sh
 git clone https://github.com/SECURITY-BUFFOR/AXIOM.git axiom && cd axiom
-deploy/install.sh --host axiom.example.com --proxy
+deploy/install.sh --proxy
 ```
 
-The script asks for the first superuser, builds the images and starts everything, with an HTTPS proxy in front. The
+It asks for the name under which people open AXIOM and for the first superuser, builds the images and starts everything,
+with an HTTPS proxy in front. The
 [installation guide](https://axiom.securitybuffor.com/docs/setup/installation/) explains certificates, your own reverse proxy,
 updates and backups.
 

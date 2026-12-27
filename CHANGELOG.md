@@ -189,6 +189,9 @@ All notable changes are listed here. Versions follow [semantic versioning](https
   [HTTPS and certificates](https://axiom.securitybuffor.com/docs/setup/https/).
 - `deploy/install.sh` reads the first superuser from `AXIOM_ADMIN` and `AXIOM_PASSWORD` and the
   project name from `COMPOSE_PROJECT_NAME`, if they are set.
+- `deploy/install.sh` checks Docker before it asks or writes anything (25 or newer, with its Compose
+  and buildx plugins) and offers to install Docker's own packages. It asks for the host name when
+  `--host` is missing, says how computers find that name, and can run again after a failed build.
 - `--help` of `deploy/install.sh` and `deploy/update.sh` works from every folder.
 
 ### Documentation
