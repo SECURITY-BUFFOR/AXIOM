@@ -1,5 +1,5 @@
-//! Starter content shipped with AXIOM (`designs/`): the "AXIOM Standard Report" design and
-//! common finding templates. `seed` adds what is missing and never overwrites.
+//! Starter content shipped with AXIOM (`designs/`): the design "Security Buffor Penetration Test
+//! Report" and common finding templates. `seed` adds what is missing and never overwrites.
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -9,10 +9,35 @@ use crate::import_export::{self, ArchiveWriter, ImportOptions};
 use crate::users::User;
 use crate::{ApiError, AppContext};
 
-const DESIGN: &str = include_str!("../../../designs/axiom-standard/design.json");
-const TEMPLATE: &str = include_str!("../../../designs/axiom-standard/template.html");
-const STYLES: &str = include_str!("../../../designs/axiom-standard/styles.css");
+const DESIGN: &str = include_str!("../../../designs/security-buffor-report/design.json");
+const TEMPLATE: &str = include_str!("../../../designs/security-buffor-report/template.html");
+const STYLES: &str = include_str!("../../../designs/security-buffor-report/styles.css");
 const TEMPLATES: &str = include_str!("../../../designs/finding-templates.json");
+
+macro_rules! assets {
+    ($($name:literal),* $(,)?) => {
+        &[$((
+            $name,
+            include_bytes!(concat!("../../../designs/security-buffor-report/assets/", $name)),
+        )),*]
+    };
+}
+
+/// The fonts and pictures of the design, and the licences of the fonts.
+const ASSETS: &[(&str, &[u8])] = assets![
+    "cover-computer.png",
+    "end-computer.png",
+    "IBM-VGA-9x16.woff2",
+    "IBM-VGA-CREDITS.txt",
+    "IBMPlex-OFL.txt",
+    "IBMPlexMono-Regular.woff2",
+    "IBMPlexSans-Italic.woff2",
+    "IBMPlexSans-Regular.woff2",
+    "IBMPlexSans-SemiBold.woff2",
+    "IBMPlexSans-SemiBoldItalic.woff2",
+    "sb-computer.png",
+    "top-bar.svg",
+];
 
 /// Tag prefix that identifies each starter template (`axiom-starter:<key>`).
 const STARTER_TAG: &str = "axiom-starter:";
@@ -22,6 +47,17 @@ pub fn design_json() -> Value {
     d["report_template"] = json!(TEMPLATE);
     d["report_styles"] = json!(STYLES);
     d
+}
+
+/// The archive for the import of a design with the files of the starter design.
+pub fn archive(design: &Value) -> Result<Vec<u8>, ApiError> {
+    let id = archive_id(design);
+    let mut w = ArchiveWriter::default();
+    w.add_json(id, design);
+    for (name, data) in ASSETS {
+        w.add_file(&format!("{id}-assets/{name}"), data);
+    }
+    w.finish()
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -61,12 +97,10 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
         .iter()
         .any(|d| d.name == name);
     if !have_design {
-        let mut w = ArchiveWriter::default();
-        w.add_json(archive_id(&design), &design);
-        out.designs =
-            import_export::designs::import(ctx, &caller, &w.finish()?, Some("global"), &opts)
-                .await?
-                .len();
+        let archive = archive(&design)?;
+        out.designs = import_export::designs::import(ctx, &caller, &archive, Some("global"), &opts)
+            .await?
+            .len();
     }
 
     let filter = axiom_db::templates::TemplateListFilter::default();
@@ -109,6 +143,25 @@ mod tests {
         let d = design_json();
         assert_eq!(d["format"], "projecttypes/v2");
         axiom_fields::parse_and_validate(&d).expect("starter design definition");
+        // Every file that the design uses is there, and none that it does not use.
+        let used = format!("{TEMPLATE}{STYLES}");
+        for (name, data) in ASSETS {
+            assert!(!data.is_empty(), "{name}");
+            let licence = name.ends_with(".txt");
+            assert!(
+                licence || used.contains(&format!("/assets/name/{name}")),
+                "{name}"
+            );
+        }
+        for part in used.split("/assets/name/").skip(1) {
+            let name = part.split(['"', ')']).next().unwrap();
+            assert!(ASSETS.iter().any(|(n, _)| *n == name), "{name}");
+        }
+        // Reports of other people must not go out in somebody's name.
+        let all = format!("{TEMPLATE}{STYLES}{DESIGN}");
+        for word in ["Krzysztof", "h4mr3r", "zł", "ą", "ę", "ś", "ż"] {
+            assert!(!all.contains(word), "{word}");
+        }
         let all: Vec<Value> = serde_json::from_str(TEMPLATES).unwrap();
         assert!(all.len() >= 18);
         let mut keys: Vec<String> = Vec::new();

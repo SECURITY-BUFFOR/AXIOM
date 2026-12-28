@@ -22,8 +22,8 @@ async function setup(page: Page) {
   const name = `collab-${Date.now().toString(36)}`;
   const pw = `Collab-${Math.random().toString(36).slice(2)}-Pw9!`;
   const other = await post(req, page, '/api/v1/pentestusers/', { username: name, password: pw, is_active: true });
-  const designs = await (await req.get('/api/v1/projecttypes/?scope=global&search=AXIOM%20Standard%20Report')).json();
-  const design = designs.results?.find((d: { name: string }) => d.name === 'AXIOM Standard Report')?.id;
+  const designs = await (await req.get('/api/v1/projecttypes/?scope=global&search=Security%20Buffor%20Penetration%20Test%20Report')).json();
+  const design = designs.results?.find((d: { name: string }) => d.name === 'Security Buffor Penetration Test Report')?.id;
   expect(design, 'the starter design is seeded (axiom seed)').toBeTruthy();
   const me = await (await req.get('/api/v1/pentestusers/self/')).json();
   const project = await post(req, page, '/api/v1/pentestprojects/', {

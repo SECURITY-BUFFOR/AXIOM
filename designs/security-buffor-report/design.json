@@ -1,0 +1,934 @@
+{
+  "id": "a3c0e1f2-0000-4000-8000-000000000002",
+  "name": "Security Buffor Penetration Test Report",
+  "language": "en-US",
+  "status": "finished",
+  "tags": [
+    "securitybuffor",
+    "starter"
+  ],
+  "report_sections": [
+    {
+      "id": "meta",
+      "label": "Meta",
+      "fields": [
+        {
+          "id": "title",
+          "type": "string",
+          "label": "Title",
+          "origin": "core",
+          "default": "TODO: Report Title",
+          "pattern": null,
+          "required": true,
+          "help_text": null,
+          "spellcheck": true
+        },
+        {
+          "id": "company_name",
+          "type": "string",
+          "label": "Your Company",
+          "origin": "custom",
+          "default": "Security Buffor",
+          "pattern": null,
+          "required": true,
+          "help_text": "The contractor, on the cover, in the header and in the texts. To change it for all new projects, change the default in the design.",
+          "spellcheck": false
+        },
+        {
+          "id": "company_website",
+          "type": "string",
+          "label": "Your Website",
+          "origin": "custom",
+          "default": "securitybuffor.com",
+          "pattern": null,
+          "required": false,
+          "help_text": null,
+          "spellcheck": false
+        },
+        {
+          "id": "customer_full",
+          "type": "string",
+          "label": "Customer",
+          "origin": "custom",
+          "default": "TODO: Customer full name",
+          "pattern": null,
+          "required": true,
+          "help_text": null,
+          "spellcheck": false
+        },
+        {
+          "id": "customer_short",
+          "type": "string",
+          "label": "Customer (abbreviated)",
+          "origin": "custom",
+          "default": "TODO: Customer short name",
+          "pattern": null,
+          "required": true,
+          "help_text": null,
+          "spellcheck": false
+        },
+        {
+          "id": "pentest_approach",
+          "type": "enum",
+          "label": "Pentest Approach",
+          "origin": "custom",
+          "choices": [
+            {
+              "label": "Black Box",
+              "value": "BLACKBOX"
+            },
+            {
+              "label": "Grey Box",
+              "value": "GREYBOX"
+            },
+            {
+              "label": "White Box",
+              "value": "WHITEBOX"
+            }
+          ],
+          "default": "BLACKBOX",
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "pentest_start",
+          "type": "date",
+          "label": "Pentest Start",
+          "origin": "custom",
+          "default": null,
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "pentest_end",
+          "type": "date",
+          "label": "Pentest End",
+          "origin": "custom",
+          "default": null,
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "report_date",
+          "type": "date",
+          "label": "Report Date",
+          "origin": "custom",
+          "default": null,
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "report_version",
+          "type": "string",
+          "label": "Report Version",
+          "origin": "custom",
+          "default": "TODO 1.0",
+          "pattern": null,
+          "required": true,
+          "help_text": null,
+          "spellcheck": false
+        },
+        {
+          "id": "order_number",
+          "type": "string",
+          "label": "Order Number",
+          "origin": "custom",
+          "default": "TODO: ORD NUMBER",
+          "pattern": null,
+          "required": false,
+          "help_text": null,
+          "spellcheck": false
+        },
+        {
+          "id": "order_date",
+          "type": "date",
+          "label": "Order Date",
+          "origin": "custom",
+          "default": null,
+          "required": false,
+          "help_text": null
+        },
+        {
+          "id": "pentest_name",
+          "type": "string",
+          "label": "Pentest Name",
+          "origin": "custom",
+          "default": "Penetration Test",
+          "pattern": null,
+          "required": true,
+          "help_text": null,
+          "spellcheck": false
+        }
+      ]
+    },
+    {
+      "id": "document_control",
+      "label": "Document Control",
+      "fields": [
+        {
+          "id": "customer_contacts",
+          "type": "list",
+          "items": {
+            "id": "",
+            "type": "object",
+            "label": "",
+            "origin": "custom",
+            "help_text": null,
+            "properties": [
+              {
+                "id": "name",
+                "type": "string",
+                "label": "Name",
+                "origin": "custom",
+                "default": "TODO NAME",
+                "pattern": null,
+                "required": true,
+                "help_text": null,
+                "spellcheck": false
+              },
+              {
+                "id": "title",
+                "type": "string",
+                "label": "Title",
+                "origin": "custom",
+                "default": "TODO Title",
+                "pattern": null,
+                "required": true,
+                "help_text": null,
+                "spellcheck": false
+              },
+              {
+                "id": "email",
+                "type": "string",
+                "label": "Email",
+                "origin": "custom",
+                "default": "TODO Email",
+                "pattern": null,
+                "required": true,
+                "help_text": null,
+                "spellcheck": false
+              }
+            ]
+          },
+          "label": "Customer Contacts",
+          "origin": "custom",
+          "default": null,
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "assessor_contacts",
+          "type": "list",
+          "items": {
+            "id": "",
+            "type": "object",
+            "label": "",
+            "origin": "custom",
+            "help_text": null,
+            "properties": [
+              {
+                "id": "name",
+                "type": "string",
+                "label": "Name",
+                "origin": "custom",
+                "default": "TODO NAME",
+                "pattern": null,
+                "required": true,
+                "help_text": null,
+                "spellcheck": false
+              },
+              {
+                "id": "title",
+                "type": "string",
+                "label": "Title",
+                "origin": "custom",
+                "default": "TODO Title",
+                "pattern": null,
+                "required": true,
+                "help_text": null,
+                "spellcheck": false
+              },
+              {
+                "id": "email",
+                "type": "string",
+                "label": "Email",
+                "origin": "custom",
+                "default": "TODO Email",
+                "pattern": null,
+                "required": true,
+                "help_text": null,
+                "spellcheck": false
+              }
+            ]
+          },
+          "label": "Assessor Contacts",
+          "origin": "custom",
+          "default": null,
+          "required": true,
+          "help_text": "The first one signs the cover letter."
+        },
+        {
+          "id": "customer_address",
+          "type": "markdown",
+          "label": "Customer Address",
+          "origin": "custom",
+          "default": "{{ report.customer_full }}<br>\nTODO: Street and number<br>\nTODO: Postal code, city and country",
+          "required": true,
+          "help_text": null
+        }
+      ]
+    },
+    {
+      "id": "executive_summary",
+      "label": "Executive Summary",
+      "fields": [
+        {
+          "id": "executive_summary",
+          "type": "markdown",
+          "label": "Executive Summary",
+          "origin": "custom",
+          "default": "{{ report.customer_full }} (“{{ report.customer_short }}”) engaged {{ report.company_name }} to perform a penetration test of its network infrastructure in order to identify security weaknesses, determine their impact on {{ report.customer_short }}, document all findings in a clear and repeatable manner, and recommend how to remediate them.",
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "approach",
+          "type": "markdown",
+          "label": "Approach",
+          "origin": "custom",
+          "default": "{{ report.company_name }} performed the test with a {{ report.pentest_approach.label }} approach from {{ formatDate(report.pentest_start, 'long') }} to {{ formatDate(report.pentest_end, 'long') }}, without credentials or prior knowledge of the environment of {{ report.customer_short }}, with the goal of identifying unknown weaknesses. The test was performed remotely from the labs of {{ report.company_name }}. Each weakness was documented and examined manually to determine whether it can be exploited and used to gain further access. The testers aimed to demonstrate the full impact of every vulnerability.",
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "scope",
+          "type": "markdown",
+          "label": "Scope",
+          "origin": "custom",
+          "default": "The main objective of the project was to identify vulnerabilities in the IT systems of {{ report.customer_short }} whose exploitation could affect the confidentiality, integrity or availability of the data that {{ report.customer_short }} processes.\n\n### Scope\n\n| Host/URL/IP address | Description |\n|:---|:---|\n| TODO 172.16.139.0/24 | Internal network of {{ report.customer_short }} |\n| TODO 10.129.X.X | TODO |\n",
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "assessment_overview",
+          "type": "markdown",
+          "label": "Assessment Overview and Recommendations",
+          "origin": "custom",
+          "default": "In the course of the work, the testers identified a number of security issues:\n\n- **Critical risk: {{ finding_stats.count_critical }}**. Exploiting these vulnerabilities could lead to full control over the Active Directory domain and a complete compromise of the infrastructure.\n- **High risk: {{ finding_stats.count_high }}**. These findings, such as excessive permissions and access to sensitive data, could allow attackers to escalate their privileges further within the infrastructure.\n- **Medium risk: {{ finding_stats.count_medium }}**. Exploiting these issues could affect the confidentiality, integrity and availability of the data that the company processes.\n\n{{ report.customer_short }} should create a remediation plan based on the section [Remediation Summary](#remediation-summary) of this report and address the critical and high-priority issues as soon as business needs allow. {{ report.customer_short }} should also consider periodic vulnerability assessments if they are not already being performed. Once the issues in this report are resolved, an in-depth security assessment in closer cooperation can help to find further opportunities to harden the environment. This makes it more difficult for attackers to move through the network, and more likely that {{ report.customer_short }} detects suspicious activity and responds to it.\n",
+          "required": false,
+          "help_text": null
+        }
+      ]
+    },
+    {
+      "id": "pentest_summary",
+      "label": "Penetration Test Assessment Summary",
+      "fields": [
+        {
+          "id": "pentest_summary",
+          "type": "markdown",
+          "label": "Test Summary",
+          "origin": "custom",
+          "default": "{{ report.company_name }} began all testing from the perspective of an unauthenticated user. {{ report.customer_short }} provided the network ranges but no additional information, such as operating systems or configuration details.",
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "finding_summary",
+          "type": "markdown",
+          "label": "Summary of Findings",
+          "origin": "custom",
+          "default": "{{ report.company_name }} recorded {{ finding_stats.count_total }} findings in total. Those rated critical to low pose a risk to the IT systems of {{ report.customer_short }}. Informational findings (here: {{ finding_stats.count_info }}) are observations about areas that the organization can improve. They are not vulnerabilities in themselves, but acting on them can further strengthen the overall security of {{ report.customer_short }}. The chart below shows the findings by severity.",
+          "required": true,
+          "help_text": null
+        }
+      ]
+    },
+    {
+      "id": "pentest_walkthrough",
+      "label": "Attack Walkthrough",
+      "fields": [
+        {
+          "id": "walkthrough_summary",
+          "type": "markdown",
+          "label": "Walkthrough Summary",
+          "origin": "custom",
+          "default": "",
+          "required": false,
+          "help_text": "How the findings fit together, from the first access to the goal. The chapter is left out when this and the steps are empty."
+        },
+        {
+          "id": "walkthrough_details",
+          "type": "markdown",
+          "label": "Detailed Walkthrough",
+          "origin": "custom",
+          "default": "",
+          "required": false,
+          "help_text": null
+        }
+      ]
+    },
+    {
+      "id": "remediation_summary",
+      "label": "Remediation Summary",
+      "fields": [
+        {
+          "id": "remediation_summary",
+          "type": "markdown",
+          "label": "Remediation Summary",
+          "origin": "custom",
+          "default": "As a result of this assessment, there are several opportunities for {{ report.customer_short }} to strengthen the security of its infrastructure. The remediation actions are prioritized below, starting with those that will likely take the least time and effort. {{ report.customer_short }} should make sure that all remediation steps and mitigating controls are carefully planned and tested to prevent any service interruptions or loss of data.",
+          "required": true,
+          "help_text": null
+        },
+        {
+          "id": "short_term",
+          "type": "markdown",
+          "label": "Short Term",
+          "origin": "custom",
+          "default": "TODO SHORT-TERM REMEDIATION:\n\n* [Finding Reference 1](#findingid1) - Set strong (24+ characters) passwords on all SPN accounts\n* [Finding Reference 2](#findingid2) - TODO FILL IN AS APPROPRIATE\n\nTODO FILL IN BASED ON FINDINGS, EXAMPLES LEFT FOR REFERENCE\n",
+          "required": false,
+          "help_text": null
+        },
+        {
+          "id": "medium_term",
+          "type": "markdown",
+          "label": "Medium Term",
+          "origin": "custom",
+          "default": "TODO MEDIUM-TERM REMEDIATION:\n\n* [Finding Reference 1](#findingid1) - Disable LLMNR and NBT-NS wherever possible\n* [Finding Reference 2](#findingid2) - TODO FILL IN AS APPROPRIATE\n\nTODO FILL IN BASED ON FINDINGS, EXAMPLES LEFT FOR REFERENCE\n",
+          "required": false,
+          "help_text": null
+        },
+        {
+          "id": "long_term",
+          "type": "markdown",
+          "label": "Long Term",
+          "origin": "custom",
+          "default": "TODO LONG-TERM REMEDIATION:\n\n* Perform ongoing internal network vulnerability assessments and domain password audits\n* Perform periodic Active Directory security assessments\n* Educate system and network administrators and developers on security hardening best practices\n* Enhance network segmentation to isolate critical hosts and limit the effects of an internal compromise\n* TODO FILL IN AS APPROPRIATE\n\nTODO FILL IN BASED ON FINDINGS, EXAMPLES LEFT FOR REFERENCE\n",
+          "required": false,
+          "help_text": null
+        }
+      ]
+    },
+    {
+      "id": "appendix",
+      "label": "Appendix",
+      "fields": [
+        {
+          "id": "appendix_severities",
+          "type": "markdown",
+          "label": "Appendix Severities",
+          "origin": "custom",
+          "default": "Every finding has a severity: critical, high, medium, low or informational. It reflects the priority with which the finding should be handled, and its potential impact on the confidentiality, integrity and availability of the organization's data.\n\n<table class=\"finding-header\">\n    <tr>\n        <th class=\"risk-bg-critical\" style=\"text-align: center\">Critical</th>\n        <td>\n            Exploiting the vulnerability leads to a complete takeover of the system or to damage that is critical for the business. The risk of financial loss and harm to the reputation is extreme. There are no effective safeguards, so the attack is easy to carry out and takes effect at once.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-high\" style=\"text-align: center\">High</th>\n        <td>\n            Exploiting the technical or procedural vulnerability causes substantial damage. Significant political, financial or legal losses are likely. The exposure is high, which makes an incident more likely. Safeguards are not in place or do not limit the damage effectively.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-medium\" style=\"text-align: center\">Medium</th>\n        <td>\n            Exploiting the technical or procedural vulnerability has a significant impact on the confidentiality, integrity or availability of the system, application or data. It may cause moderate financial loss or harm to the reputation. The exposure is moderate to high, which makes an incident more likely. However, safeguards are in place that limit the damage and prevent further political, financial or legal harm.\n            <br><div style=\"text-align: center;\">-- OR --</div>\n            The vulnerability would otherwise be rated as high, but the exposure is so limited that it is very unlikely to be exploited.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-low\" style=\"text-align: center\">Low</th>\n        <td>\n            Exploiting the technical or procedural vulnerability has a minimal impact on operations. The confidentiality, integrity and availability of sensitive information are not at risk. It may cause slight financial loss or harm to the reputation. The exposure is moderate to low. Safeguards are in place that limit the damage and prevent further political, financial or legal harm.\n            <br><div style=\"text-align: center;\">-- OR --</div>\n            The vulnerability would otherwise be rated as medium, but the exposure is so limited that it is very unlikely to be exploited.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-info\" style=\"text-align: center\">Informational</th>\n        <td>\n            There is no direct threat. The finding is for information: it describes the configuration or points out small deviations from good practice.\n        </td>\n    </tr>\n</table>\n",
+          "required": false,
+          "help_text": null
+        },
+        {
+          "id": "appendix_exploited_hosts",
+          "type": "markdown",
+          "label": "Exploited Hosts",
+          "origin": "custom",
+          "default": "| Host | Scope | Method | Notes |\n| ------- | ------- | ------- | ------- |\n| TODO FILL IN AS APPROPRIATE   | Text    | Text    |Text    |\n",
+          "required": false,
+          "help_text": null
+        },
+        {
+          "id": "appendix_compromised_users",
+          "type": "markdown",
+          "label": "Compromised Users",
+          "origin": "custom",
+          "default": "| Username | Type | Method | Notes |\n| ------- | ------- | ------- | ------- |\n| TODO FILL IN AS APPROPRIATE   | Text    | Text    |Text    |\n",
+          "required": false,
+          "help_text": null
+        },
+        {
+          "id": "appendix_cleanup",
+          "type": "markdown",
+          "label": "Changes/Host Cleanup",
+          "origin": "custom",
+          "default": "| Host | Scope | Change/Cleanup Needed |\n| ------- | ------- | ------- | \n| TODO FILL IN AS APPROPRIATE   |     |     |\n",
+          "required": false,
+          "help_text": null
+        }
+      ]
+    }
+  ],
+  "finding_fields": [
+    {
+      "id": "title",
+      "type": "string",
+      "label": "Title",
+      "origin": "core",
+      "default": "TODO: Finding Title",
+      "pattern": null,
+      "required": true,
+      "help_text": null,
+      "spellcheck": true
+    },
+    {
+      "id": "cvss",
+      "type": "cvss",
+      "label": "CVSS",
+      "origin": "predefined",
+      "default": "n/a",
+      "required": true,
+      "help_text": null,
+      "cvss_version": null
+    },
+    {
+      "id": "cwe",
+      "type": "cwe",
+      "label": "CWE",
+      "origin": "predefined",
+      "default": null,
+      "required": false,
+      "help_text": null
+    },
+    {
+      "id": "affected_components",
+      "type": "list",
+      "items": {
+        "id": "",
+        "type": "string",
+        "label": "Component",
+        "origin": "predefined",
+        "default": "TODO: affected component",
+        "pattern": null,
+        "required": true,
+        "help_text": null,
+        "spellcheck": false
+      },
+      "label": "Affected Components",
+      "origin": "predefined",
+      "default": null,
+      "required": true,
+      "help_text": null
+    },
+    {
+      "id": "summary",
+      "type": "markdown",
+      "label": "Summary",
+      "origin": "predefined",
+      "default": "TODO: High-level summary",
+      "required": true,
+      "help_text": null
+    },
+    {
+      "id": "short_recommendation",
+      "type": "string",
+      "label": "Short Recommendation",
+      "origin": "predefined",
+      "default": "TODO: short recommendation",
+      "pattern": null,
+      "required": true,
+      "help_text": null,
+      "spellcheck": false
+    },
+    {
+      "id": "description",
+      "type": "markdown",
+      "label": "Technical Description",
+      "origin": "predefined",
+      "default": "TODO: detailed technical description what this findings is about and how it can be exploited",
+      "required": true,
+      "help_text": null
+    },
+    {
+      "id": "impact",
+      "type": "markdown",
+      "label": "Impact",
+      "origin": "predefined",
+      "default": "TODO: impact of finding",
+      "required": true,
+      "help_text": null
+    },
+    {
+      "id": "recommendation",
+      "type": "markdown",
+      "label": "Recommendation",
+      "origin": "predefined",
+      "default": "TODO: how to fix the vulnerability",
+      "required": true,
+      "help_text": null
+    },
+    {
+      "id": "references",
+      "type": "list",
+      "items": {
+        "id": "",
+        "type": "string",
+        "label": "Reference",
+        "origin": "predefined",
+        "default": null,
+        "pattern": null,
+        "required": true,
+        "help_text": null,
+        "spellcheck": false
+      },
+      "label": "References",
+      "origin": "predefined",
+      "default": null,
+      "required": false,
+      "help_text": null
+    }
+  ],
+  "finding_ordering": [
+    {
+      "field": "cvss",
+      "order": "desc"
+    },
+    {
+      "field": "title",
+      "order": "asc"
+    }
+  ],
+  "finding_grouping": null,
+  "default_notes": [
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000101",
+      "parent": null,
+      "order": 1,
+      "checked": null,
+      "icon_emoji": "🗂️",
+      "title": "Engagement",
+      "text": "## Contacts\n\n| Role | Name | Phone |\n|------|------|-------|\n| Customer contact | | |\n| Emergency contact | | |\n\n## Access\n\nVPN, test accounts, source IPs to whitelist."
+    },
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000102",
+      "parent": null,
+      "order": 2,
+      "checked": null,
+      "icon_emoji": "✅",
+      "title": "Checklist",
+      "text": ""
+    },
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000103",
+      "parent": "a3c0e1f2-0000-4000-8000-000000000102",
+      "order": 1,
+      "checked": false,
+      "icon_emoji": null,
+      "title": "Kick-off held, scope and rules of engagement signed",
+      "text": ""
+    },
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000104",
+      "parent": "a3c0e1f2-0000-4000-8000-000000000102",
+      "order": 2,
+      "checked": false,
+      "icon_emoji": null,
+      "title": "Test accounts working",
+      "text": ""
+    },
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000105",
+      "parent": "a3c0e1f2-0000-4000-8000-000000000102",
+      "order": 3,
+      "checked": false,
+      "icon_emoji": null,
+      "title": "Critical findings reported immediately",
+      "text": ""
+    },
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000106",
+      "parent": "a3c0e1f2-0000-4000-8000-000000000102",
+      "order": 4,
+      "checked": false,
+      "icon_emoji": null,
+      "title": "Test data and accounts cleaned up",
+      "text": ""
+    },
+    {
+      "id": "a3c0e1f2-0000-4000-8000-000000000107",
+      "parent": null,
+      "order": 3,
+      "checked": null,
+      "icon_emoji": "🔎",
+      "title": "Recon",
+      "text": "Paste tool output here; the AI assistant and the report can refer to it."
+    }
+  ],
+  "report_preview_data": {
+    "report": {
+      "title": "Penetration Test",
+      "company_name": "Security Buffor",
+      "company_website": "securitybuffor.com",
+      "customer_full": "Ocelot Ltd.",
+      "customer_short": "Ocelot",
+      "pentest_approach": "BLACKBOX",
+      "pentest_start": "2026-11-02",
+      "pentest_end": "2026-11-13",
+      "report_date": "2026-11-20",
+      "report_version": "1.0",
+      "order_number": "2026-1042",
+      "order_date": "2026-10-19",
+      "pentest_name": "Internal Penetration Test",
+      "customer_contacts": [
+        {
+          "name": "Emma Carter",
+          "title": "IT Director",
+          "email": "emma.carter@ocelot.example"
+        },
+        {
+          "name": "Daniel Hughes",
+          "title": "Head of Infrastructure",
+          "email": "daniel.hughes@ocelot.example"
+        }
+      ],
+      "assessor_contacts": [
+        {
+          "name": "Maria Nowak",
+          "title": "Lead Penetration Tester",
+          "email": "maria.nowak@example.com"
+        },
+        {
+          "name": "Tom Becker",
+          "title": "Penetration Tester",
+          "email": "tom.becker@example.com"
+        }
+      ],
+      "customer_address": "{{ report.customer_full }}<br>\n12 Harbour Street<br>\nExampletown",
+      "executive_summary": "{{ report.customer_full }} (“{{ report.customer_short }}”) engaged {{ report.company_name }} to perform a penetration test of its network infrastructure in order to identify security weaknesses, determine their impact on {{ report.customer_short }}, document all findings in a clear and repeatable manner, and recommend how to remediate them.",
+      "approach": "{{ report.company_name }} performed the test with a {{ report.pentest_approach.label }} approach from {{ formatDate(report.pentest_start, 'long') }} to {{ formatDate(report.pentest_end, 'long') }}, without credentials or prior knowledge of the environment of {{ report.customer_short }}, with the goal of identifying unknown weaknesses. The test was performed remotely from the labs of {{ report.company_name }}, through a small computer that {{ report.customer_short }} connected to its network. Each weakness was documented and examined manually to determine whether it can be exploited and used to gain further access. The testers aimed to demonstrate the full impact of every vulnerability.",
+      "scope": "The main objective of the project was to identify vulnerabilities in the IT systems of {{ report.customer_short }} whose exploitation could affect the confidentiality, integrity or availability of the data that {{ report.customer_short }} processes.\n\n### Scope\n\n| Host/URL/IP address | Description |\n|:---|:---|\n| 172.16.139.0/24 | Internal network of {{ report.customer_short }}, servers |\n| 172.16.210.0/24 | Internal network of {{ report.customer_short }}, workstations |\n| portal.ocelot.example | Customer portal |\n",
+      "assessment_overview": "In the course of the work, the testers identified a number of security issues:\n\n- **Critical risk: {{ finding_stats.count_critical }}**. Exploiting these vulnerabilities could lead to full control over the Active Directory domain and a complete compromise of the infrastructure.\n- **High risk: {{ finding_stats.count_high }}**. These findings, such as excessive permissions and access to sensitive data, could allow attackers to escalate their privileges further within the infrastructure.\n- **Medium risk: {{ finding_stats.count_medium }}**. Exploiting these issues could affect the confidentiality, integrity and availability of the data that the company processes.\n\n{{ report.customer_short }} should create a remediation plan based on the section [Remediation Summary](#remediation-summary) of this report and address the critical and high-priority issues as soon as business needs allow. {{ report.customer_short }} should also consider periodic vulnerability assessments if they are not already being performed. Once the issues in this report are resolved, an in-depth security assessment in closer cooperation can help to find further opportunities to harden the environment. This makes it more difficult for attackers to move through the network, and more likely that {{ report.customer_short }} detects suspicious activity and responds to it.\n",
+      "pentest_summary": "{{ report.company_name }} began all testing from the perspective of an unauthenticated user. {{ report.customer_short }} provided the network ranges but no additional information, such as operating systems or configuration details.",
+      "finding_summary": "{{ report.company_name }} recorded {{ finding_stats.count_total }} findings in total. Those rated critical to low pose a risk to the IT systems of {{ report.customer_short }}. Informational findings (here: {{ finding_stats.count_info }}) are observations about areas that the organization can improve. They are not vulnerabilities in themselves, but acting on them can further strengthen the overall security of {{ report.customer_short }}. The chart below shows the findings by severity.",
+      "walkthrough_summary": "During the test, {{ report.company_name }} went from a network socket without any account to full control over the domain **ocelot.example**. This chapter shows how the findings fit together. All of these steps were needed, so fixing any one of these findings breaks the path. The [Remediation Summary](#remediation-summary) takes this into account.\n\nFindings that were not part of this path are described only in [Findings in Detail](#findings).",
+      "walkthrough_details": "1. The testers answered name requests in the network of the workstations and received sign-in data of the employee **j.miller**. The password could be recovered offline. Finding: [Computers ask the whole network for names](#a3c0e1f2-0000-4000-8000-000000000204).\n2. With this ordinary account they read the policy files on the domain controller, and in one of them the password of **svc_deploy**, a local administrator on three servers. Finding: [Administrator password in a Group Policy file](#a3c0e1f2-0000-4000-8000-000000000201).\n3. As **j.miller** they also requested Kerberos tickets for service accounts and recovered the password of **svc_backup**. Finding: [Service accounts with weak passwords](#a3c0e1f2-0000-4000-8000-000000000202).\n4. **svc_backup** may read all files of the domain controller for backups, but only from the server BKP01. With **svc_deploy** the testers had access to this server, and from there to the database with the password hashes of all users, including those of the domain administrators.\n\nThe last step was agreed with Daniel Hughes by phone on November 10. To prove it, the testers read the password hash of a single account that had been created for this purpose.",
+      "remediation_summary": "As a result of this assessment, there are several opportunities for {{ report.customer_short }} to strengthen the security of its infrastructure. The remediation actions are prioritized below, starting with those that will likely take the least time and effort. {{ report.customer_short }} should make sure that all remediation steps and mitigating controls are carefully planned and tested to prevent any service interruptions or loss of data.",
+      "short_term": "* [Administrator password in a Group Policy file](#a3c0e1f2-0000-4000-8000-000000000201) – Delete the file and change the password of **svc_deploy**\n* [Service accounts with weak passwords](#a3c0e1f2-0000-4000-8000-000000000202) – Set long random passwords for **svc_backup** and **svc_sql**\n* [All employees can read personal data on a file share](#a3c0e1f2-0000-4000-8000-000000000205) – Limit the share to the people who need it",
+      "medium_term": "* [Computers ask the whole network for names](#a3c0e1f2-0000-4000-8000-000000000204) – Disable LLMNR and NetBIOS name resolution\n* [SMB signing is not required](#a3c0e1f2-0000-4000-8000-000000000203) – Require SMB signing, first on the servers\n* [Missing HTTP security headers](#a3c0e1f2-0000-4000-8000-000000000206) – Set the missing headers\n* Introduce Windows LAPS and group managed service accounts",
+      "long_term": "* Perform regular vulnerability assessments of the internal network and audits of the domain passwords\n* Perform periodic Active Directory security assessments\n* Train system and network administrators and developers in security hardening\n* Improve network segmentation to isolate critical hosts and limit the effects of an internal compromise",
+      "appendix_severities": "Every finding has a severity: critical, high, medium, low or informational. It reflects the priority with which the finding should be handled, and its potential impact on the confidentiality, integrity and availability of the organization's data.\n\n<table class=\"finding-header\">\n    <tr>\n        <th class=\"risk-bg-critical\" style=\"text-align: center\">Critical</th>\n        <td>\n            Exploiting the vulnerability leads to a complete takeover of the system or to damage that is critical for the business. The risk of financial loss and harm to the reputation is extreme. There are no effective safeguards, so the attack is easy to carry out and takes effect at once.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-high\" style=\"text-align: center\">High</th>\n        <td>\n            Exploiting the technical or procedural vulnerability causes substantial damage. Significant political, financial or legal losses are likely. The exposure is high, which makes an incident more likely. Safeguards are not in place or do not limit the damage effectively.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-medium\" style=\"text-align: center\">Medium</th>\n        <td>\n            Exploiting the technical or procedural vulnerability has a significant impact on the confidentiality, integrity or availability of the system, application or data. It may cause moderate financial loss or harm to the reputation. The exposure is moderate to high, which makes an incident more likely. However, safeguards are in place that limit the damage and prevent further political, financial or legal harm.\n            <br><div style=\"text-align: center;\">-- OR --</div>\n            The vulnerability would otherwise be rated as high, but the exposure is so limited that it is very unlikely to be exploited.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-low\" style=\"text-align: center\">Low</th>\n        <td>\n            Exploiting the technical or procedural vulnerability has a minimal impact on operations. The confidentiality, integrity and availability of sensitive information are not at risk. It may cause slight financial loss or harm to the reputation. The exposure is moderate to low. Safeguards are in place that limit the damage and prevent further political, financial or legal harm.\n            <br><div style=\"text-align: center;\">-- OR --</div>\n            The vulnerability would otherwise be rated as medium, but the exposure is so limited that it is very unlikely to be exploited.\n        </td>\n    </tr>\n    <tr>\n        <th class=\"risk-bg-info\" style=\"text-align: center\">Informational</th>\n        <td>\n            There is no direct threat. The finding is for information: it describes the configuration or points out small deviations from good practice.\n        </td>\n    </tr>\n</table>\n",
+      "appendix_exploited_hosts": "| Host | Scope | Method | Notes |\n| ------- | ------- | ------- | ------- |\n| FS01 (172.16.139.21) | Internal | Local administrator **svc_deploy** | Files listed, nothing changed |\n| SQL01 (172.16.139.22) | Internal | Local administrator **svc_deploy** | Signed in once to confirm the access |\n| BKP01 (172.16.139.23) | Internal | Local administrator **svc_deploy** | Signed in once to confirm the access |\n| DC01 (172.16.139.10) | Internal | Permissions of **svc_backup** | One password hash read, as agreed |\n",
+      "appendix_compromised_users": "| Username | Type | Method | Notes |\n| ------- | ------- | ------- | ------- |\n| j.miller | Domain user | Recorded sign-in data | Password recovered offline |\n| svc_deploy | Local administrator | Group Policy file | Password decrypted |\n| svc_backup | Service account | Kerberoasting | Password recovered offline |\n| svc_sql | Service account | Kerberoasting | Password recovered offline, not used |\n",
+      "appendix_cleanup": "| Host | Scope | Change/Cleanup Needed |\n| ------- | ------- | ------- |\n| All servers | Internal | None. The testers created no accounts and left no files |\n| DC01 | Internal | Delete the account that was created for the test |\n| Test computer | Internal | Disconnected on November 13, to be returned to {{ report.company_name }} |\n"
+    },
+    "findings": [
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000201",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 1,
+        "status": "finished",
+        "title": "Administrator password in a Group Policy file",
+        "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+        "cwe": "CWE-260",
+        "affected_components": [
+          "DC01.ocelot.example (172.16.139.10)",
+          "SYSVOL share"
+        ],
+        "short_recommendation": "Delete the file, change the password and manage local administrators with Windows LAPS.",
+        "summary": "A Group Policy file on the domain controller contains the password of the account **svc_deploy**. Every user of the domain can read this file. The password is encrypted, but Microsoft has published the key, so it can be decrypted within seconds.",
+        "impact": "The account is a local administrator on three of the four servers. Anybody with an ordinary user account can take control of them, read their data and collect the credentials of other people who are signed in. In this test, it was a necessary step on the way to full control over the domain.",
+        "recommendation": "- Delete the file from SYSVOL. Removing the setting in the console is not enough if copies of the policy exist.\n- Change the password of **svc_deploy** and check the sign-ins of this account.\n- Manage the passwords of local administrators with Windows LAPS, so that every computer has its own.",
+        "references": [
+          "https://support.microsoft.com/kb/2962486",
+          "https://attack.mitre.org/techniques/T1552/006/",
+          "https://learn.microsoft.com/windows-server/identity/laps/laps-overview"
+        ],
+        "description": "All policy files that a normal user can read were searched for the attribute `cpassword`:\n\n```\n$ grep -r cpassword /mnt/sysvol/ocelot.example/Policies/\n{4F1C2A77-9B0E-4D35-8C21-7E5A90D3B612}/Machine/Preferences/Groups/Groups.xml:\n  <Properties action=\"U\" userName=\"svc_deploy\"\n    cpassword=\"[removed]\" neverExpires=\"1\" />\n```\n\nThe decrypted password was valid on FS01, SQL01 and BKP01. It is not part of this report and was given to the customer separately."
+      },
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000202",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 2,
+        "status": "finished",
+        "title": "Service accounts with weak passwords",
+        "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+        "cwe": "CWE-521",
+        "affected_components": [
+          "OCELOT\\svc_backup",
+          "OCELOT\\svc_sql"
+        ],
+        "short_recommendation": "Use group managed service accounts, or random passwords with at least 25 characters.",
+        "summary": "Any user of the domain can request Kerberos tickets that are encrypted with the password of a service account. The passwords of two such accounts were so weak that they could be recovered from the tickets offline (Kerberoasting).",
+        "impact": "Guessing happens on the computer of the attacker. It locks no account and leaves hardly any traces. The account **svc_backup** can also read the files of the domain controllers, which include the password hashes of all users.",
+        "recommendation": "- Turn both accounts into group managed service accounts (gMSA). Windows then sets and changes their passwords.\n- Where this is not possible, set random passwords with at least 25 characters.\n- Take away all permissions that the services do not need, above all those of **svc_backup** on domain controllers.\n- Allow only AES for Kerberos, and watch for unusually many ticket requests (event 4769).",
+        "references": [
+          "https://attack.mitre.org/techniques/T1558/003/",
+          "https://learn.microsoft.com/windows-server/identity/ad-ds/manage/group-managed-service-accounts/group-managed-service-accounts/group-managed-service-accounts-overview"
+        ],
+        "description": "Tickets for all accounts with a service name were requested with an ordinary user account:\n\n```\n$ impacket-GetUserSPNs ocelot.example/j.miller -dc-ip 172.16.139.10 -request\n\nServicePrincipalName             Name        PasswordLastSet\n-------------------------------  ----------  ----------------\nMSSQLSvc/sql01.ocelot.example    svc_sql     2021-03-02 08:14\nbackup/bkp01.ocelot.example      svc_backup  2019-10-21 15:40\n```\n\nBoth passwords were recovered in less than an hour. They consist of a word, a year and a special character."
+      },
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000203",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 3,
+        "status": "finished",
+        "title": "SMB signing is not required",
+        "cvss": "CVSS:3.1/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "cwe": "CWE-294",
+        "affected_components": [
+          "FS01 (172.16.139.21)",
+          "SQL01 (172.16.139.22)",
+          "BKP01 (172.16.139.23)"
+        ],
+        "short_recommendation": "Require SMB signing on all servers and workstations.",
+        "summary": "Three servers accept SMB connections that are not signed. An attacker in the same network can forward the sign-in of another person to these servers and use it there without knowing the password.",
+        "impact": "If an administrator connects to a computer that the attacker controls, or to a name that the attacker answers for, the attacker can run commands on the servers with the permissions of this administrator.",
+        "recommendation": "- Set the policy *Microsoft network server: Digitally sign communications (always)* to *Enabled* for all servers and workstations. Test it first with older devices such as scanners.\n- Disable NTLM where it is no longer needed.",
+        "references": [
+          "https://attack.mitre.org/techniques/T1557/001/",
+          "https://learn.microsoft.com/windows-server/storage/file-server/smb-signing-overview"
+        ],
+        "description": "```\n$ nxc smb 172.16.139.0/24\n\nDC01   Windows Server 2022   domain:ocelot.example   signing:True\nFS01   Windows Server 2019   domain:ocelot.example   signing:False\nSQL01  Windows Server 2019   domain:ocelot.example   signing:False\nBKP01  Windows Server 2016   domain:ocelot.example   signing:False\n```"
+      },
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000204",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 4,
+        "status": "finished",
+        "title": "Computers ask the whole network for names",
+        "cvss": "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        "cwe": "CWE-290",
+        "affected_components": [
+          "Workstations in 172.16.210.0/24"
+        ],
+        "short_recommendation": "Disable LLMNR and NetBIOS name resolution by policy.",
+        "summary": "When Windows cannot find a name with DNS, it asks all computers in the network (LLMNR and NBT-NS) and believes whoever answers. The testers answered such questions and received sign-in data of three employees.",
+        "impact": "Without any account of their own, attackers get data from which weak passwords can be guessed offline. One of the three passwords was recovered. It opened the way to the other findings of this report.",
+        "recommendation": "- Disable LLMNR with the policy *Turn off multicast name resolution*.\n- Disable NetBIOS over TCP/IP on all network adapters, for example with a DHCP option.\n- Require longer passwords, so that recorded sign-in data is of no use.",
+        "references": [
+          "https://attack.mitre.org/techniques/T1557/001/"
+        ],
+        "description": "A mistyped name of a server was enough for a computer to send sign-in data to the testers:\n\n```\n[*] [LLMNR]  Poisoned answer sent to 172.16.210.57 for name fs10\n[SMB] NTLMv2-SSP Client   : 172.16.210.57\n[SMB] NTLMv2-SSP Username : OCELOT\\j.miller\n[SMB] NTLMv2-SSP Hash     : j.miller::OCELOT:[removed]\n```"
+      },
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000205",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 5,
+        "status": "finished",
+        "title": "All employees can read personal data on a file share",
+        "cvss": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+        "cwe": "CWE-732",
+        "affected_components": [
+          "\\\\FS01\\transfer"
+        ],
+        "short_recommendation": "Limit the share to the people who need it, and delete old files.",
+        "summary": "The share **transfer** can be read by every user of the domain. Among other things, it contains payroll lists and scanned contracts from 2022 to 2026.",
+        "impact": "Every employee, and everybody who takes over the account of one, can read personal data of the whole staff. This may have to be reported as a breach of data protection law.",
+        "recommendation": "- Delete the files that are no longer needed, and move the others to folders with suitable permissions.\n- Allow access to the share only for groups that need it.\n- Let files in shares for exchange be deleted automatically after a few days.",
+        "references": [
+          "https://attack.mitre.org/techniques/T1039/"
+        ],
+        "description": "```\n$ smbclient //fs01.ocelot.example/transfer -U j.miller -c \"ls HR/*\"\n\n  payroll_2026-09.xlsx        A   482816  Fri Oct  2 09:12:44 2026\n  payroll_2026-10.xlsx        A   490112  Mon Nov  2 08:57:03 2026\n  contracts_scan_2025.zip     A 91226112  Tue Jan 13 14:20:51 2026\n```\n\nThe files were opened only as far as was needed to recognize their contents. No copies were kept."
+      },
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000206",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 6,
+        "status": "finished",
+        "title": "Missing HTTP security headers",
+        "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        "cwe": "CWE-693",
+        "affected_components": [
+          "https://portal.ocelot.example"
+        ],
+        "short_recommendation": "Set the headers Content-Security-Policy, Strict-Transport-Security and X-Content-Type-Options.",
+        "summary": "The customer portal does not send some headers that make browsers apply additional protection.",
+        "impact": "There is no direct vulnerability. If another one is found later, such as cross-site scripting, these headers make it more difficult to exploit.",
+        "recommendation": "- Send `Strict-Transport-Security` and `X-Content-Type-Options` with every response.\n- Introduce a `Content-Security-Policy`, first in report-only mode.",
+        "references": [
+          "https://owasp.org/www-project-secure-headers/",
+          "https://developer.mozilla.org/docs/Web/HTTP/CSP"
+        ],
+        "description": "```\n$ curl -sI https://portal.ocelot.example/\n\nHTTP/2 200\nserver: nginx/1.24.0\ncontent-type: text/html; charset=utf-8\ncache-control: no-store\n```"
+      },
+      {
+        "id": "a3c0e1f2-0000-4000-8000-000000000207",
+        "created": "2026-11-16T09:00:00+00:00",
+        "order": 7,
+        "status": "finished",
+        "title": "Services disclose their exact versions",
+        "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+        "cwe": "CWE-200",
+        "affected_components": [
+          "https://portal.ocelot.example",
+          "SQL01 (172.16.139.22)"
+        ],
+        "short_recommendation": "Hide version numbers where the software allows it.",
+        "summary": "The web server and the database report the exact version of their software to everybody who connects.",
+        "impact": "Version numbers help attackers to find known vulnerabilities faster. No vulnerability was known for these versions at the time of the test.",
+        "recommendation": "- Turn off version numbers in the web server (`server_tokens off`).\n- More important than hiding versions: install updates regularly.",
+        "references": [],
+        "description": "The web server sends its version in the header `server` (see the previous finding). The database reports it before the sign-in."
+      }
+    ]
+  },
+  "assets": [
+    {
+      "id": "392fa464-d613-5e83-b653-06f6a77c6bd5",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBM-VGA-9x16.woff2"
+    },
+    {
+      "id": "63fb5da8-a08d-534b-9980-e106b1a5c84a",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBM-VGA-CREDITS.txt"
+    },
+    {
+      "id": "30bc8306-eeb7-5f50-8bdf-3de2b77bad56",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBMPlex-OFL.txt"
+    },
+    {
+      "id": "709c7a16-da75-58fa-b122-d9af4df55f72",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBMPlexMono-Regular.woff2"
+    },
+    {
+      "id": "db33beb3-7dd1-5bdf-91bf-3077c3952d83",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBMPlexSans-Italic.woff2"
+    },
+    {
+      "id": "47f95a9e-5c82-5628-8dfd-5f4f25536cb6",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBMPlexSans-Regular.woff2"
+    },
+    {
+      "id": "6c45325d-137c-57a4-a058-68a079717bd9",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBMPlexSans-SemiBold.woff2"
+    },
+    {
+      "id": "31f7c529-03ce-5567-bf0b-c8160a7a7f95",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "IBMPlexSans-SemiBoldItalic.woff2"
+    },
+    {
+      "id": "83010d4d-436a-5e45-a20e-6e715f77e419",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "cover-computer.png"
+    },
+    {
+      "id": "aa8f8ba0-c863-548e-af50-1caaa0ef5447",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "end-computer.png"
+    },
+    {
+      "id": "f72d8f7d-b6c7-5ca8-bed5-7c9e1f017e2a",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "sb-computer.png"
+    },
+    {
+      "id": "d55bdaf5-1719-5a23-8f0c-b915983b5421",
+      "created": "2026-12-23T01:00:00Z",
+      "updated": "2026-12-23T01:00:00Z",
+      "name": "top-bar.svg"
+    }
+  ],
+  "format": "projecttypes/v2"
+}

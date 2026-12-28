@@ -37,13 +37,13 @@ async fn starter_content_seeds_and_renders() {
     c.post("/api/v1/pentestusers/self/admin/enable/", json!({}))
         .await;
     let (_, designs) = c
-        .get("/api/v1/projecttypes/?search=AXIOM%20Standard%20Report")
+        .get("/api/v1/projecttypes/?search=Security%20Buffor%20Penetration%20Test%20Report")
         .await;
     let design = designs["results"]
         .as_array()
         .unwrap_or_else(|| panic!("{designs}"))
         .iter()
-        .find(|d| d["name"] == "AXIOM Standard Report")
+        .find(|d| d["name"] == "Security Buffor Penetration Test Report")
         .expect("starter design")
         .clone();
     let (_, design) = c
@@ -95,9 +95,7 @@ async fn starter_content_seeds_and_renders() {
         "Starter render {}",
         axiom_crypto::hash::random_hex(3)
     ));
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(uuid::Uuid::new_v4(), &fresh);
-    let archive = w.finish().unwrap();
+    let archive = axiom_core::starter::archive(&fresh).unwrap();
     let (s, imported) = c
         .post_multipart(
             "/api/v1/projecttypes/import/",
@@ -106,6 +104,27 @@ async fn starter_content_seeds_and_renders() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{imported}");
+    // With its fonts and pictures.
+    let (_, assets) = c
+        .get(&format!(
+            "/api/v1/projecttypes/{}/assets/",
+            imported[0]["id"].as_str().unwrap()
+        ))
+        .await;
+    let names: Vec<&str> = assets
+        .as_array()
+        .or_else(|| assets["results"].as_array())
+        .unwrap_or_else(|| panic!("{assets}"))
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "cover-computer.png",
+        "IBM-VGA-9x16.woff2",
+        "IBMPlex-OFL.txt",
+    ] {
+        assert!(names.contains(&name), "{name}: {names:?}");
+    }
     let (_, project) = c
         .post(
             "/api/v1/pentestprojects/",
@@ -164,27 +183,18 @@ async fn starter_content_seeds_and_renders() {
     .to_string();
     let _ = std::fs::remove_dir_all(&dir);
     for expected in [
-        "Starter project",
+        "Penetration Test",
         "Contents",
-        "Management Summary",
-        "Scope and Approach",
-        "1. SQL injection",
-        "2. Missing HTTP security headers",
+        "Statement of Confidentiality",
+        "Executive Summary",
+        "Remediation Summary",
+        "SQL injection",
+        "Missing HTTP security headers",
         "CWE-89",
+        "Severity Ratings",
     ] {
         assert!(text.contains(expected), "{expected:?} missing in:\n{text}");
     }
-    // The first finding starts on the page of the "Findings" heading.
-    let page_of = |needle: &str| {
-        text[..text
-            .rfind(needle)
-            .unwrap_or_else(|| panic!("{needle:?} in {text}"))]
-            .matches('\u{c}')
-            .count()
-    };
-    assert_eq!(
-        page_of("1. SQL injection"),
-        page_of("\nFindings\n"),
-        "{text}"
-    );
+    // What nobody wrote is no empty chapter.
+    assert!(!text.contains("Attack Walkthrough"), "{text}");
 }

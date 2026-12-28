@@ -586,8 +586,9 @@ async fn design_template_features_render() {
 <h2 class="numbered">Hosts</h2>
 </section>"#
     );
+    design["report_preview_data"]["report"]["customer_short"] = json!("Example Corp");
     design["report_preview_data"]["report"]["executive_summary"] =
-        json!("Prepared for {{ report.customer }} by the test team.");
+        json!("Prepared for {{ report.customer_short }} by the test team.");
     let mut w = axiom_core::import_export::ArchiveWriter::default();
     w.add_json(uuid::Uuid::new_v4(), &design);
     let archive = w.finish().unwrap();

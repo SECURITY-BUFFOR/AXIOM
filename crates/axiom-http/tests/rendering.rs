@@ -245,12 +245,20 @@ async fn corpus_and_standard_designs_render() {
         .await;
     }
 
-    let dir = repo().join("designs/axiom-standard");
+    let dir = repo().join("designs/security-buffor-report");
     let mut design: Value =
         serde_json::from_slice(&std::fs::read(dir.join("design.json")).unwrap()).unwrap();
     design["report_template"] = json!(std::fs::read_to_string(dir.join("template.html")).unwrap());
     design["report_styles"] = json!(std::fs::read_to_string(dir.join("styles.css")).unwrap());
-    render_design(&mut c, "axiom-standard", &design, &[]).await;
+    let assets: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir.join("assets"))
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .map(|f| {
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read(&f).unwrap())
+        })
+        .collect();
+    render_design(&mut c, "security-buffor-report", &design, &assets).await;
 }
 
 #[tokio::test]

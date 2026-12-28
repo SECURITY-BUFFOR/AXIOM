@@ -1,0 +1,357 @@
+@import "/assets/global/base.css";
+
+/* =====================================================================
+   SECURITY BUFFOR: penetration test report
+   Black, white and one red (#7d1d1d).
+   Red is always a full area with white text.
+   ===================================================================== */
+
+/* ---------- Fonts (licences: IBMPlex-OFL.txt, IBM-VGA-CREDITS.txt) ---------- */
+@font-face { font-family: "IBM VGA"; font-weight: 400; src: url("/assets/name/IBM-VGA-9x16.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; src: url("/assets/name/IBMPlexSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: italic; src: url("/assets/name/IBMPlexSans-Italic.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 700; src: url("/assets/name/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 700; font-style: italic; src: url("/assets/name/IBMPlexSans-SemiBoldItalic.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url("/assets/name/IBMPlexMono-Regular.woff2") format("woff2"); }
+
+/* ---------- Colours and shared values ---------- */
+:root {
+    --red: #7d1d1d;
+    --black: #000000;
+    --white: #ffffff;
+    --grey: #c0c0c0;
+    --dim: #595959;
+    --light: #eeeeee;
+    --line: 0.3mm solid #000000;
+    --line-light: 0.2mm solid #c0c0c0;
+    --vga: "IBM VGA", "IBM Plex Mono", monospace;
+
+    /* Severities: red only for critical ones, then from black to white */
+    --color-risk-critical: #7d1d1d;
+    --color-risk-high: #000000;
+    --color-risk-medium: #666666;
+    --color-risk-low: #c0c0c0;
+    --color-risk-info: #ffffff;
+
+    --prefix-figure: "Figure ";
+    --prefix-table: "Table ";
+}
+
+/* ---------- Page: a black bar with the logo on top ---------- */
+@page {
+    size: A4 portrait;
+    margin: 11mm 20mm 20mm 20mm;
+    padding-top: 11mm;
+    background-color: #ffffff;
+    /* positioned in the page area, so shifted back by the margins */
+    background-image: url("/assets/name/top-bar.svg");
+    background-size: 210mm 11mm;
+    background-position: -20mm -11mm;
+    background-repeat: no-repeat;
+
+    @top-left { content: element(header-left); vertical-align: middle; width: 40%; }
+    @top-right { content: element(header-right); vertical-align: middle; width: 60%; }
+    @bottom-left { content: element(footer-left); vertical-align: middle; width: 20%; }
+    @bottom-center { content: element(footer-center); vertical-align: middle; width: 60%; }
+    @bottom-right {
+        content: counter(page) " / " counter(pages);
+        vertical-align: middle; width: 20%;
+        text-align: right;
+        font: 9pt/1 "IBM VGA", monospace;
+        color: #000000;
+    }
+}
+
+/* ---------- Text ---------- */
+html {
+    font-family: "IBM Plex Sans", "Noto Sans", sans-serif;
+    font-size: 9.5pt;
+    line-height: 1.5;
+    color: var(--black);
+}
+p { text-align: left; hyphens: auto; }
+strong, b { font-weight: 700; }
+a { color: inherit; text-decoration: underline; }
+a.ref, .ref a, #toc a { text-decoration: none; }
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--vga);
+    font-weight: 400;
+    line-height: 1.15;
+    color: var(--black);
+}
+/* chapter: red bar */
+h1 {
+    font-size: 15pt;
+    line-height: 1;
+    color: var(--white);
+    background-color: var(--red);
+    padding: 2mm 3mm;
+    margin: 0 0 6mm 0;
+}
+h2 { font-size: 12pt; margin: 7mm 0 2.5mm 0; }
+h3 { font-size: 10pt; margin: 5mm 0 1mm 0; }
+h4, h5, h6 { font-family: inherit; font-weight: 700; font-size: 9.5pt; margin: 4mm 0 1mm 0; }
+h1.numbered::before, h2.numbered::before { padding-right: 3mm; }
+
+ul { list-style-type: square; }
+ul li, ol li { margin-bottom: 0.25em; }
+
+blockquote {
+    background: none;
+    border: var(--line-light);
+    margin-left: 0;
+    padding: 2mm 4mm;
+}
+/* no round corners anywhere */
+pre, code, img, .task-list-item input[type="checkbox"] { border-radius: 0 !important; }
+hr { border: none; border-top: var(--line); margin: 5mm 0; }
+
+/* ---------- Tables ---------- */
+table {
+    width: 100%;
+    table-layout: auto;
+    border-collapse: collapse;
+    border: var(--line);
+    margin-bottom: 5mm;
+}
+th, td {
+    border: none;
+    border-bottom: var(--line-light);
+    padding: 1.6mm 3mm;
+    vertical-align: top;
+    text-align: left;
+    word-break: normal;
+    overflow-wrap: anywhere;
+}
+td { font-size: 9pt; }
+th {
+    font-family: var(--vga);
+    font-weight: 400;
+    font-size: 9pt;
+    line-height: 1.5;
+    border-bottom: var(--line);
+    overflow-wrap: normal;
+}
+thead { display: table-header-group; }
+caption, figcaption {
+    font-size: 8.5pt;
+    font-weight: 400;
+    color: var(--dim);
+    text-align: left;
+    padding-top: 1.5mm;
+}
+
+/* ---------- Code: a black terminal with white text ---------- */
+code {
+    font-family: "IBM Plex Mono", "Noto Sans Mono", monospace;
+    font-size: 8.5pt;
+    background-color: var(--light);
+    padding: 0.05em 0.3em;
+}
+pre code {
+    display: block;
+    color: var(--white);
+    background-color: var(--black);
+    padding: 3mm 4mm !important;
+    font-size: 8pt;
+    line-height: 1.45;
+}
+pre code .hljs-comment, pre code .hljs-meta { color: #9a9a9a; }
+pre code .hljs-string, pre code .hljs-attr, pre code .hljs-number, pre code .hljs-literal { color: #c0c0c0; }
+
+/* ---------- Severity ---------- */
+.risk-critical, .risk-high, .risk-medium, .risk-low, .risk-info { font-weight: 700; }
+.risk-critical { background-color: var(--red); color: var(--white); padding: 0 0.3em; }
+.risk-bg-critical { background-color: var(--color-risk-critical) !important; color: #ffffff !important; }
+.risk-bg-high     { background-color: var(--color-risk-high) !important; color: #ffffff !important; }
+.risk-bg-medium   { background-color: var(--color-risk-medium) !important; color: #ffffff !important; }
+.risk-bg-low      { background-color: var(--color-risk-low) !important; color: #000000 !important; }
+.risk-bg-info     { background-color: var(--color-risk-info) !important; color: #000000 !important; }
+
+/* ---------- References ---------- */
+.ref-page::before { content: "" !important; }
+.ref-page .ref-title { display: none !important; }
+.ref-page::after { content: target-counter(attr(href), page) !important; }
+.ref-number .ref-title { display: none !important; }
+.ref-title-only::before { content: none !important; }
+
+/* ---------- Header and footer ---------- */
+#header, #footer { position: absolute; width: 0; height: 0; overflow: hidden; }
+#header-left {
+    position: running(header-left);
+    font: 9pt/1 var(--vga);
+    color: var(--white);
+    white-space: nowrap;
+}
+.brand-mark { width: 7.5mm; height: 7.5mm; vertical-align: middle; margin-right: 2mm; }
+.brand-name { vertical-align: middle; }
+#header-right {
+    position: running(header-right);
+    font: 9pt/1.1 var(--vga);
+    color: var(--white);
+    text-align: right;
+}
+#header-right .header-sep { color: var(--grey); }
+#footer-left { position: running(footer-left); }
+#footer-center {
+    position: running(footer-center);
+    text-align: center;
+    font-size: 7.5pt;
+    color: var(--dim);
+}
+.confidential-pill {
+    display: inline-block;
+    font: 9pt/1 var(--vga);
+    color: var(--white);
+    background-color: var(--red);
+    padding: 0.8mm 2mm;
+}
+
+/* =====================================================================
+   COVER AND LAST PAGE
+   ===================================================================== */
+#page-cover { page: page-cover; }
+#page-end { page: page-end; break-before: page; }
+@page page-cover, page-end {
+    margin: 0;
+    padding: 0;
+    background-color: #000000;
+    background-image: none;
+    @top-left { content: none; }
+    @top-right { content: none; }
+    @bottom-left { content: none; }
+    @bottom-center { content: none; }
+    @bottom-right { content: none; }
+}
+#page-cover, #page-end {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    color: var(--white);
+}
+/* the black and the red band reach 1mm past the paper, so no white line is left at the edge */
+#page-cover::before, #page-end::before {
+    content: "";
+    position: absolute;
+    left: -1mm; right: -1mm; top: -1mm; bottom: -1mm;
+    background-color: var(--black);
+}
+.cover-computer { position: absolute; left: 40mm; top: 16mm; width: 130mm; height: 130mm; }
+/* fixed to the bottom, so a long title grows upwards */
+.cover-content { position: absolute; left: 20mm; right: 20mm; bottom: 30mm; }
+.cover-kicker { font: 10pt/1.2 var(--vga); color: var(--grey); margin-bottom: 3mm; }
+h1.cover-title {
+    font-size: 26pt;
+    line-height: 1.05;
+    background: none;
+    padding: 0;
+    margin: 0 0 4mm 0;
+}
+.cover-customer { font: 13pt/1.2 var(--vga); margin-bottom: 10mm; }
+table.cover-meta { border: none; margin: 0; }
+table.cover-meta td { border: none; padding: 0 4mm 4mm 0; width: 42%; }
+table.cover-meta td:first-child { width: 58%; }
+.cover-meta-label { font-size: 8pt; color: var(--grey); }
+.cover-meta-value { font: 10pt/1.3 var(--vga); }
+.cover-bottom {
+    position: absolute;
+    left: -1mm;
+    right: -1mm;
+    bottom: -1mm;
+    padding: 5mm 21mm 6mm 21mm;
+    background-color: var(--red);
+}
+.cover-confidential { display: block; font: 12pt/1 var(--vga); margin-bottom: 1.5mm; }
+.cover-footnote { display: block; font-size: 8pt; }
+
+.end-computer { position: absolute; left: 70mm; top: 113.5mm; width: 70mm; height: 70mm; }
+
+/* =====================================================================
+   COVER LETTER
+   ===================================================================== */
+.letter-address { margin-top: 4mm; }
+.letter-address p { margin: 0; }
+.letter-address em { font-style: normal; }
+.letter-address strong { font-weight: 400; }
+.letter-date { text-align: right; margin: 8mm 0 10mm 0; }
+.letter-regards { margin-top: 8mm; }
+table.signature-card { margin-top: 6mm; }
+table.signature-card td { border: none; vertical-align: middle; padding: 4mm; }
+td.signature-person { width: 45%; }
+.signature-name { font: 12pt/1.3 var(--vga); }
+.signature-label { display: inline-block; width: 16mm; color: var(--dim); }
+
+/* =====================================================================
+   TABLE OF CONTENTS
+   ===================================================================== */
+#toc ul { margin: 0; padding: 0; }
+#toc li { list-style: none; margin: 0; padding: 0; }
+#toc .ref::after { content: " " leader(dotted) " " target-counter(attr(href), page); }
+#toc .ref::before { padding-right: 3mm; }
+#toc .toc-level1 { font: 10pt/1.2 var(--vga); margin-top: 4mm; }
+#toc .toc-level2 { margin-top: 0.8mm; margin-left: 8mm; }
+
+/* =====================================================================
+   CONTENT
+   ===================================================================== */
+.callout { border: var(--line); padding: 5mm 6mm; }
+
+table.kv-table th { width: 32%; border-bottom: var(--line-light); }
+table.contacts-table th.contacts-org { color: var(--white); background-color: var(--black); }
+td.contact-name { font-weight: 700; }
+
+/* Number of findings by severity; an empty field means none */
+table.stat-tiles { table-layout: fixed; margin: 5mm 0; }
+td.stat-tile { border: var(--line); text-align: center; padding: 2.5mm 0 2mm 0; }
+td.stat-tile.is-zero { background: none !important; color: var(--dim) !important; }
+.stat-count { font: 20pt/1 var(--vga); }
+.stat-label { font-size: 8pt; margin-top: 0.5mm; }
+.chart-figure { margin: 4mm 0 6mm 0; }
+
+table.findings-overview { table-layout: fixed; }
+table.findings-overview th, table.findings-overview td { vertical-align: middle; }
+.findings-overview .col-num { width: 10mm; }
+.findings-overview .col-sev { width: 24mm; }
+.findings-overview .col-cvss { width: 12mm; text-align: right; }
+.findings-overview .col-page { width: 15mm; text-align: right; }
+.findings-overview .col-title { font-weight: 700; }
+.sev-pill {
+    display: block;
+    border: var(--line);
+    padding: 0.4mm 1mm;
+    font-size: 8pt;
+    line-height: 1.3;
+    text-align: center;
+}
+
+.term-block { margin-top: 8mm; }
+.term-block h2 { margin-top: 0; }
+
+/* =====================================================================
+   FINDINGS
+   ===================================================================== */
+h2.finding-title { margin: 0 0 4mm 0; }
+table.finding-card { margin: 0 0 6mm 0; break-inside: avoid; }
+td.finding-score { width: 24mm; text-align: center; vertical-align: middle; border-right: var(--line); padding: 3mm 2mm; }
+.finding-score-value { font: 20pt/1 var(--vga); }
+.finding-score-label { font-size: 8pt; margin-top: 0.5mm; }
+td.finding-meta { padding: 1.5mm 2mm; vertical-align: middle; }
+table.finding-meta-rows { border: none; margin: 0; }
+table.finding-meta-rows th, table.finding-meta-rows td { border: none; padding: 0.9mm 2mm; }
+table.finding-meta-rows th { width: 38mm; font: 9pt/1.5 "IBM Plex Sans", "Noto Sans", sans-serif; color: var(--dim); }
+.cvss-vector { font-family: "IBM Plex Mono", monospace; font-size: 8.5pt; }
+ul.references li { margin-bottom: 1mm; overflow-wrap: anywhere; }
+
+/* =====================================================================
+   APPENDIX
+   ===================================================================== */
+/* the table of severities fits on one page */
+.severities-container table th, .severities-container table td { vertical-align: middle; border-bottom: var(--line); }
+.severities-container table td { font-size: 8.5pt; line-height: 1.4; padding: 1.5mm 3mm; }
+.severities-container table td p { margin: 0 0 1mm 0; }
+.severities-container table tr { break-inside: avoid; }
+.severities-container table th[class*="risk-bg-"] { width: 28mm; text-align: center; border-right: var(--line); }
+/* A.2, A.3, A.4: every appendix begins on a new page */
+.appendix-page { break-before: page; }
+.appendix-page h2 { margin-top: 0; }

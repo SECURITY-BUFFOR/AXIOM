@@ -1,0 +1,406 @@
+<!-- ===================== RUNNING HEADER / FOOTER ===================== -->
+<div id="header" data-sysreptor-generated="page-header">
+    <div id="header-left"><span class="brand"><img class="brand-mark" src="/assets/name/sb-computer.png" alt="" /><span class="brand-name">{{ report.company_name }}</span></span></div>
+    <div id="header-right">{{ report.pentest_name }} <span class="header-sep">/</span> {{ report.customer_short }}</div>
+</div>
+
+<div id="footer" data-sysreptor-generated="page-footer">
+    <div id="footer-left"><span class="confidential-pill">Confidential</span></div>
+    <div id="footer-center">Penetration test report, version {{ report.report_version }}</div>
+</div>
+
+<!-- ===================== COVER PAGE ===================== -->
+<section id="page-cover" data-sysreptor-generated="page-cover">
+    <img class="cover-computer" src="/assets/name/cover-computer.png" alt="" />
+
+    <div class="cover-content">
+        <div class="cover-kicker">{{ report.company_name }} / Penetration test report</div>
+        <h1 class="cover-title">{{ report.pentest_name }}</h1>
+        <div class="cover-customer">{{ report.customer_full }}</div>
+
+        <table class="cover-meta">
+            <tr>
+                <td>
+                    <div class="cover-meta-label">Testing period</div>
+                    <div class="cover-meta-value">
+                        <template v-if="report.pentest_start === report.pentest_end">{{ formatDate(report.pentest_start, 'long') }}</template>
+                        <template v-else>{{ formatDate(report.pentest_start, 'long') }} – {{ formatDate(report.pentest_end, 'long') }}</template>
+                    </div>
+                </td>
+                <td>
+                    <div class="cover-meta-label">Report date</div>
+                    <div class="cover-meta-value">{{ formatDate(report.report_date, 'long') }}</div>
+                </td>
+            </tr>
+            <tr>
+                <td>
+                    <div class="cover-meta-label">Approach</div>
+                    <div class="cover-meta-value">{{ report.pentest_approach.label }}</div>
+                </td>
+                <td>
+                    <div class="cover-meta-label">Document version</div>
+                    <div class="cover-meta-value">{{ report.report_version }}</div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="cover-bottom">
+        <span class="cover-confidential">Confidential</span>
+        <span class="cover-footnote">This document contains confidential information. It must not be passed on without the consent of {{ report.company_name }}.</span>
+    </div>
+    <pagebreak />
+</section>
+
+<!-- ===================== COVER LETTER ===================== -->
+<section class="cover-letter">
+    <div class="letter-address"><markdown :text="report.customer_address" /></div>
+    <div class="letter-date">{{ formatDate(report.report_date, 'long') }}</div>
+
+    <markdown>
+        Dear Sir or Madam,
+
+        I am pleased to present the report on the penetration test (the “Report”) that we have completed for {{ report.customer_full }} (the “Company”).
+
+        Our role was to identify shortcomings, to recommend how to address the weaknesses that we found, and to present them in this Report. The information refers to the issues that we identified within the limited time frame of the project.
+
+        It is for the Company to decide which recommendations to follow in order to reduce the risk that arises from these issues.
+
+        If you have any questions about the Report, please contact me or the other people listed in the section [Document Control](#contacts).
+    </markdown>
+
+    <p class="letter-regards">Sincerely,</p>
+
+    <!-- The first of the assessor contacts signs. -->
+    <table class="signature-card">
+        <tr v-for="author in report.assessor_contacts.slice(0, 1)">
+            <td class="signature-person">
+                <div class="signature-name">{{ author.name }}</div>
+                <div class="signature-role">{{ author.title }}</div>
+                <div class="signature-company">{{ report.company_name }}</div>
+            </td>
+            <td class="signature-contact">
+                <div><span class="signature-label">Email</span> {{ author.email }}</div>
+                <div v-if="report.company_website"><span class="signature-label">Web</span> {{ report.company_website }}</div>
+            </td>
+        </tr>
+    </table>
+    <pagebreak />
+</section>
+
+<!-- ===================== TABLE OF CONTENTS ===================== -->
+<table-of-contents id="toc" v-slot="tocItems">
+    <h1>Contents</h1>
+    <ul>
+        <li v-for="item in tocItems" :class="'toc-level' + item.level">
+            <ref :to="item.id" />
+        </li>
+    </ul>
+    <pagebreak />
+</table-of-contents>
+
+<!-- ===================== CONFIDENTIALITY ===================== -->
+<section>
+    <h1 id="SoC" class="in-toc numbered">Statement of Confidentiality</h1>
+    <div class="callout">
+        The contents of this document are confidential and a trade secret. The information in it may be used only for its intended purpose. This document must not be disclosed to third parties, reproduced, copied or distributed without the prior written consent of its author.
+    </div>
+    <pagebreak />
+</section>
+
+<!-- ===================== CONTACTS & DOCUMENT INFO ===================== -->
+<section>
+    <h1 id="contacts" class="in-toc numbered">Document Control</h1>
+
+    <h2 id="document-info" class="in-toc numbered">Document Details</h2>
+    <table class="kv-table">
+        <tr><th>Customer</th><td>{{ report.customer_full }}</td></tr>
+        <tr><th>Contractor</th><td>{{ report.company_name }}</td></tr>
+        <tr><th>Subject</th><td>{{ report.pentest_name }}</td></tr>
+        <tr><th>Approach</th><td>{{ report.pentest_approach.label }}</td></tr>
+        <tr><th>Testing period</th><td>{{ formatDate(report.pentest_start, 'long') }} – {{ formatDate(report.pentest_end, 'long') }}</td></tr>
+        <tr v-if="report.order_number"><th>Order number</th><td>{{ report.order_number }}<template v-if="report.order_date"> of {{ formatDate(report.order_date, 'long') }}</template></td></tr>
+        <tr><th>Report date</th><td>{{ formatDate(report.report_date, 'long') }}</td></tr>
+        <tr><th>Version</th><td>{{ report.report_version }}</td></tr>
+        <tr><th>Classification</th><td><span class="confidential-pill">Confidential</span></td></tr>
+    </table>
+
+    <h2 id="contacts-details" class="in-toc numbered">Customer Contacts</h2>
+    <table class="contacts-table">
+        <thead>
+            <tr><th colspan="3" class="contacts-org">{{ report.customer_short }}</th></tr>
+            <tr class="contacts-cols"><th>Name</th><th>Position</th><th>Email</th></tr>
+        </thead>
+        <tbody>
+            <tr v-for="contact in report.customer_contacts">
+                <td class="contact-name">{{ contact.name }}</td>
+                <td>{{ contact.title }}</td>
+                <td>{{ contact.email }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2 id="contacts-assessors" class="in-toc numbered">Assessor Contacts</h2>
+    <table class="contacts-table">
+        <thead>
+            <tr><th colspan="3" class="contacts-org">{{ report.company_name }}</th></tr>
+            <tr class="contacts-cols"><th>Name</th><th>Position</th><th>Email</th></tr>
+        </thead>
+        <tbody>
+            <tr v-for="contact in report.assessor_contacts">
+                <td class="contact-name">{{ contact.name }}</td>
+                <td>{{ contact.title }}</td>
+                <td>{{ contact.email }}</td>
+            </tr>
+        </tbody>
+    </table>
+    <pagebreak />
+</section>
+
+<!-- ===================== EXECUTIVE SUMMARY ===================== -->
+<section>
+    <h1 id="summary" class="in-toc numbered">Executive Summary</h1>
+    <markdown :text="report.executive_summary" />
+
+    <div v-if="report.assessment_overview">
+        <h2 id="assessment-overview" class="in-toc numbered">Overview of Results and Recommendations</h2>
+        <markdown :text="report.assessment_overview" />
+    </div>
+
+    <div>
+        <h2 id="approach" class="in-toc numbered">Methodology</h2>
+        <markdown :text="report.approach" />
+    </div>
+
+    <div>
+        <h2 id="scope" class="in-toc numbered">Objectives and Scope</h2>
+        <markdown :text="report.scope" />
+    </div>
+    <pagebreak />
+</section>
+
+<!-- ===================== RESULTS SUMMARY ===================== -->
+<section>
+    <h1 id="network-summary" class="in-toc numbered">Test Results</h1>
+    <markdown :text="report.pentest_summary" />
+
+    <div>
+        <h2 id="findings-summary" class="in-toc numbered">Summary of Findings</h2>
+        <markdown :text="report.finding_summary" />
+
+        <table class="stat-tiles">
+            <tr>
+                <td class="stat-tile risk-bg-critical" :class="{ 'is-zero': !finding_stats.count_critical }"><div class="stat-count">{{ finding_stats.count_critical }}</div><div class="stat-label">Critical</div></td>
+                <td class="stat-tile risk-bg-high" :class="{ 'is-zero': !finding_stats.count_high }"><div class="stat-count">{{ finding_stats.count_high }}</div><div class="stat-label">High</div></td>
+                <td class="stat-tile risk-bg-medium" :class="{ 'is-zero': !finding_stats.count_medium }"><div class="stat-count">{{ finding_stats.count_medium }}</div><div class="stat-label">Medium</div></td>
+                <td class="stat-tile risk-bg-low" :class="{ 'is-zero': !finding_stats.count_low }"><div class="stat-count">{{ finding_stats.count_low }}</div><div class="stat-label">Low</div></td>
+                <td class="stat-tile risk-bg-info" :class="{ 'is-zero': !finding_stats.count_info }"><div class="stat-count">{{ finding_stats.count_info }}</div><div class="stat-label">Informational</div></td>
+            </tr>
+        </table>
+
+        <p v-if="finding_stats.count_total > 0">
+            By severity, the penetration test found:
+            <comma-and-join comma=", " and=" and ">
+                <template #critical v-if="finding_stats.count_critical > 0"><strong class="risk-critical">{{ finding_stats.count_critical }} critical</strong></template>
+                <template #high v-if="finding_stats.count_high > 0"><strong class="risk-high">{{ finding_stats.count_high }} high</strong></template>
+                <template #medium v-if="finding_stats.count_medium > 0"><strong class="risk-medium">{{ finding_stats.count_medium }} medium</strong></template>
+                <template #low v-if="finding_stats.count_low > 0"><strong class="risk-low">{{ finding_stats.count_low }} low</strong></template>
+                <template #info v-if="finding_stats.count_info > 0"><strong class="risk-info">{{ finding_stats.count_info }} informational</strong></template>
+            </comma-and-join>.
+        </p>
+
+        <figure class="chart-figure">
+            <chart :width="16" :height="6" :config="{
+                type: 'bar',
+                data: {
+                    labels: ['Critical', 'High', 'Medium', 'Low', 'Informational'],
+                    datasets: [{
+                        data: [
+                            finding_stats.count_critical,
+                            finding_stats.count_high,
+                            finding_stats.count_medium,
+                            finding_stats.count_low,
+                            finding_stats.count_info
+                        ],
+                        backgroundColor: [
+                            cssvar('--color-risk-critical'),
+                            cssvar('--color-risk-high'),
+                            cssvar('--color-risk-medium'),
+                            cssvar('--color-risk-low'),
+                            cssvar('--color-risk-info')
+                        ],
+                        borderColor: '#000000',
+                        borderWidth: 1,
+                        borderRadius: 0,
+                        maxBarThickness: 64,
+                    }],
+                },
+                options: {
+                    font: { family: 'IBM VGA' },
+                    scales: {
+                        x: { ticks: { color: '#000000', autoSkip: false, maxRotation: 0, font: { family: 'IBM VGA', size: 16 } }, grid: { display: false }, border: { color: '#000000' } },
+                        y: { beginAtZero: true, ticks: { precision: 0, color: '#000000', font: { family: 'IBM VGA', size: 16 } }, grid: { color: '#c0c0c0' }, border: { display: false } },
+                    },
+                    plugins: { legend: { display: false } },
+                },
+            }" />
+        </figure>
+
+        <pagebreak />
+        <p>The table below lists all findings of the test.</p>
+
+        <table class="findings-overview">
+            <thead>
+                <tr>
+                    <th class="col-num">No.</th>
+                    <th class="col-sev">Severity</th>
+                    <th>Finding</th>
+                    <th class="col-cvss">CVSS</th>
+                    <th class="col-page">Page</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="finding in findings">
+                    <td class="col-num"><ref :to="finding.id" class="ref-number" /></td>
+                    <td class="col-sev"><span class="sev-pill" :class="'risk-bg-' + finding.cvss.level">{{ ({critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Informational'})[finding.cvss.level] }}</span></td>
+                    <td class="col-title"><ref :to="finding.id" class="ref-title-only">{{ finding.title }}</ref></td>
+                    <td class="col-cvss"><span v-if="!finding.cvss.vector || finding.cvss.vector === 'n/a'">–</span><span v-else>{{ Number(finding.cvss.score).toFixed(1) }}</span></td>
+                    <td class="col-page"><ref :to="finding.id" class="ref-page" /></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <pagebreak />
+</section>
+
+<!-- ===================== ATTACK WALKTHROUGH (only when it is filled in) ===================== -->
+<section v-if="report.walkthrough_summary || report.walkthrough_details">
+    <h1 id="walkthrough" class="in-toc numbered">Attack Walkthrough</h1>
+    <markdown :text="report.walkthrough_summary" />
+
+    <div v-if="report.walkthrough_details">
+        <h2 id="walkthrough-details" class="in-toc numbered">Steps in Detail</h2>
+        <markdown :text="report.walkthrough_details" />
+    </div>
+    <pagebreak />
+</section>
+
+<!-- ===================== REMEDIATION SUMMARY ===================== -->
+<section>
+    <h1 id="remediation-summary" class="in-toc numbered">Remediation Summary</h1>
+    <markdown :text="report.remediation_summary" />
+
+    <div v-if="report.short_term" class="term-block term-short">
+        <h2 id="short-term" class="in-toc numbered">Short-Term Actions</h2>
+        <markdown :text="report.short_term" />
+    </div>
+
+    <div v-if="report.medium_term" class="term-block term-medium">
+        <h2 id="medium-term" class="in-toc numbered">Medium-Term Actions</h2>
+        <markdown :text="report.medium_term" />
+    </div>
+
+    <div v-if="report.long_term" class="term-block term-long">
+        <h2 id="long-term" class="in-toc numbered">Long-Term Actions</h2>
+        <markdown :text="report.long_term" />
+    </div>
+    <pagebreak />
+</section>
+
+<!-- ===================== FINDINGS ===================== -->
+<section class="findings">
+    <h1 id="findings" class="in-toc numbered">Findings in Detail</h1>
+
+    <div v-for="finding in findings" class="finding">
+        <h2 :id="finding.id" class="in-toc numbered finding-title" :data-toc-title="finding.title">{{ finding.title }}</h2>
+
+        <table class="finding-card">
+            <tr>
+                <td class="finding-score" :class="'risk-bg-' + finding.cvss.level">
+                    <div class="finding-score-value"><span v-if="!finding.cvss.vector || finding.cvss.vector === 'n/a'">–</span><span v-else>{{ Number(finding.cvss.score).toFixed(1) }}</span></div>
+                    <div class="finding-score-label">{{ ({critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Informational'})[finding.cvss.level] }}</div>
+                </td>
+                <td class="finding-meta">
+                    <table class="finding-meta-rows">
+                        <tr>
+                            <th>CVSS vector</th>
+                            <td><span v-if="!finding.cvss.vector || finding.cvss.vector === 'n/a'">Not rated</span><span v-else class="cvss-vector">{{ finding.cvss.vector }}</span></td>
+                        </tr>
+                        <tr v-if="finding.cwe">
+                            <th>Type (CWE)</th>
+                            <td>{{ finding.cwe.value }}<template v-if="finding.cwe.name">: {{ finding.cwe.name }}</template></td>
+                        </tr>
+                        <tr>
+                            <th>Affected components</th>
+                            <td>
+                                <span v-if="finding.affected_components.length === 0">–</span>
+                                <span v-else>{{ finding.affected_components.join(', ') }}</span>
+                            </td>
+                        </tr>
+                        <tr v-if="finding.short_recommendation">
+                            <th>Recommendation</th>
+                            <td>{{ finding.short_recommendation }}</td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+
+        <h3>Observation</h3>
+        <markdown :text="finding.summary" />
+
+        <h3>Impact</h3>
+        <markdown :text="finding.impact" />
+
+        <h3>Recommendation</h3>
+        <markdown :text="finding.recommendation" />
+
+        <div v-if="finding.references.length > 0">
+            <h3>References</h3>
+            <ul class="references">
+                <li v-for="r in finding.references">
+                    <a v-if="r?.startsWith('http')" :href="r" target="_blank">{{ r }}</a>
+                    <span v-else>{{ r }}</span>
+                </li>
+            </ul>
+        </div>
+
+        <div v-if="finding.description">
+            <h3>Technical Details and Evidence</h3>
+            <markdown :text="finding.description" />
+        </div>
+
+        <pagebreak />
+    </div>
+</section>
+
+<!-- ===================== APPENDIX ===================== -->
+<section class="appendix">
+    <h1 id="appendix" class="in-toc numbered">Appendix</h1>
+
+    <div v-if="report.appendix_severities" class="severities-container">
+        <h2 class="in-toc numbered">Severity Ratings</h2>
+        <markdown :text="report.appendix_severities" />
+        <pagebreak />
+    </div>
+
+    <div v-if="report.appendix_exploited_hosts" class="appendix-page">
+        <h2 class="in-toc numbered">Compromised Hosts</h2>
+        <markdown :text="report.appendix_exploited_hosts" />
+    </div>
+
+    <div v-if="report.appendix_compromised_users" class="appendix-page">
+        <h2 class="in-toc numbered">Compromised Users</h2>
+        <markdown :text="report.appendix_compromised_users" />
+    </div>
+
+    <div v-if="report.appendix_cleanup" class="appendix-page">
+        <h2 class="in-toc numbered">Changes and Host Cleanup</h2>
+        <markdown :text="report.appendix_cleanup" />
+    </div>
+</section>
+
+<!-- ===================== LAST PAGE ===================== -->
+<section id="page-end">
+    <img class="end-computer" src="/assets/name/end-computer.png" alt="" />
+</section>

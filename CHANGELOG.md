@@ -221,7 +221,8 @@ designs and the REST API are compatible with SysReptor.
   comments on text ranges, presence.
 - Finding templates with translations and images; designs with HTML/Vue templates, CSS paged
   media and assets; PDF rendering through WeasyPrint with a designer preview.
-- Starter content: the "AXIOM Standard Report" design and 18 finding templates (`axiom seed`).
+- Starter content: the "Security Buffor Penetration Test Report" design and 18 finding templates
+  (`axiom seed`). It replaces the "AXIOM Standard Report"; instances that have that one keep it.
 
 ### Notes and sharing
 - Project and personal notebooks (markdown and drawings), notes export/import (`notes/v1`),
