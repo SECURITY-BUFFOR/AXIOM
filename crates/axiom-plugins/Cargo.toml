@@ -38,6 +38,9 @@ extism = "1"
 roxmltree = "0.21.3"
 flate2 = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+# As reqwest uses them.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 
 [dev-dependencies]
 axiom-crypto = { workspace = true, features = ["testing"] }

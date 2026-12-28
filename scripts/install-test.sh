@@ -366,6 +366,44 @@ proxy_part() {
     -H "Remote-User: $AXIOM_ADMIN" "$base/api/v1/auth/login/remoteuser/")"
   grep -q 'did not identify a user' <<< "$said" || fail "people can say themselves who they are: $said"
 
+  step "A plugin in the folder plugins runs as soon as app.env names it"
+  local id=6f1f3c52-3a0e-4e57-9d1c-0c6a5e1b7f20 plugin="$work/one/plugins/install_test" key pin
+  key="$(printf 'k%.0s' $(seq 40))"
+  pin="$(openssl x509 -in "$dir/certs/axiom.pem" -noout -pubkey | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
+  mkdir "$plugin"
+  # It asks AXIOM itself, by way of the proxy, whose certificate nobody vouches for.
+  printf '%s\n' "id = \"$id\"" 'name = "install_test"' 'version = "1.0.0"' '[backend]' 'kind = "sidecar"' \
+    "url = \"$base/api/public/utils\"" "secret = \"$key\"" > "$plugin/plugin.toml"
+  in_git check-ignore -q plugins/install_test/plugin.toml || fail "plugins of this machine could be committed"
+  if in_git check-ignore -q plugins/demoplugin/plugin.toml; then fail "the plugin of the repository is left out"; fi
+  grep -qx '# ENABLED_PLUGINS=scanimport,mdexport' "$work/one/deploy/app.env" || fail "app.env does not say how to switch plugins on"
+  echo ENABLED_PLUGINS=scanimport,mdexport,install_test,not_there >> "$work/one/deploy/app.env"
+  compose one up -d --wait > /dev/null 2>&1
+  for service in axiom axiom-worker; do
+    said="$(compose one exec -T $service axiom plugin list < /dev/null 2>&1)"
+    grep -qE '^scanimport +builtin +yes' <<< "$said" || fail "$service lost a plugin that it brings: $said"
+    grep -qE '^install_test +sidecar +yes' <<< "$said" || fail "$service does not run the plugin: $said"
+    grep -q 'ENABLED_PLUGINS names "not_there"' <<< "$said" || fail "$service does not say that a plugin is missing: $said"
+    # The image has a copy of the ones in the repository. That is nothing to report.
+    [[ "$(grep -c '^demoplugin ' <<< "$said")" == 1 ]] || fail "$service does not show every plugin once: $said"
+    if grep -q 'defined twice' <<< "$said"; then fail "$service takes the copy for another plugin: $said"; fi
+  done
+  compose one logs axiom 2>&1 | grep -q 'ENABLED_PLUGINS names "not_there"' || fail "the log does not say that a plugin is missing"
+  [[ "$(compose one exec -T axiom axiom plugin secret install_test < /dev/null 2> /dev/null)" == "$key" ]] || fail "it does not use the key of the plugin"
+  # asks_plugin <status> [pin]: with this pin in plugin.toml.
+  asks_plugin() {
+    sed -i '/^pin = /d' "$plugin/plugin.toml"
+    [[ -z "${2:-}" ]] || echo "pin = \"sha256//$2\"" >> "$plugin/plugin.toml"
+    compose one restart axiom > /dev/null 2>&1
+    until_true "the proxy finds it" answers_through
+    said="$(through --cacert "$work/authority.pem" -b "$work/cookies-$https" -o "$work/answer" -w '%{http_code}' \
+      "$base/api/plugins/$id/api/healthcheck/")"
+    [[ "$said" == "$1" ]] || fail "the plugin answers $said instead of $1 with the pin \"${2:-}\": $(head -c 500 "$work/answer")"
+  }
+  asks_plugin 502
+  asks_plugin 200 "$pin"
+  asks_plugin 502 "$(head -c 32 /dev/zero | base64)"
+
   step "People write together: WebSockets"
   python3 -I - "$work/authority.pem" "$work/cookies-$https" "$host" "$https" << 'END' || fail "no WebSocket through the proxy"
 import base64, json, os, socket, ssl, struct, sys

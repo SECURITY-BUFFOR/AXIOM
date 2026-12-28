@@ -58,7 +58,7 @@ ENV MEDIA_ROOT=/data \
     FRONTEND_DIR=/app/web \
     PDF_RENDER_SCRIPT_PATH=/app/rendering/bundle.js \
     CHROMIUM_EXECUTABLE=/usr/bin/chromium \
-    PLUGIN_DIRS=/app/plugins \
+    PLUGIN_DIRS=/plugins,/app/plugins \
     BIND_ADDRESS=0.0.0.0:8000 \
     RUST_LOG=info
 

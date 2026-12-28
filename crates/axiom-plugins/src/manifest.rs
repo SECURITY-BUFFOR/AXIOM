@@ -1,6 +1,7 @@
 //! `plugin.toml`: what a plugin is and which parts it brings.
 
 use axiom_fields::Field;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -26,6 +27,13 @@ pub struct Backend {
     pub module: Option<String>,
     /// Sidecar base URL.
     pub url: Option<String>,
+    /// The key that AXIOM signs its requests to the sidecar with. Without it, AXIOM derives one
+    /// (`axiom plugin secret <name>` prints either).
+    #[serde(skip_serializing)]
+    pub secret: Option<String>,
+    /// Fingerprint of the sidecar's key, as curl writes it (`sha256//…`), for a certificate that no
+    /// known authority signed.
+    pub pin: Option<String>,
     /// Hosts a WASM plugin may reach over HTTP.
     #[serde(default)]
     pub allowed_hosts: Vec<String>,
@@ -82,6 +90,14 @@ pub enum ManifestError {
     Invalid(String),
 }
 
+const SECRET_MIN: usize = 32;
+
+fn is_pin(text: &str) -> bool {
+    let hash = text.strip_prefix("sha256//");
+    hash.and_then(|h| base64::engine::general_purpose::STANDARD.decode(h).ok())
+        .is_some_and(|h| h.len() == 32)
+}
+
 fn version_tuple(v: &str) -> Vec<u64> {
     v.split(['.', '-']).filter_map(|p| p.parse().ok()).collect()
 }
@@ -119,6 +135,21 @@ impl Manifest {
                 ));
             }
             _ => {}
+        }
+        if self
+            .backend
+            .secret
+            .as_ref()
+            .is_some_and(|s| s.len() < SECRET_MIN)
+        {
+            return Err(ManifestError::Invalid(format!(
+                "backend.secret needs at least {SECRET_MIN} characters"
+            )));
+        }
+        if self.backend.pin.as_deref().is_some_and(|p| !is_pin(p)) {
+            return Err(ManifestError::Invalid(
+                "backend.pin must be sha256// and the SHA-256 of the key in Base64".into(),
+            ));
         }
         Ok(())
     }
@@ -167,5 +198,30 @@ events = ["project.*", "finding.updated"]
         );
         assert!(Manifest::parse("id = \"db365aa0-ed36-4e90-93b6-a28effc4ed47\"\nname = \"Bad Name\"\nversion = \"1\"").is_err());
         assert!(Manifest::parse("id = \"db365aa0-ed36-4e90-93b6-a28effc4ed47\"\nname = \"x\"\nversion = \"1\"\nmin_axiom_version = \"99.0\"").is_err());
+    }
+
+    #[test]
+    fn a_sidecar_can_bring_its_key_and_its_pin() {
+        let with = |lines: &str| {
+            Manifest::parse(&format!(
+                "id = \"db365aa0-ed36-4e90-93b6-a28effc4ed47\"\nname = \"x\"\nversion = \"1\"\n\
+                 [backend]\nkind = \"sidecar\"\nurl = \"https://x.test\"\n{lines}"
+            ))
+        };
+        let (key, pin) = ("k".repeat(32), format!("sha256//{}=", "A".repeat(43)));
+        let m = with(&format!("secret = \"{key}\"\npin = \"{pin}\"")).unwrap();
+        assert_eq!(m.backend.secret.as_deref(), Some(&*key));
+        assert_eq!(m.backend.pin.as_deref(), Some(&*pin));
+        // Nobody reads the key out of what AXIOM shows of a plugin.
+        assert!(!serde_json::to_string(&m).unwrap().contains(&key));
+        for wrong in [
+            format!("secret = \"{}\"", "k".repeat(31)),
+            "secret = \"\"".into(),
+            "pin = \"\"".into(),
+            format!("pin = \"{}=\"", "A".repeat(43)),
+            "pin = \"sha256//AAAA\"".into(),
+        ] {
+            assert!(with(&wrong).is_err(), "{wrong}");
+        }
     }
 }

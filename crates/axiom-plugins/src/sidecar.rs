@@ -4,27 +4,43 @@
 //! identity in signed headers; events are POSTed to `<url>/events`, which users cannot reach.
 //! `X-Axiom-Signature-V2` is [`sign_v2`]: it covers the whole request. `X-Axiom-Signature` is
 //! [`sign`], without query and body, for sidecars written before. The secret is derived from
-//! `SECRET_KEY` and the plugin id (`axiom plugin secret <name>` prints it); sidecars must reject
-//! requests with a wrong signature or a timestamp older than a few minutes.
+//! `SECRET_KEY` and the plugin id, unless `plugin.toml` brings one (`axiom plugin secret <name>`
+//! prints it); sidecars must reject requests with a wrong signature or a timestamp older than a few
+//! minutes.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axiom_core::AppContext;
 use base64::Engine;
 use hmac::{Hmac, Mac};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::ParsedCertificate;
+use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::manifest::Manifest;
+
 pub struct SidecarPlugin {
     pub id: Uuid,
+    /// From `plugin.toml`; otherwise [`derived_secret`] counts.
+    secret: Option<String>,
     pub url: String,
     pub timeout: Duration,
     client: reqwest::Client,
 }
 
 /// Shared secret between AXIOM and one sidecar.
-pub fn secret(ctx: &AppContext, plugin_id: Uuid) -> String {
+pub fn secret(ctx: &AppContext, plugin: &Manifest) -> String {
+    let own = plugin.backend.secret.clone();
+    own.unwrap_or_else(|| derived_secret(ctx, plugin.id))
+}
+
+/// The secret of a sidecar whose `plugin.toml` has none.
+pub fn derived_secret(ctx: &AppContext, plugin_id: Uuid) -> String {
     let mut mac =
         Hmac::<Sha256>::new_from_slice(ctx.settings.secret_key.as_bytes()).expect("any key length");
     mac.update(format!("axiom-plugin-secret|{plugin_id}").as_bytes());
@@ -111,22 +127,25 @@ pub struct ProxyRequest {
 }
 
 impl SidecarPlugin {
-    pub fn new(id: Uuid, url: &str, timeout_ms: Option<u64>) -> Self {
-        Self {
-            id,
+    pub fn new(manifest: &Manifest) -> anyhow::Result<Self> {
+        let backend = &manifest.backend;
+        let url = backend.url.as_deref().unwrap_or_default();
+        Ok(Self {
+            id: manifest.id,
+            secret: backend.secret.clone(),
             url: url.trim_end_matches('/').to_string(),
-            timeout: Duration::from_millis(timeout_ms.unwrap_or(30_000)),
-            client: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .expect("http client"),
-        }
+            timeout: Duration::from_millis(backend.timeout_ms.unwrap_or(30_000)),
+            client: client(backend.pin.as_deref())?,
+        })
     }
 
     fn headers(&self, ctx: &AppContext, r: &Signed) -> Vec<(&'static str, String)> {
         let ts = chrono::Utc::now().timestamp().to_string();
         let rid = Uuid::new_v4().to_string();
-        let secret = secret(ctx, self.id);
+        let secret = match &self.secret {
+            Some(own) => own.clone(),
+            None => derived_secret(ctx, self.id),
+        };
         let sig = sign(&secret, &ts, &rid, r.method, r.path, r.user);
         let sig_v2 = sign_v2(&secret, &ts, &rid, r);
         vec![
@@ -221,5 +240,153 @@ impl SidecarPlugin {
         if let Err(e) = req.send().await.and_then(|r| r.error_for_status()) {
             tracing::warn!(plugin = %self.id, "event delivery failed: {e}");
         }
+    }
+}
+
+fn client(pin: Option<&str>) -> anyhow::Result<reqwest::Client> {
+    let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    if let Some(pin) = pin {
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let usual = rustls_platform_verifier::Verifier::new(provider.clone())?;
+        let config = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Pinned {
+                pin: pin.to_string(),
+                usual: Arc::new(usual),
+            }))
+            .with_no_client_auth();
+        builder = builder.tls_backend_preconfigured(config);
+    }
+    Ok(builder.build()?)
+}
+
+/// Accepts the server whose key has this fingerprint, and every one that is accepted without it: a
+/// certificate from a public authority can take the place of the server's own.
+#[derive(Debug)]
+struct Pinned {
+    pin: String,
+    usual: Arc<dyn ServerCertVerifier>,
+}
+
+impl ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        certificate: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let key = ParsedCertificate::try_from(certificate)?.subject_public_key_info();
+        let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(&key));
+        if self.pin == format!("sha256//{hash}") {
+            return Ok(ServerCertVerified::assertion());
+        }
+        self.usual
+            .verify_server_cert(certificate, intermediates, name, ocsp, now)
+    }
+
+    // That the server has the key of its certificate is checked in either case.
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.usual
+            .verify_tls12_signature(message, certificate, signed)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.usual
+            .verify_tls13_signature(message, certificate, signed)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.usual.supported_verify_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A certificate that nobody vouches for, and the fingerprint of its key as curl writes it.
+    const CERTIFICATE: &str = "MIIBfDCCASGgAwIBAgIUPWXy6znbowlB9I22i4cYGYZmhuswCgYIKoZIzj0EAwIwFzEVMBMGA1UEAwwMc2lkZWNhci50ZXN0MB4XDTI2MTIyODE5MTgyNloXDTM2MTIyNTE5MTgyNlowFzEVMBMGA1UEAwwMc2lkZWNhci50ZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETbs2mKoQ0ySdzh9WuBTnKBext094E+kZ1uMazJdMGDZTlNNsNds3nLqdiilSyZIjoMcADSjgJjuMfywgENuLUaNLMEkwHQYDVR0OBBYEFHEn8Hf+I8jI5D987qSUgdkWlBEFMA8GA1UdEwEB/wQFMAMBAf8wFwYDVR0RBBAwDoIMc2lkZWNhci50ZXN0MAoGCCqGSM49BAMCA0kAMEYCIQDwlrJMXyV0RGLn4wmvCzXftMofRX4B9O/lT6X8EtrFsgIhAJce2yHCAH1pdXh+0h9bOmtY+D0Ji6bRP68qW/sFLGbd";
+    const PIN: &str = "sha256//DxqvwjDLlUQGB71pEImMGo9pMs73i8Vu1mNT5+drU5U=";
+
+    /// What the usual check says about every certificate.
+    #[derive(Debug)]
+    struct Usual(bool);
+
+    impl ServerCertVerifier for Usual {
+        fn verify_server_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            match self.0 {
+                true => Ok(ServerCertVerified::assertion()),
+                false => Err(rustls::CertificateError::UnknownIssuer.into()),
+            }
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            unreachable!()
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            unreachable!()
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn the_pin_or_an_authority_vouches_for_the_server() {
+        let der = base64::engine::general_purpose::STANDARD
+            .decode(CERTIFICATE)
+            .unwrap();
+        let accepts = |pin: &str, usual: bool| {
+            let check = Pinned {
+                pin: pin.into(),
+                usual: Arc::new(Usual(usual)),
+            };
+            // Under any name: the key says who it is.
+            let name = ServerName::try_from("other.test").unwrap();
+            let now = UnixTime::now();
+            check
+                .verify_server_cert(&der.clone().into(), &[], &name, &[], now)
+                .is_ok()
+        };
+        let other = format!("sha256//{}=", "A".repeat(43));
+        assert!(accepts(PIN, false));
+        assert!(!accepts(&other, false));
+        // A certificate from an authority that is known, some time later.
+        assert!(accepts(&other, true));
+    }
+
+    #[test]
+    fn a_client_can_be_made_with_and_without_a_pin() {
+        assert!(client(None).is_ok());
+        assert!(client(Some(PIN)).is_ok());
     }
 }

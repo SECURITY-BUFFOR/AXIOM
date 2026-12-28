@@ -15,6 +15,9 @@
 web/node_modules/
 web/app/node_modules/
 web/dist/
+# Plugins of this machine stay here.
+/plugins/*
+!/plugins/demoplugin/
 plugins/*/backend/target/
 /web/test-results
 /web/playwright-report

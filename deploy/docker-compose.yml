@@ -41,6 +41,8 @@ services:
       DISABLE_PERIODIC_TASKS: "true"
     volumes:
       - app-data:/data
+      # Plugins, switched on with ENABLED_PLUGINS in app.env.
+      - ../plugins:/plugins:ro
     ports:
       - ${BIND_PORT:-127.0.0.1:8000}:8000
     networks: [default, rendering]
@@ -67,6 +69,7 @@ services:
     env_file: app.env
     volumes:
       - app-data:/data
+      - ../plugins:/plugins:ro
     networks: [default, rendering]
     depends_on:
       redis:

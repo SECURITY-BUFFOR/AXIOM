@@ -90,8 +90,9 @@ async fn recorder(log: Log) -> String {
     format!("http://{addr}")
 }
 
-/// Router with one sidecar plugin, a signed-in user, the plugin's secret and what it received.
-async fn setup(ctx: &mut AppContext) -> (Client, String, Log) {
+/// Router with one sidecar plugin, a signed-in user, the plugin's secret and what it received. The
+/// secret can be one that the plugin brings.
+async fn setup(ctx: &mut AppContext, own: Option<&str>) -> (Client, String, Log) {
     let log = Log::default();
     let base = recorder(log.clone()).await;
     let dir = std::env::temp_dir().join(format!(
@@ -99,9 +100,11 @@ async fn setup(ctx: &mut AppContext) -> (Client, String, Log) {
         axiom_crypto::hash::random_hex(4)
     ));
     std::fs::create_dir_all(dir.join("rec")).unwrap();
+    let line = own.map(|s| format!("secret = \"{s}\"\n"));
+    let line = line.unwrap_or_default();
     std::fs::write(
         dir.join("rec/plugin.toml"),
-        format!("id = \"{ID}\"\nname = \"rec\"\nversion = \"1.0.0\"\n[backend]\nkind = \"sidecar\"\nurl = \"{base}\"\n[hooks]\nevents = [\"project.created\"]\n"),
+        format!("id = \"{ID}\"\nname = \"rec\"\nversion = \"1.0.0\"\n[backend]\nkind = \"sidecar\"\nurl = \"{base}\"\n{line}[hooks]\nevents = [\"project.created\"]\n"),
     )
     .unwrap();
     let mut settings = (*ctx.settings).clone();
@@ -128,7 +131,8 @@ async fn setup(ctx: &mut AppContext) -> (Client, String, Log) {
         .post("/api/v1/pentestusers/self/admin/enable/", json!({}))
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    let secret = axiom_plugins::sidecar::secret(ctx, ID.parse().unwrap());
+    let derived = axiom_plugins::sidecar::derived_secret(ctx, ID.parse().unwrap());
+    let secret = own.map_or(derived, String::from);
     (c, secret, log)
 }
 
@@ -138,7 +142,7 @@ async fn users_reach_only_the_path_that_is_signed() {
     let Some(mut ctx) = context().await else {
         return;
     };
-    let (mut c, secret, log) = setup(&mut ctx).await;
+    let (mut c, secret, log) = setup(&mut ctx, None).await;
     let api = format!("/api/plugins/{ID}/api");
 
     // Events come from AXIOM only. Sidecars often ignore case and extra slashes in paths.
@@ -205,7 +209,7 @@ async fn the_signature_covers_query_and_body() {
     let Some(mut ctx) = context().await else {
         return;
     };
-    let (mut c, secret, log) = setup(&mut ctx).await;
+    let (mut c, secret, log) = setup(&mut ctx, Some(&"own-".repeat(8))).await;
     let (s, body) = c
         .post(
             &format!("/api/plugins/{ID}/api/items?b=2&a=%27x%20y%27&'q'"),

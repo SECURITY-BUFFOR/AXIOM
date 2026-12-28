@@ -196,7 +196,7 @@ async fn plugins_end_to_end() {
     db.insert("PLUGIN_DEMOPLUGIN_GREETING".to_string(), json!("Howdy"));
     ctx.config.set_db_values(db);
     *mock.secret.lock().unwrap() =
-        axiom_plugins::sidecar::secret(&ctx, SIDECAR_ID.parse().unwrap());
+        axiom_plugins::sidecar::derived_secret(&ctx, SIDECAR_ID.parse().unwrap());
 
     let (router, registry) = axiom_plugins::app(&ctx);
     let mut a = Client::with_router(router.clone());

@@ -192,6 +192,12 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 - `deploy/install.sh` checks Docker before it asks or writes anything (25 or newer, with its Compose
   and buildx plugins) and offers to install Docker's own packages. It asks for the host name when
   `--host` is missing, says how computers find that name, and can run again after a failed build.
+- Plugins of your own go into the folder `plugins`, and `ENABLED_PLUGINS` in `deploy/app.env` switches
+  them on with the next `docker compose up -d`. The log names a plugin in that line that AXIOM does
+  not find. Images built from source no longer contain such plugins (see `.dockerignore`): the
+  containers read the folder itself. A sidecar plugin can bring its key (`secret`) and the fingerprint
+  of its server's certificate (`pin`) in `plugin.toml`. See
+  [Switch plugins on](https://axiom.securitybuffor.com/docs/plugins/installing/).
 - `--help` of `deploy/install.sh` and `deploy/update.sh` works from every folder.
 
 ### Documentation

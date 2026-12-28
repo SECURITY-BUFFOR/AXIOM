@@ -469,7 +469,7 @@ async fn plugin_command(settings: Settings, cmd: PluginCmd) -> anyhow::Result<()
             if p.manifest.backend.kind != axiom_plugins::manifest::BackendKind::Sidecar {
                 eprintln!("note: {} is not a sidecar plugin", p.manifest.name);
             }
-            println!("{}", axiom_plugins::sidecar::secret(&ctx, p.manifest.id));
+            println!("{}", axiom_plugins::sidecar::secret(&ctx, &p.manifest));
             Ok(())
         }
         PluginCmd::New { .. } => unreachable!("handled before configuration loads"),

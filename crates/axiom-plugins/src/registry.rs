@@ -128,6 +128,19 @@ fn discover_dir(dir: &Path, out: &mut Vec<(Manifest, PathBuf)>) {
     }
 }
 
+/// The plugins in all of these folders. One that is in several, as the image of AXIOM has a copy of
+/// those in the repository, counts in the first.
+fn discover(dirs: &[PathBuf]) -> Vec<(Manifest, PathBuf)> {
+    let mut found: Vec<(Manifest, PathBuf)> = Vec::new();
+    for dir in dirs {
+        let mut here = Vec::new();
+        discover_dir(dir, &mut here);
+        here.retain(|(m, _)| !found.iter().any(|(f, _)| f.id == m.id && f.name == m.name));
+        found.append(&mut here);
+    }
+    found
+}
+
 impl PluginRegistry {
     /// Discover builtins and plugins in `PLUGIN_DIRS`; start the enabled ones.
     pub fn load(ctx: &AppContext, builtins: Vec<Arc<dyn BuiltinPlugin>>) -> Arc<Self> {
@@ -171,11 +184,7 @@ impl PluginRegistry {
                 warnings,
             });
         }
-        let mut found = Vec::new();
-        for d in &ctx.settings.plugin_dirs {
-            discover_dir(d, &mut found);
-        }
-        for (manifest, dir) in found {
+        for (manifest, dir) in discover(&ctx.settings.plugin_dirs) {
             let taken = plugins.iter().any(|p| {
                 p.manifest.id == manifest.id
                     || p.manifest.name == manifest.name
@@ -206,11 +215,14 @@ impl PluginRegistry {
                             }
                         }
                     }
-                    BackendKind::Sidecar => PluginBackend::Sidecar(Arc::new(SidecarPlugin::new(
-                        manifest.id,
-                        manifest.backend.url.as_deref().unwrap_or_default(),
-                        manifest.backend.timeout_ms,
-                    ))),
+                    BackendKind::Sidecar => match SidecarPlugin::new(&manifest) {
+                        Ok(s) => PluginBackend::Sidecar(Arc::new(s)),
+                        Err(e) => {
+                            tracing::error!("plugin {}: {e}", manifest.name);
+                            error = Some(e.to_string());
+                            PluginBackend::None
+                        }
+                    },
                     BackendKind::Builtin => {
                         error = Some(
                             "no builtin plugin with this id is compiled into this AXIOM build"
@@ -269,10 +281,31 @@ impl PluginRegistry {
                 enabled.join(", ")
             }
         );
-        Arc::new(Self {
+        let registry = Self {
             plugins,
             app_router,
-        })
+        };
+        for name in registry.unknown(&enabled_names) {
+            let dirs = &ctx.settings.plugin_dirs;
+            let dirs: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
+            tracing::error!(
+                "ENABLED_PLUGINS names \"{name}\", but AXIOM brings no such plugin and can read none in {}",
+                if dirs.is_empty() {
+                    "PLUGIN_DIRS".into()
+                } else {
+                    dirs.join(", ")
+                }
+            );
+        }
+        Arc::new(registry)
+    }
+
+    /// Those of these names in `ENABLED_PLUGINS` that no plugin has.
+    fn unknown<'a>(&self, names: &'a [String]) -> Vec<&'a str> {
+        let names = names.iter().map(String::as_str);
+        names
+            .filter(|n| *n != "*" && self.get(n).is_none())
+            .collect()
     }
 
     /// A plugin by id, name or (builtins) former name.
@@ -400,5 +433,64 @@ pub fn setting_with_legacy(ctx: &AppContext, id: &str, legacy: &str) -> Value {
     match ctx.config.get_with_source(legacy) {
         Some((v, s)) if s != Source::Default => v,
         _ => current.map(|(v, _)| v).unwrap_or(Value::Null),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_without_a_plugin_are_found() {
+        let plugins = crate::builtin::all()
+            .into_iter()
+            .map(|b| LoadedPlugin {
+                manifest: b.manifest(),
+                dir: None,
+                enabled: true,
+                backend: PluginBackend::Builtin(b),
+                error: None,
+                warnings: Vec::new(),
+            })
+            .collect();
+        let registry = PluginRegistry {
+            plugins,
+            app_router: Arc::default(),
+        };
+        let id = registry.plugins[0].manifest.id.to_string();
+        // By name, by id and by a former name, then every plugin.
+        let known = ["scanimport", &id, "markdownexport", "*"].map(String::from);
+        assert!(registry.unknown(&known).is_empty());
+        let names = ["scanimport", "siphon", "mdexprot"].map(String::from);
+        assert_eq!(registry.unknown(&names), ["siphon", "mdexprot"]);
+    }
+
+    #[test]
+    fn the_first_folder_wins() {
+        let root = std::env::temp_dir().join(format!("axiom-dirs-{}", Uuid::new_v4()));
+        let plugin = |place: &str, id: u8, name: &str| {
+            let dir = root.join(place);
+            std::fs::create_dir_all(&dir).unwrap();
+            let id = Uuid::from_bytes([id; 16]);
+            let text = format!("id = \"{id}\"\nname = \"{name}\"\nversion = \"1\"\n");
+            std::fs::write(dir.join("plugin.toml"), text).unwrap();
+        };
+        plugin("own/demo", 1, "demo");
+        plugin("own/siphon", 2, "siphon");
+        plugin("image/demo", 1, "demo");
+        plugin("image/other", 3, "other");
+        // Not the same plugin: whoever reads the log has to know.
+        plugin("image/taken", 4, "siphon");
+        let found = discover(&["own", "image", "missing"].map(|d| root.join(d)));
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut found: Vec<String> = found
+            .iter()
+            .map(|(_, dir)| dir.strip_prefix(&root).unwrap().display().to_string())
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            ["image/other", "image/taken", "own/demo", "own/siphon"]
+        );
     }
 }

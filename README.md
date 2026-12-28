@@ -23,8 +23,9 @@ data to stay on servers they control.
 - **Encryption.** Projects, notes, files and history are encrypted at rest. Finished projects can be archived so that only several
   people together can open them.
 - **Sign-in.** Authenticator apps, security keys, backup codes and single sign-on, with an audit log.
-- **Plugins and AI assistant.** Extend AXIOM without a fork, and let an assistant draft text within your permissions, with a model of
-  your choice.
+- **Plugins.** Unpack one in the folder `plugins`, name it in `deploy/app.env` and
+  [start AXIOM again](https://axiom.securitybuffor.com/docs/plugins/installing/).
+- **AI assistant.** It drafts text within your permissions, with a model of your choice.
 - **Compatibility.** Report designs and the REST API are compatible with SysReptor.
 
 ## Install

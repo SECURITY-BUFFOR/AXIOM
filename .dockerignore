@@ -5,6 +5,9 @@ web/dist
 web/*/dist
 web/test-results
 web/playwright-report
+# Plugins of this machine come from the folder itself, see deploy/docker-compose.yml. They can hold keys.
+plugins/*
+!plugins/demoplugin
 plugins/*/backend/target
 data
 deploy/.env
