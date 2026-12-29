@@ -648,5 +648,14 @@ compose three up -d --wait
 cp "$proxy/authority/authority.pem" "$work/authority.pem"
 base=https://axiom.test:18245
 sign_in $base
+
+step "An update starts the proxy anew, too"
+elsewhere() { curl -sSk "https://127.0.0.1:18245/"; }
+# As git does it: a new file in the place of the old one, which the container still has.
+sed -i 's/<h1>Address not allowed/<h1>Changed by the update/' "$proxy/other-address.html"
+if elsewhere | grep -q 'Changed by the update'; then fail "it is there already, so this proves nothing"; fi
+"$work/three/deploy/update.sh"
+elsewhere | grep -q 'Changed by the update' || fail "the proxy runs with its old files"
+request $base GET / > /dev/null
 request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is not there through the proxy"
 grep -q '^#HttpOnly_axiom.test.*TRUE' <(awk '$4 == "TRUE"' "$work/cookies-18245") || fail "the session would also be sent without HTTPS"

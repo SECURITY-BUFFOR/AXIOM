@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update AXIOM: back up, fetch the new version, migrate, restart and check.
+# Update AXIOM: back up, fetch the new version, migrate, restart it and its proxy, and check.
 #
 #   deploy/update.sh                                 # same images again (image installs) or rebuild (source)
 #   deploy/update.sh --image registry.example.com/axiom:1.1.0 [--pdf-image registry.example.com/axiom-pdf:1.1.0]
@@ -57,6 +57,7 @@ fi
 # `serve --migrate` applies migrations on start.
 docker compose up -d
 wait_healthy 300
+update_proxy
 if ! docker compose exec -T axiom axiom check </dev/null; then
   echo "axiom check reported problems (above). The backup made before the update is in deploy/backups/." >&2
   exit 1

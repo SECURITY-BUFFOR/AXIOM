@@ -143,3 +143,16 @@ wait_healthy() {
   echo "AXIOM did not become healthy within ${seconds}s; see: docker compose logs axiom" >&2
   return 1
 }
+
+# Starts the proxy in deploy/proxy anew if it runs, so that it has what an update changed there.
+update_proxy() {
+  # deploy/proxy/.env has a project name of its own, which one in the environment would replace.
+  in_proxy() { (cd proxy && env -u COMPOSE_PROJECT_NAME docker compose "$@"); }
+  [[ -s proxy/.env && -n "$(in_proxy ps -q caddy)" ]] || return 0
+  echo "Starting the proxy anew…"
+  if ! in_proxy up -d --force-recreate --wait --wait-timeout 180; then
+    echo "AXIOM was updated, but the proxy in front of it does not answer. See what it says:" >&2
+    echo "  cd deploy/proxy && docker compose logs caddy && ./check-certs.sh" >&2
+    return 1
+  fi
+}
