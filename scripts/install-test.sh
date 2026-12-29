@@ -238,7 +238,7 @@ os.waitpid(pid, 0)' "$typed" "$dir/install.sh" "$@" || true
 
 proxy_part() {
   local host=axiom.test https=18243 http=18244 dir="$work/one/deploy/proxy"
-  local settings="$dir/.env" own="$work/own" base="https://axiom.test:18243" said sums before
+  local settings="$dir/.env" own="$work/own" base="https://axiom.test:18243" said sums before from
   mkdir "$own" "$work/away"
 
   install_proxy() {
@@ -330,6 +330,32 @@ proxy_part() {
   [[ "$to" == "308 $base/login?next=%2Fa" ]] || fail "HTTP leads to: $to"
   sign_in $base
   project="$(project $base)"
+
+  step "Under the address of this machine and under other names it says only that they are not allowed"
+  # Browsers warn before they show the page: nobody has a certificate for such an address.
+  elsewhere() { curl -sSk -w '\n%{http_code}' --resolve "other.test:$https:127.0.0.1" --resolve "other.test:$http:127.0.0.1" "$@"; }
+  # tells <text>: whether it has the name that is allowed.
+  tells() { grep -qiE "$host|axiom" <<< "$1"; }
+  for from in "https://127.0.0.1:$https" "http://127.0.0.1:$http" "https://other.test:$https" "http://other.test:$http"; do
+    said="$(elsewhere -i "$from/login?next=%2Fa")" || fail "no answer under $from"
+    [[ "${said##*$'\n'}" == 421 ]] || fail "$from answers ${said##*$'\n'}"
+    if tells "$said"; then fail "$from tells the name that is allowed: $said"; fi
+    grep -q 'Address not allowed' <<< "$said" && grep -q 'app.env' <<< "$said" || fail "$from does not say what to do: $said"
+    from="${from#*://}"
+    grep -q "<b>${from%:*}</b>" <<< "$said" || fail "it does not say what is wrong: $said"
+  done
+  for from in -noservername "-servername other.test"; do
+    said="$(openssl s_client -connect "127.0.0.1:$https" $from -showcerts < /dev/null 2> /dev/null)"
+    said="$(openssl x509 -noout -text <<< "$said" 2> /dev/null)" || fail "no certificate with $from"
+    if tells "$said"; then fail "the certificate with $from tells the name that is allowed"; fi
+  done
+  # Nothing of it reaches AXIOM, whatever it is, and nothing that a client writes is part of the page.
+  said="$(elsewhere -X POST -d '{}' "https://127.0.0.1:$https/api/v1/auth/login")"
+  [[ "${said##*$'\n'}" == 421 ]] || fail "a request under another address gets further: $said"
+  said="$(elsewhere -H 'Host: <i>x' "http://127.0.0.1:$http/")"
+  if grep -q '<i>' <<< "$said"; then fail "a client can put HTML into the page: $said"; fi
+  said="$(elsewhere -H 'Host: [::1]' "http://127.0.0.1:$http/")"
+  grep -q '<b>::1</b>\|<b>\[::1\]</b>' <<< "$said" || fail "no page under an IPv6 address: $said"
 
   step "Keys are for their owner only, and no file is written twice"
   for file in certs/axiom.key authority/authority.key; do

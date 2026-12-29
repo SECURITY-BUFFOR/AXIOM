@@ -14,8 +14,9 @@ services:
       HTTPS_PORT: ${HTTPS_PORT:-443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./other-address.html:/etc/caddy/pages/other-address.html:ro
       - ./certs:/certs:ro
-      # Only for certificates from Let's Encrypt.
+      # Certificates that Caddy gets from Let's Encrypt or makes itself.
       - data:/data
     ports:
       # The same inside, where the health check opens the usual address.

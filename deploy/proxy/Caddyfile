@@ -9,6 +9,12 @@
 	servers {
 		protocols h1 h2
 	}
+	# Browsers that open the address of this machine name no site, and others may name one that is not
+	# here. They get a certificate that Caddy makes itself: the one of AXIOM would tell its name, and
+	# without any they would see an error instead of a page.
+	default_sni not-allowed.invalid
+	fallback_sni not-allowed.invalid
+	skip_install_trust
 }
 
 # certificate <name>: the files certs/<name>.pem, with its chain, and certs/<name>.key
@@ -43,4 +49,29 @@ https://{$AXIOM_HOST} {
 
 http://{$AXIOM_HOST} {
 	redir https://{$AXIOM_HOST}:{$HTTPS_PORT}{uri} 308
+}
+
+# Under every other name, and under the address of this machine, a page says that this is not allowed,
+# but not what is. Nothing of this reaches AXIOM.
+(not-allowed) {
+	root * /etc/caddy/pages
+	method GET
+	rewrite * /other-address.html
+	header {
+		Cache-Control no-store
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+	}
+	templates
+	file_server {
+		status 421
+	}
+}
+
+http://, https:// {
+	import not-allowed
+}
+
+https://not-allowed.invalid {
+	tls internal
+	import not-allowed
 }
