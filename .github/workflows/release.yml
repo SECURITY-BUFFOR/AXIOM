@@ -2,12 +2,18 @@ name: Release
 
 # Publishes a version: images for amd64 and arm64 at ghcr.io, and a release with the files for an installation.
 #
-#   git tag v1.2.3 && git push origin v1.2.3
-#
-# The version has to be the one in Cargo.toml and have a section in CHANGELOG.md, which becomes the text of the release.
+# It begins by itself when main has a higher version in Cargo.toml than the newest tag, and makes the tag at the end. A tag
+# v1.2.3 that somebody pushes publishes that version, too. The version needs a section in CHANGELOG.md, which becomes the text
+# of the release.
 on:
   push:
+    branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+# One after the other: the next one sees the tag of the one before.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -22,30 +28,45 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: version
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [[ "$(grep -m1 '^version = ' Cargo.toml)" != "version = \"$version\"" ]]; then
-            echo "::error::Cargo.toml has another version than the tag $GITHUB_REF_NAME."
-            exit 1
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Cargo.toml has the version $version, not the one of the tag $GITHUB_REF_NAME."
+              exit 1
+            fi
+          else
+            tags="$(git ls-remote --tags --refs origin 'v*')"
+            newest="$(awk -F/ '{ print substr($NF, 2) }' <<< "$tags" | sort -V | tail -1)"
+            if [[ "$(printf '%s\n' "$newest" "$version" | sort -V | tail -1)" == "$newest" ]]; then
+              echo "::notice::Nothing to publish: main has the version $version, and $newest is out."
+              echo "new=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           awk -v heading="## [$version]" 'index($0, "## [") == 1 { on = index($0, heading) == 1; next } on' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::CHANGELOG.md says nothing about $version."
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          printf '%s\n' "version=$version" new=true >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notes
           path: notes.md
 
   checks:
     name: Checks
+    needs: version
+    # Without a new version this and everything after it is left out.
+    if: needs.version.outputs.new == 'true'
     uses: ./.github/workflows/ci.yml
 
   images:
@@ -137,4 +158,4 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "AXIOM $VERSION" --notes-file notes.md files/*
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "AXIOM $VERSION" --notes-file notes.md files/*
