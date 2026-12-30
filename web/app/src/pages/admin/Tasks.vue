@@ -7,7 +7,7 @@
       <v-btn icon="mdi-refresh" variant="text" :loading="loading" aria-label="Refresh" @click="load" />
     </div>
     <p class="ax-meta mb-6" style="max-width: 72ch">
-      Maintenance that runs on a schedule: expired sessions, history thinning, the search index, unreferenced files and more. Run one now to apply a change immediately.
+      Maintenance that runs on a schedule: expired sessions, history thinning, the search index, unreferenced files, a check for a new version and more. Run one now to apply a change immediately.
     </p>
     <v-table class="ax-table">
       <thead>
@@ -41,10 +41,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { api } from '@/api/client';
+import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { dateTime, relative } from '@/util/format';
 
 type Task = { id: string; interval_seconds: number; status: string; last_success: string | null; last_error: string | null };
+const auth = useAuthStore();
 const toast = useToastStore();
 const tasks = ref<Task[]>([]);
 const loading = ref(false);
@@ -58,10 +60,14 @@ const label = (id: string) => {
   const s = id.replace(/_/g, ' ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
+const checked = () => tasks.value.find((t) => t.id === 'check_updates')?.last_success;
 async function load() {
   loading.value = true;
   try {
+    const before = checked();
     tasks.value = await api<Task[]>('GET', '/api/v1/utils/periodictasks/');
+    // The alert about a new version comes with the settings.
+    if (before !== undefined && before !== checked()) void auth.fetchSettings();
     updated.value = new Date();
   } catch (e) {
     toast.error(e);

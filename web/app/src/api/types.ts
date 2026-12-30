@@ -64,6 +64,8 @@ export type ApiSettings = {
   archiving_threshold?: number;
   ai_agent_disclaimer?: string;
   ai_agent_models?: { id: string; label: string }[];
+  /** Only for superusers: the newer version, if there is one. */
+  update?: { version: string; running: string } | null;
 };
 
 export type FieldDataType = 'string' | 'markdown' | 'cvss' | 'cwe' | 'date' | 'number' | 'boolean' | 'enum' | 'combobox' | 'user' | 'json' | 'object' | 'list';

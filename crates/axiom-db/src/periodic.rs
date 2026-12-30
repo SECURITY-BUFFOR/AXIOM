@@ -76,3 +76,21 @@ pub async fn list(pool: &PgPool) -> DbResult<Vec<PeriodicRow>> {
         .fetch_all(pool)
         .await?)
 }
+
+/// Keeps what a task found for later, over restarts and for other processes.
+pub async fn set_found(pool: &PgPool, id: &str, found: &str) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO periodic_tasks (id, found) VALUES ($1, $2) \
+         ON CONFLICT (id) DO UPDATE SET found = $2",
+    )
+    .bind(id)
+    .bind(found)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn found(pool: &PgPool, id: &str) -> DbResult<Option<String>> {
+    let found = sqlx::query_scalar("SELECT found FROM periodic_tasks WHERE id = $1");
+    Ok(found.bind(id).fetch_optional(pool).await?.flatten())
+}

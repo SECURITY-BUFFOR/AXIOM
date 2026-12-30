@@ -2,7 +2,7 @@
 //! audit log and periodic tasks.
 
 use axiom_core::configuration::ConfigurationService;
-use axiom_core::{AppContext, audit, public_settings, tasks};
+use axiom_core::{AppContext, audit, public_settings, tasks, updates};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -60,8 +60,13 @@ pub async fn healthcheck(State(ctx): State<AppContext>) -> Response {
 pub async fn settings(
     State(ctx): State<AppContext>,
     OptionalAuthUser(auth): OptionalAuthUser,
-) -> Json<Value> {
-    Json(public_settings::build(&ctx, auth.as_ref().map(|a| &a.user)))
+) -> ApiResult<Json<Value>> {
+    let mut settings = public_settings::build(&ctx, auth.as_ref().map(|a| &a.user));
+    // Also while superuser mode is off. Nobody else learns that this server is old.
+    if auth.is_some_and(|a| a.user.is_superuser) {
+        settings["update"] = json!(updates::available(&ctx).await?);
+    }
+    Ok(Json(settings))
 }
 
 pub async fn configuration(

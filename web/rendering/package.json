@@ -1,6 +1,6 @@
 {
   "name": "@axiom/rendering",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "AXIOM report template runtime: runs in headless Chromium, renders a design template against the report data and returns static HTML plus messages.",
   "type": "module",

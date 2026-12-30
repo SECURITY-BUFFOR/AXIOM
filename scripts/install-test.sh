@@ -635,6 +635,10 @@ step "Update"
 [[ -s "$(ls "$work"/three/deploy/backups/*.axiombak)" ]] || fail "the update made no backup"
 request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is lost"
 
+step "It asks GitHub for the newest version"
+asked() { compose three logs axiom-worker 2>&1 | grep -qE 'periodic task check_updates: .*(is the newest version|is out)'; }
+until_true "an answer about the newest version" asked
+
 step "Add the proxy to it, as the guide says"
 export COMPOSE_PROJECT_NAME="$name-three"
 proxy="$work/three/deploy/proxy"

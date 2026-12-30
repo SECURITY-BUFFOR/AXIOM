@@ -4,6 +4,8 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
 ### Interface
 - New look: black, white and one accent, square corners, no shadows. The top bar, navigation and
   project tabs are black in both modes; the page is white in light and black in dark mode. IBM VGA
@@ -198,6 +200,9 @@ All notable changes are listed here. Versions follow [semantic versioning](https
   containers read the folder itself. A sidecar plugin can bring its key (`secret`) and the fingerprint
   of its server's certificate (`pin`) in `plugin.toml`. See
   [Switch plugins on](https://axiom.securitybuffor.com/docs/plugins/installing/).
+- Superusers see an alert when a new version is out, with the command that updates the server. The
+  task `check_updates` asks GitHub once a day and sends nothing about the server; `UPDATE_CHECK=false`
+  in `deploy/app.env` switches it off.
 - `--help` of `deploy/install.sh` and `deploy/update.sh` works from every folder.
 
 ### Documentation

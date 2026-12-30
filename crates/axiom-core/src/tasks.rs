@@ -30,6 +30,8 @@ pub const PERIODIC_TASKS: &[(&str, i64)] = &[
     ),
     ("reset_stale_archive_restores", 3600),
     ("auto_archive_and_delete", 3600),
+    // Last: without a connection it takes a while.
+    ("check_updates", 86_400),
 ];
 
 /// A run that did not finish within this time is considered crashed and may be retried.
@@ -60,6 +62,7 @@ pub async fn run_task(ctx: &AppContext, id: &str) -> Result<String, ApiError> {
         "cleanup_unreferenced_files" => crate::file_cleanup::run(ctx).await?,
         "backup_missing_notification" => crate::backup::notify_if_missing(ctx).await?,
         "reset_stale_archive_restores" => crate::archiving::reset_stale_restores(ctx).await?,
+        "check_updates" => crate::updates::check(ctx).await?,
         "auto_archive_and_delete" => crate::archiving::auto_archive_and_delete(ctx).await?,
         "cleanup_history" => format!(
             "{} history entries thinned out",

@@ -60,6 +60,7 @@ pub mod tarball;
 pub mod tasks;
 pub mod templates;
 pub mod throttle;
+pub mod updates;
 pub mod users;
 
 use std::sync::Arc;

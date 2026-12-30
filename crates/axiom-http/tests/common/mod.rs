@@ -119,6 +119,7 @@ pub async fn context() -> Option<AppContext> {
     settings.allow_insecure_defaults = true;
     settings.encryption_plaintext_fallback = true;
     settings.redis_url = std::env::var("REDIS_URL").ok();
+    settings.update_check_url = None;
     let media =
         std::env::temp_dir().join(format!("axiom-smoke-{}", axiom_crypto::hash::random_hex(4)));
     for a in [

@@ -12,6 +12,8 @@ type Settings = {
   /** The user picked a mode in the account menu (otherwise the instance default applies). */
   themeExplicit: boolean;
   navExpanded: boolean;
+  /** The version whose alert this person has closed. */
+  hiddenUpdate: string;
   reportingSidebarWidth: number;
   notesSidebarWidth: number;
   sidePanelWidth: number;
@@ -30,6 +32,7 @@ const DEFAULTS: Settings = {
   theme: 'system',
   themeExplicit: false,
   navExpanded: false,
+  hiddenUpdate: '',
   reportingSidebarWidth: 300,
   notesSidebarWidth: 300,
   sidePanelWidth: 380,
