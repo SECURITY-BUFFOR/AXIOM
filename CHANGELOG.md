@@ -155,7 +155,7 @@ All notable changes are listed here. Versions follow [semantic versioning](https
   `PLUGIN_PROJECTNUMBER_PREFIX`, `PLUGIN_WEBHOOKS_WEBHOOKS` and `PLUGIN_CUSTOMIZETHEME_CONFIG`
   are read while the new ones are unset. Plugins named by their old id (UUID) in
   `ENABLED_PLUGINS` are not recognised; use the names. `ENABLED_PLUGINS` defaults to
-  `["scanimport","mdexport"]`. See `docs/plugins.md`.
+  `["scanimport","mdexport"]`. See [Switch plugins on](https://axiom.securitybuffor.com/docs/plugins/installing/).
 - New static settings `IMPORT_MAX_ENTRIES`, `IMPORT_MAX_UNPACKED_SIZE` and
   `IMPORT_MAX_JSON_SIZE` limit uploaded archives (designs, templates, projects, notes).
 - `REMOTE_USER_AUTH_ENABLED` and `REMOTE_USER_AUTH_HEADER` can be changed on the settings page.
@@ -204,6 +204,8 @@ All notable changes are listed here. Versions follow [semantic versioning](https
   task `check_updates` asks GitHub once a day and sends nothing about the server; `UPDATE_CHECK=false`
   in `deploy/app.env` switches it off.
 - `--help` of `deploy/install.sh` and `deploy/update.sh` works from every folder.
+- Images for amd64 and arm64 at `ghcr.io/security-buffor/axiom` and `axiom-pdf`. With `--image`, `deploy/install.sh` and
+  `deploy/update.sh` use them instead of building.
 
 ### Documentation
 - The documentation is now at [axiom.securitybuffor.com/docs](https://axiom.securitybuffor.com/docs/). The folder `docs` is gone.
@@ -212,6 +214,8 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 - `scripts/dev.sh` starts the development environment (Postgres, Redis and the PDF renderer in
   Docker, server and worker) with settings in `deploy/dev.env`.
 - `scripts/install-test.sh` tests the installer, the proxy and an update in Docker.
+- `scripts/test.sh` runs the checks and all Rust tests with a database, Redis and PDF service of its own, and GitHub runs it
+  for every change.
 
 ## [1.0.0] - 2026-11-16
 

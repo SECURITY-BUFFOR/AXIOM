@@ -1,0 +1,61 @@
+name: Something does not work
+description: AXIOM does something wrong, or stops
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is public. Leave out findings, names and files of real customers, also in screenshots and logs.
+        Found a vulnerability? Please [report it privately](https://github.com/SECURITY-BUFFOR/AXIOM/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      placeholder: |
+        1. Open …
+        2. Click on …
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Writing a report
+        - PDF or report design
+        - Import or plugin
+        - Accounts or sign-in
+        - AI assistant
+        - REST API
+        - Installation, update or proxy
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In the folder `deploy`, run `docker compose exec axiom axiom --version`.
+      placeholder: axiom 1.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The server's system and Docker version. If it is about the web app, the browser, too.
+      placeholder: Debian 13, Docker 29.1, Firefox 146
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: In the folder `deploy`, run `docker compose logs --tail 50 axiom`. Read it before you paste it.
+      render: text

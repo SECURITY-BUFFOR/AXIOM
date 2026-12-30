@@ -133,7 +133,8 @@ host_fn!(axiom_api_call(user_data: HostState; request: String) -> String {
     };
     let request = b.body(body).map_err(|e| extism::Error::msg(e.to_string()))?;
     let out = block(async move {
-        let res = router.oneshot(request).await.map_err(|e| e.to_string())?;
+        // The router always answers.
+        let Ok(res) = router.oneshot(request).await;
         let status = res.status().as_u16();
         let bytes = http_body_util::BodyExt::collect(res.into_body()).await.map_err(|e| e.to_string())?.to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));

@@ -1,0 +1,140 @@
+name: Release
+
+# Publishes a version: images for amd64 and arm64 at ghcr.io, and a release with the files for an installation.
+#
+#   git tag v1.2.3 && git push origin v1.2.3
+#
+# The version has to be the one in Cargo.toml and have a section in CHANGELOG.md, which becomes the text of the release.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/security-buffor
+
+jobs:
+  version:
+    name: Version and changelog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$(grep -m1 '^version = ' Cargo.toml)" != "version = \"$version\"" ]]; then
+            echo "::error::Cargo.toml has another version than the tag $GITHUB_REF_NAME."
+            exit 1
+          fi
+          awk -v heading="## [$version]" 'index($0, "## [") == 1 { on = index($0, heading) == 1; next } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md says nothing about $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: Images for ${{ matrix.machine }}
+    needs: [version, checks]
+    # Each on a machine of its kind. Emulating the other one takes hours.
+    strategy:
+      matrix:
+        include:
+          - { machine: amd64, runner: ubuntu-24.04 }
+          - { machine: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sign in to ghcr.io
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "${{ github.token }}"
+      # Without a tag: nobody gets them before both machines have theirs.
+      - name: Build and upload
+        run: |
+          docker buildx create --use
+          mkdir digests
+          build() {
+            local name="$1"
+            shift
+            docker buildx build --platform "linux/$MACHINE" --build-arg AXIOM_VERSION="$VERSION" --provenance=false \
+              --output "type=image,name=$REGISTRY/$name,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "$RUNNER_TEMP/$name.json" "$@"
+            jq -er '."containerimage.digest"' "$RUNNER_TEMP/$name.json" > "digests/$name-$MACHINE"
+          }
+          build axiom .
+          build axiom-pdf --file pdf-sidecar/Dockerfile .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.machine }}
+          path: digests
+
+  release:
+    name: Release
+    needs: [version, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+      - name: Sign in to ghcr.io
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "${{ github.token }}"
+      - name: One name for both machines
+        run: |
+          join() {
+            local image="$REGISTRY/$1"
+            docker buildx imagetools create --tag "$image:$VERSION" --tag "$image:latest" \
+              --annotation "index:org.opencontainers.image.description=$2" \
+              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+              "$image@$(cat "digests/$1-amd64")" "$image@$(cat "digests/$1-arm64")"
+          }
+          join axiom "Pentest reporting platform"
+          join axiom-pdf "The PDF service of AXIOM"
+      - name: Files
+        run: |
+          mkdir files
+          # What deploy/install.sh needs for an installation from the images.
+          git archive --prefix="axiom-$VERSION/" --output "files/axiom-$VERSION-deploy.tar.gz" HEAD deploy plugins README.md CHANGELOG.md LICENSE
+          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "AXIOM $VERSION" --notes-file notes.md files/*

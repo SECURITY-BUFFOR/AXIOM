@@ -213,7 +213,16 @@ async fn archive_and_restore_with_two_key_holders() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{archive}");
     let aid = archive["id"].as_str().unwrap().to_string();
-    assert_eq!(archive["key_parts"].as_array().unwrap().len(), 2);
+    // Global archivers get a part of every archive, and another test creates one: ask only for these people.
+    let has_part = |user: &Value| {
+        let parts = archive["key_parts"].as_array().unwrap().iter();
+        parts.filter(|p| p["user"]["id"] == user["id"]).count()
+    };
+    assert_eq!(
+        [&a_self, &b_self, &c_self].map(has_part),
+        [1, 1, 0],
+        "{archive}"
+    );
     assert_eq!(
         a.get(&format!("/api/v1/pentestprojects/{pid}/")).await.0,
         StatusCode::NOT_FOUND

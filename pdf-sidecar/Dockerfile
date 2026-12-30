@@ -4,6 +4,12 @@ COPY pdf-sidecar/fonts.lock pdf-sidecar/fetch_fonts.py /build/
 RUN python /build/fetch_fonts.py /build/fonts.lock /fonts
 
 FROM python:3.12-slim-bookworm
+ARG AXIOM_VERSION=dev
+LABEL org.opencontainers.image.title="AXIOM PDF service" \
+      org.opencontainers.image.description="The PDF service of AXIOM" \
+      org.opencontainers.image.version="${AXIOM_VERSION}" \
+      org.opencontainers.image.source="https://github.com/SECURITY-BUFFOR/AXIOM" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 XDG_CACHE_HOME=/tmp/cache
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 libffi8 libjpeg62-turbo libopenjp2-7 \

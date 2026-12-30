@@ -7,6 +7,8 @@
   <a href="https://axiom.securitybuffor.com/docs/first-report/">Your first report</a>
 </p>
 
+<p align="center"><a href="https://github.com/SECURITY-BUFFOR/AXIOM/actions/workflows/ci.yml"><img src="https://github.com/SECURITY-BUFFOR/AXIOM/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a></p>
+
 AXIOM is a platform for writing pentest reports. It is made for security teams who want their findings, evidence and customer
 data to stay on servers they control.
 
@@ -47,7 +49,7 @@ updates and backups.
 
 AXIOM is written in Rust and Vue and keeps its data in PostgreSQL and Redis. WeasyPrint makes the PDFs.
 [Development](https://axiom.securitybuffor.com/docs/development/) says how to run it on your own machine and how to test it, and
-[CHANGELOG.md](CHANGELOG.md) what has changed.
+[CHANGELOG.md](CHANGELOG.md) what has changed. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report problems and suggest changes.
 
 Found a vulnerability? Please report it privately, as [SECURITY.md](SECURITY.md) says.
 

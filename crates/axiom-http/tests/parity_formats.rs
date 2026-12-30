@@ -100,6 +100,10 @@ fn by_id<'a>(list: &'a Value, id: &Value) -> &'a Value {
         .unwrap_or_else(|| panic!("{id} not in {list}"))
 }
 
+/// An import keeps the ids of findings only while no other project has them. The tests that import the
+/// corpus project therefore take turns, and the one that does not compare ids deletes its copy.
+static CORPUS_PROJECT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 const DESIGN_KEYS: &[&str] = &[
     "name",
     "language",
@@ -130,6 +134,7 @@ fn file_names(v: &Value, key: &str) -> Vec<String> {
 #[ignore = "needs DATABASE_URL"]
 async fn reference_archives_round_trip() {
     let Some(ctx) = context().await else { return };
+    let _turn = CORPUS_PROJECT.lock().await;
     let (name, pw) = create_user(&ctx, true).await;
     let mut c = Client::new(ctx.clone());
     for _ in 0..2 {
@@ -475,6 +480,7 @@ async fn reference_project_renders() {
         eprintln!("skipped: PDF_SIDECAR_URL or pdftotext missing");
         return;
     }
+    let _turn = CORPUS_PROJECT.lock().await;
     let (name, pw) = create_user(&ctx, true).await;
     let mut c = Client::new(ctx.clone());
     for _ in 0..2 {
@@ -502,6 +508,8 @@ async fn reference_project_renders() {
             Some(json!({})),
         )
         .await;
+    let (deleted, _) = c.delete(&format!("/api/v1/pentestprojects/{pid}/")).await;
+    assert_eq!(deleted, StatusCode::NO_CONTENT);
     assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&pdf));
     assert!(pdf.starts_with(b"%PDF-"));
     let dir = std::env::temp_dir().join(format!(

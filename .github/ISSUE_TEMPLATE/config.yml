@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Vulnerability
+    url: https://github.com/SECURITY-BUFFOR/AXIOM/security/advisories/new
+    about: Please report it privately, not as an issue.
+  - name: Documentation
+    url: https://axiom.securitybuffor.com/docs/
+    about: Installation, updates, settings and how to use AXIOM.
