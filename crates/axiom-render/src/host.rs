@@ -426,17 +426,19 @@ impl RenderHost {
     async fn run(&self, job_json: &str, resources: Arc<Resources>, mode: PageMode) -> HtmlResult {
         let started = Instant::now();
         if let Some(reason) = self.unavailable_reason() {
-            return HtmlResult::failure(Message::error(
-                "Render bundle could not be loaded",
-                Some(reason),
+            return HtmlResult::failure(Message::for_administrators(
+                "Report rendering failed",
+                "Reports cannot be made on this server.",
+                &reason,
             ));
         }
         let bundle = match self.bundle_base64() {
             Ok(b) => b,
             Err(e) => {
-                return HtmlResult::failure(Message::error(
-                    "Render bundle could not be loaded",
-                    Some(e),
+                return HtmlResult::failure(Message::for_administrators(
+                    "Report rendering failed",
+                    "Reports cannot be made on this server.",
+                    &e,
                 ));
             }
         };
@@ -450,7 +452,11 @@ impl RenderHost {
         let mut browser = match self.take_browser().await {
             Ok(b) => b,
             Err(e) => {
-                return HtmlResult::failure(Message::error("Report rendering failed", Some(e)));
+                return HtmlResult::failure(Message::for_administrators(
+                    "Report rendering failed",
+                    "The program that lays out reports does not start.",
+                    &e,
+                ));
             }
         };
         browser.uses += 1;
@@ -459,13 +465,7 @@ impl RenderHost {
             bundle,
             mode,
         };
-        let outcome = run_page(
-            &browser,
-            job_json,
-            ctx,
-            self.runtime_limit() + HOST_GRACE,
-        )
-        .await;
+        let outcome = run_page(&browser, job_json, ctx, self.runtime_limit() + HOST_GRACE).await;
         let (mut result, healthy) = match outcome {
             Ok(r) => r,
             Err(PageError { message, healthy }) => (HtmlResult::failure(*message), healthy),
@@ -826,11 +826,7 @@ async fn load_shell(
 }
 
 /// Evaluates an expression in the page and returns its value.
-async fn evaluate(
-    conn: &Connection,
-    session: &str,
-    expression: &str,
-) -> Result<Value, PageError> {
+async fn evaluate(conn: &Connection, session: &str, expression: &str) -> Result<Value, PageError> {
     let mut answer = conn
         .call(
             Some(session),

@@ -44,6 +44,20 @@ impl Message {
         Self::new(Level::Warning, message, details.into())
     }
 
+    /// An error only an administrator can do something about. The details, which can hold
+    /// addresses and paths of the server, go to the log; the reader gets the number of the entry.
+    pub fn for_administrators(message: &str, what: &str, details: &str) -> Self {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let reference = &id[..8];
+        tracing::error!("{message} (reference {reference}): {details}");
+        Self::error(
+            message,
+            format!(
+                "{what} Tell your administrator: the log of the server has the details under the reference {reference}."
+            ),
+        )
+    }
+
     pub fn is_error(&self) -> bool {
         self.level == Level::Error
     }

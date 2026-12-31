@@ -202,6 +202,72 @@ async fn a_storage_fault_is_not_remembered() {
     assert!(works.is_ok() && works.messages.is_empty(), "{works:?}");
 }
 
+/// A program in the place of Chromium.
+fn fake_browser(name: &str, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("axiom-fake-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let browser = dir.join("browser");
+    std::fs::write(&browser, format!("#!/bin/bash\n{script}\n")).unwrap();
+    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755)).unwrap();
+    browser
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_browser_and_the_reader_learn_nothing_about_the_server() {
+    let database = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = database.local_addr().unwrap().port();
+    // It is started twice, the second time without the sandbox of Chromium, like in a container.
+    let browser = fake_browser(
+        "curious",
+        &format!(
+            "cd \"$(dirname \"$0\")\"
+env > own.txt
+tr '\\0' '\\n' > server.txt < /proc/$PPID/environ
+(: < /dev/tcp/127.0.0.1/{port}) 2> /dev/null && echo reached > network.txt || echo refused > network.txt
+echo 'a line of the log' >&2
+exit 1"
+        ),
+    );
+    let host = RenderHost::new(HostConfig {
+        chromium_executable: browser.clone(),
+        script_path: browser.clone(),
+        sidecar_url: None,
+        time_limit: Duration::from_secs(10),
+        concurrency: 1,
+    });
+    let out = host.render_html(&job("<p>x</p>"), no_resources()).await;
+    let read = |name: &str| std::fs::read_to_string(browser.with_file_name(name)).unwrap();
+    // Cargo sets this variable for tests; it stands for DATABASE_URL and the keys.
+    assert!(!read("own.txt").contains("CARGO_MANIFEST_DIR"));
+    assert!(read("own.txt").contains("PATH="));
+    let details = out.messages[0].details.clone().unwrap();
+    assert!(details.contains("administrator"), "{details}");
+    assert!(!details.contains("a line of the log"), "{details}");
+    assert!(!details.contains("axiom-fake"), "{details}");
+    let modules = std::fs::read_to_string("/sys/kernel/security/lsm").unwrap_or_default();
+    if modules.contains("landlock") {
+        assert_eq!(read("server.txt"), "");
+        assert_eq!(read("network.txt"), "refused\n");
+    } else {
+        eprintln!("not checked: this kernel has no Landlock");
+    }
+    std::fs::remove_dir_all(browser.parent().unwrap()).unwrap();
+}
+
+/// In many containers Chromium starts only without its sandbox.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reports_are_made_without_the_sandbox_of_chromium() {
+    let Some(mut cfg) = config(None) else { return };
+    let real = cfg.chromium_executable.display();
+    let script = format!("[[ \" $* \" == *' --no-sandbox '* ]] || exit 1\nexec {real} \"$@\"");
+    cfg.chromium_executable = fake_browser("no-sandbox", &script);
+    let dir = cfg.chromium_executable.parent().unwrap().to_path_buf();
+    let host = RenderHost::new(cfg);
+    assert_works(&host).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Keeps the page busy for some seconds.
 fn slow_job(label: &str, seconds: f32) -> Job {
     let ms = (seconds * 1000.0) as u32;
