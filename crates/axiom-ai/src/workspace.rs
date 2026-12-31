@@ -9,7 +9,7 @@
 //! The note titled [`INSTRUCTIONS_TITLE`] (top level) and its sub-notes are project
 //! instructions for the assistant (see `briefing`); they are not part of the notes shown here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use axiom_core::access::Caller;
@@ -27,6 +27,11 @@ use crate::yaml::to_yaml;
 
 /// Title of the top-level project note that holds instructions for the assistant.
 pub const INSTRUCTIONS_TITLE: &str = "Assistant instructions";
+
+/// Whether a top-level note with this title holds the instructions.
+pub fn is_instructions_title(title: &str) -> bool {
+    title.trim().eq_ignore_ascii_case(INSTRUCTIONS_TITLE)
+}
 
 /// A reference to an object of the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,11 +85,26 @@ pub struct Instructions {
 }
 
 impl Instructions {
-    /// Ids of the root and every guide (not visible as notes, not writable by the agent).
-    pub fn ids(&self) -> HashSet<Uuid> {
-        std::iter::once(self.root.id())
-            .chain(self.guides.iter().map(Note::id))
-            .collect()
+    /// The text of the note and the list of the guides. `None` when there is nothing in them.
+    pub fn document(&self) -> Option<String> {
+        let text = self.root.text.trim();
+        if text.is_empty() && self.guides.is_empty() {
+            return None;
+        }
+        let mut out = format!(
+            "Project note \"{INSTRUCTIONS_TITLE}\", written by the project team:\n{}\n",
+            if text.is_empty() { "(empty)" } else { text }
+        );
+        if !self.guides.is_empty() {
+            out.push_str("\nGuides (read one by its title when it fits the task):\n");
+        }
+        for g in &self.guides {
+            let _ = match first_line(&g.text) {
+                line if line.is_empty() => writeln!(out, "* \"{}\"", g.title),
+                line => writeln!(out, "* \"{}\": {line}", g.title),
+            };
+        }
+        Some(out)
     }
 
     /// A guide by title (case-insensitive) or id.
@@ -122,9 +142,7 @@ pub fn split_notes(all: Vec<Note>) -> (Vec<Note>, Option<Instructions>) {
     let ordered = notes::tree_order(all);
     let Some(root) = ordered
         .iter()
-        .find(|n| {
-            n.row.parent_id.is_none() && n.title.trim().eq_ignore_ascii_case(INSTRUCTIONS_TITLE)
-        })
+        .find(|n| n.row.parent_id.is_none() && is_instructions_title(&n.title))
         .cloned()
     else {
         return (ordered, None);

@@ -16,7 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::briefing;
+use crate::briefing::{self, Setup};
 use crate::config::{self, ModelConfig};
 use crate::live;
 use crate::llm::{self, Delta, LlmRequest, Stop};
@@ -30,6 +30,8 @@ pub const MAX_STEPS: usize = 60;
 /// Model calls of one helper.
 const HELPER_STEPS: usize = 20;
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(15);
+const DECLINED: &str = "The model declined to answer this message. The message is left out of \
+    what the model gets, so you can go on with another one.";
 
 /// The HTTP client for model APIs (one per process).
 pub fn http() -> &'static reqwest::Client {
@@ -46,6 +48,7 @@ pub struct RunPlan {
     pub run_id: Uuid,
     pub mode: Mode,
     pub model: ModelConfig,
+    pub setup: Setup,
 }
 
 enum End {
@@ -146,7 +149,8 @@ async fn finish(plan: &RunPlan, end: End) {
     }
 }
 
-/// Streams model output as `text` events (deltas that arrive together are merged).
+/// Streams model output as `text` events (deltas that arrive together are merged). True when
+/// there was any.
 async fn forward(
     ctx: AppContext,
     thread: Uuid,
@@ -154,7 +158,8 @@ async fn forward(
     msg_id: String,
     timestamp: String,
     mut rx: mpsc::UnboundedReceiver<Delta>,
-) {
+) -> bool {
+    let mut any = false;
     while let Some(first) = rx.recv().await {
         let (mut text, mut reasoning) = (String::new(), String::new());
         let mut add = |d: Delta| match d {
@@ -173,12 +178,13 @@ async fn forward(
             content["reasoning"] = json!(reasoning);
         }
         live::emit(&ctx, thread, run_id, "text", content).await;
+        any = true;
     }
+    any
 }
 
 fn stop_problem(stop: &Stop, has_text: bool) -> Option<String> {
     match stop {
-        Stop::Refusal => Some("The model declined to answer this request.".into()),
         Stop::MaxTokens => {
             Some("The answer was cut off because it reached the model's output limit.".into())
         }
@@ -191,35 +197,25 @@ fn stop_problem(stop: &Stop, has_text: bool) -> Option<String> {
 async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, axiom_core::ApiError> {
     let ctx = &plan.ctx;
     let budget = Budget::new(MAX_STEPS);
-    let vision = config::vision_for(ctx, &plan.model).is_some();
     let view = ProjectView::new(ctx, &plan.caller, plan.project_id);
     loop {
         if cancel.is_cancelled() {
             return Ok(End::Stopped);
         }
-        // Read again each step: permissions, instructions and the project may change.
-        let (system, guides) = match briefing::prompt_for(&view, plan.mode, vision).await {
-            Ok(x) => x,
-            Err(e) => {
-                return Ok(End::Failed(format!(
-                    "The project cannot be read any more: {}",
-                    e.message()
-                )));
-            }
-        };
+        // Looked up again each step: the user can lose the project meanwhile.
+        if let Err(e) = view.project().await {
+            return Ok(End::Failed(format!(
+                "The project cannot be read any more: {}",
+                e.message()
+            )));
+        }
         if !budget.take() {
             return Ok(End::Failed(format!(
                 "The assistant stopped after {} steps. Send a message to let it continue.",
                 budget.max()
             )));
         }
-        let history = store::messages(ctx, plan.thread_id).await?;
-        let tools = toolbox::specs(Offer {
-            mode: plan.mode,
-            helper: false,
-            vision,
-            guides,
-        });
+        let history = message::without_declined(store::messages(ctx, plan.thread_id).await?);
         let mut reply = Msg::new(Role::Assistant, "");
         let (tx, rx) = mpsc::unbounded_channel();
         let fwd = tokio::spawn(forward(
@@ -231,9 +227,9 @@ async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, axiom_
             rx,
         ));
         let req = LlmRequest {
-            system: &system,
+            system: &plan.setup.system,
             messages: &history,
-            tools: &tools,
+            tools: &plan.setup.tools,
             images: &[],
         };
         let res = tokio::select! {
@@ -241,7 +237,7 @@ async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, axiom_
             _ = cancel.cancelled() => None,
         };
         drop(tx);
-        let _ = fwd.await;
+        let streamed = fwd.await.unwrap_or_default();
         let r = match res {
             None => return Ok(End::Stopped),
             Some(Err(e)) => {
@@ -251,6 +247,22 @@ async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, axiom_
             }
             Some(Ok(r)) => r,
         };
+        if r.stop == Stop::Refusal {
+            // It can decline in the middle of an answer: no call of it is carried out.
+            store::append(ctx, plan.thread_id, &Msg::new(Role::Declined, "")).await?;
+            if streamed {
+                live::emit(
+                    ctx,
+                    plan.thread_id,
+                    plan.run_id,
+                    "text",
+                    json!({"id": reply.id, "role": "assistant", "timestamp": reply.timestamp,
+                           "text": "", "reasoning": "", "replace": true}),
+                )
+                .await;
+            }
+            return Ok(End::Failed(DECLINED.into()));
+        }
         reply.text = r.text;
         reply.reasoning = r.reasoning;
         reply.tool_calls = r.tool_calls;
@@ -349,23 +361,11 @@ async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, axiom_
 /// A helper run (the `delegate` tool): fresh context, reading tools only, nothing stored but
 /// its final answer (which becomes the tool result).
 pub async fn run_helper(env: &Env<'_>, task: &str) -> Result<String, String> {
-    let view = env.view();
-    let p = view
-        .project()
-        .await
-        .map_err(|e| format!("The project cannot be read: {}", e.message()))?;
     let vision = config::vision_for(env.ctx, env.model).is_some();
-    let guides = view
-        .instructions()
-        .await
-        .map_err(|e| e.message())?
-        .is_some_and(|i| !i.guides.is_empty());
-    let system = briefing::helper_prompt(&p.name, &p.row.language, vision);
+    let system = briefing::helper_prompt(vision);
     let tools = toolbox::specs(Offer {
-        mode: env.mode,
         helper: true,
         vision,
-        guides,
     });
     let helper_env = Env {
         ctx: env.ctx,
@@ -396,6 +396,9 @@ pub async fn run_helper(env: &Env<'_>, task: &str) -> Result<String, String> {
             r = llm::complete(http(), env.model, &req, &tx) => r.map_err(|e| format!("The helper's model call failed: {e}"))?,
             _ = env.cancel.cancelled() => return Err("Cancelled.".into()),
         };
+        if r.stop == Stop::Refusal {
+            return Err("The model declined this task.".into());
+        }
         let mut a = Msg::new(Role::Assistant, r.text);
         a.reasoning = r.reasoning;
         a.tool_calls = r.tool_calls;

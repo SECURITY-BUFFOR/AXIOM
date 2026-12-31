@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use crate::briefing::{self, Setup};
 use crate::config::{self, ModelConfig};
 use crate::engine::{self, RunPlan};
 use crate::live;
@@ -274,7 +275,7 @@ pub async fn start(
 
     // Answers must match the open questions.
     let history = match &existing {
-        Some(t) => store::messages(ctx, t.id()).await?,
+        Some(t) => message::without_declined(store::messages(ctx, t.id()).await?),
         None => Vec::new(),
     };
     let open: Vec<String> = match &existing {
@@ -333,7 +334,9 @@ pub async fn start(
         )
         .await?;
     }
-    if let Err(e) = record_input(ctx, caller, &thread, &history, &req, project_id).await {
+    let setup = Setup::current(ctx, &model);
+    let view = ProjectView::new(ctx, caller, project_id);
+    if let Err(e) = record_input(&view, &thread, &history, &req, mode, &setup).await {
         let _ =
             store::finish_run(ctx, thread.id(), run_id, store::FAILED, Some(&e.message())).await;
         return Err(e);
@@ -347,20 +350,22 @@ pub async fn start(
         run_id,
         mode,
         model,
+        setup,
     });
     Ok(json!({"thread_id": thread.id(), "run_id": run_id}))
 }
 
-/// Stores the answers (as results of the question calls) and the new messages (each after a
-/// situation block). Questions left open by a new message are closed as unanswered.
+/// Stores the answers (as results of the question calls) and the new messages after a situation
+/// block. Questions left open by a new message are closed as unanswered.
 async fn record_input(
-    ctx: &AppContext,
-    caller: &Caller,
+    view: &ProjectView<'_>,
     thread: &Thread,
     history: &[Msg],
     req: &StartRequest,
-    project_id: Uuid,
+    mode: Mode,
+    setup: &Setup,
 ) -> Result<(), ApiError> {
+    let ctx = view.ctx;
     let open = if thread.row.run_state == store::INTERRUPTED {
         message::interrupts(history)
     } else {
@@ -398,13 +403,17 @@ async fn record_input(
         )
         .await?;
     }
-    if !req.messages.is_empty() {
-        let view = ProjectView::new(ctx, caller, project_id);
-        let situation = crate::briefing::situation(&view, req.context.as_ref()).await;
+    // The settings or AXIOM itself changed since the last run (or this chat is new).
+    let known = history.iter().rev().find(|m| m.role == Role::Setup);
+    if known.is_none_or(|m| m.text != setup.text()) {
+        store::append(ctx, thread.id(), &Msg::new(Role::Setup, setup.text())).await?;
+    }
+    if !req.messages.is_empty() || mode != thread.mode() {
+        let situation = briefing::situation(view, mode, req.context.as_ref(), history).await?;
         store::append(ctx, thread.id(), &Msg::new(Role::Context, situation)).await?;
-        for m in &req.messages {
-            store::append(ctx, thread.id(), &Msg::new(Role::User, m.clone())).await?;
-        }
+    }
+    for m in &req.messages {
+        store::append(ctx, thread.id(), &Msg::new(Role::User, m.clone())).await?;
     }
     Ok(())
 }

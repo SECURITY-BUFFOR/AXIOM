@@ -163,6 +163,8 @@ fn role_name(role: Role) -> &'static str {
         Role::Assistant => "assistant",
         Role::Tool => "tool",
         Role::Context => "context",
+        Role::Setup => "setup",
+        Role::Declined => "declined",
     }
 }
 

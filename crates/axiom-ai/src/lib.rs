@@ -7,7 +7,7 @@
 //! * [`toolbox`]: the tools the model can call and their implementation.
 //! * [`workspace`]: how the project is shown to the model (item references, outline, item
 //!   documents, search).
-//! * [`briefing`]: the system prompt, project instructions and the per-message context block.
+//! * [`briefing`]: the system prompt and the situation block before a message.
 //! * [`live`]: run events on the collaboration bus and the server-sent event stream.
 //! * [`store`]: threads and messages in the database (sealed).
 //! * model adapters: [`llm`], [`config`], [`message`], [`yaml`].

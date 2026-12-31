@@ -10,8 +10,13 @@ pub enum Role {
     User,
     Assistant,
     Tool,
-    /// Project context injected before a user message; sent as user text, hidden in the UI.
+    /// Situation block before a user message; sent as user text, hidden in the UI.
     Context,
+    /// From here on the model works with another system prompt or other tools (the text says
+    /// which). Thoughts from before belong to the earlier ones and are not sent any more.
+    Setup,
+    /// The model declined to answer the last user message (see [`without_declined`]).
+    Declined,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,9 +59,6 @@ pub struct Msg {
     pub raw: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw_provider: Option<String>,
-    /// Name of the subagent that produced this message (nested runs).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subagent: Option<String>,
 }
 
 pub fn now() -> String {
@@ -75,7 +77,6 @@ impl Msg {
             tool_result: None,
             raw: None,
             raw_provider: None,
-            subagent: None,
         }
     }
 
@@ -85,6 +86,26 @@ impl Msg {
         m.tool_result = Some(result);
         m
     }
+}
+
+/// What the model gets of a chat. A message that it declined is left out, with its situation
+/// block and all that followed: while it stays, the model declines every later message too.
+pub fn without_declined(messages: Vec<Msg>) -> Vec<Msg> {
+    let mut out: Vec<Msg> = Vec::new();
+    for m in messages {
+        if m.role != Role::Declined {
+            out.push(m);
+            continue;
+        }
+        let mut asked = false;
+        while let Some(last) = out.pop() {
+            asked |= last.role == Role::User;
+            if asked && last.role == Role::Context {
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Tool calls of an assistant message paired with their results (`None` while open).
@@ -134,7 +155,7 @@ pub fn history(messages: &[Msg]) -> Vec<Value> {
                     out.push(tool_entry(m, c, tool_results(&messages[i..], c)));
                 }
             }
-            Role::Tool | Role::Context => {}
+            Role::Tool | Role::Context | Role::Setup | Role::Declined => {}
         }
     }
     out
@@ -151,9 +172,6 @@ pub fn text_entry(m: &Msg) -> Value {
     }
     if !m.reasoning.is_empty() {
         v["reasoning"] = json!(m.reasoning);
-    }
-    if let Some(s) = &m.subagent {
-        v["subagent"] = json!(s);
     }
     v
 }

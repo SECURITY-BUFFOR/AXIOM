@@ -57,7 +57,7 @@ pub fn messages(system: &str, messages: &[Msg], images: &[super::Image]) -> Vec<
                     out.push(json!({"role": "tool", "tool_call_id": call.id, "content": content}));
                 }
             }
-            Role::Tool => {}
+            Role::Tool | Role::Setup | Role::Declined => {}
         }
     }
     out
