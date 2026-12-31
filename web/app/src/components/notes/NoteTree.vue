@@ -93,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import type { CollabClientInfo, Note } from '@/api/types';
 import { isNoteCollapsed, setNoteCollapsed, uiSettings } from '@/stores/settings';
 import CollabAvatars from '@/components/CollabAvatars.vue';
@@ -209,9 +209,13 @@ async function openMenu(id: string) {
   const button = rowEls.get(id)?.querySelector<HTMLElement>('.note-menu');
   if (!button) return;
   button.click();
-  await nextTick();
-  await new Promise(requestAnimationFrame);
-  document.getElementById(button.getAttribute('aria-owns') ?? '')?.querySelector<HTMLElement>('.v-list-item')?.focus();
+  // The menu takes a few frames to appear, and only then takes the focus.
+  for (let i = 0; i < 20; i++) {
+    await new Promise(requestAnimationFrame);
+    const first = document.getElementById(button.getAttribute('aria-owns') ?? '')?.querySelector<HTMLElement>('.v-list-item');
+    first?.focus();
+    if (first && document.activeElement === first) return;
+  }
 }
 function focusRow(id: string | undefined) {
   if (!id) return;

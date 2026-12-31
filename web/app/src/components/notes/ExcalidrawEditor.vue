@@ -124,8 +124,13 @@ function connect() {
     if (msg.type === 'collab.init') {
       connected = true;
       failures = 0;
+      const refused = !msg.permissions?.write && unsaved().length > 0;
       canWrite.value = !!msg.permissions?.write;
       receive(msg.elements as El[]);
+      if (refused) {
+        excalidrawApi?.updateScene({ elements: msg.elements });
+        toast.push('This drawing cannot be changed any more. Your last changes were not saved.', 'warning');
+      }
       await mount();
       if (socket !== ws) return;
       state.value = 'ready';
