@@ -39,6 +39,16 @@ function cookie(name: string): string | undefined {
     ?.slice(name.length + 1);
 }
 
+let signedOut = () => {};
+/** `then` is called when the server no longer knows who is there. */
+export const whenSignedOut = (then: () => void) => (signedOut = then);
+/** The error for an answer that is one. */
+export function refused(status: number, data: unknown): ApiError {
+  const error = new ApiError(status, data);
+  if (error.code === 'not_authenticated') signedOut();
+  return error;
+}
+
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 async function parse(res: Response): Promise<unknown> {
@@ -61,7 +71,7 @@ export async function api<T = unknown>(method: Method, path: string, body?: unkn
   }
   const res = await fetch(path, { ...init, method, headers, body: payload, credentials: 'same-origin' });
   const data = await parse(res);
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw refused(res.status, data);
   return data as T;
 }
 
@@ -73,7 +83,7 @@ export async function apiBlob(method: Method, path: string, body?: unknown): Pro
     payload = JSON.stringify(body);
   }
   const res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' });
-  if (!res.ok) throw new ApiError(res.status, await parse(res));
+  if (!res.ok) throw refused(res.status, await parse(res));
   const cd = res.headers.get('content-disposition') || '';
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);
   return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : null };
@@ -137,7 +147,7 @@ export function apiUpload<T = unknown>(path: string, form: FormData, onProgress?
         /* not JSON */
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
-      else reject(new ApiError(xhr.status, data));
+      else reject(refused(xhr.status, data));
     };
     xhr.onerror = () => reject(new ApiError(0, null, 'Network error'));
     xhr.onabort = () => reject(new ApiError(0, null, 'Upload cancelled'));

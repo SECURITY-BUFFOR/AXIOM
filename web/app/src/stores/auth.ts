@@ -7,6 +7,8 @@ export const useAuthStore = defineStore('auth', {
     user: null as User | null,
     settings: null as ApiSettings | null,
     loaded: false,
+    /** The session has ended, and the page is still open. */
+    ended: false,
   }),
   getters: {
     loggedIn: (s) => !!s.user,
@@ -35,9 +37,12 @@ export const useAuthStore = defineStore('auth', {
     async fetchSettings() {
       this.settings = await api<ApiSettings>('GET', '/api/public/utils/settings/');
     },
+    async refresh() {
+      this.user = await api<User>('GET', '/api/v1/pentestusers/self/');
+    },
     async fetchUser() {
       try {
-        this.user = await api<User>('GET', '/api/v1/pentestusers/self/');
+        await this.refresh();
       } catch {
         this.user = null;
       }
@@ -68,6 +73,7 @@ export const useAuthStore = defineStore('auth', {
       return api<LoginResponse>('POST', '/api/v1/auth/login/change-password/', { password });
     },
     async finishLogin() {
+      this.ended = false;
       await this.fetchUser();
       await this.fetchSettings();
     },

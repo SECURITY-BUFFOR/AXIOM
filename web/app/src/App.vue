@@ -34,6 +34,7 @@
         <user-menu class="mr-2" />
       </v-app-bar>
       <update-bar />
+      <signed-out />
 
       <v-navigation-drawer
         v-model="drawer"
@@ -86,6 +87,7 @@ import { appBar, type Crumb } from '@/stores/appbar';
 import { initialTheme, uiSettings } from '@/stores/settings';
 import ToastQueue from '@/components/ToastQueue.vue';
 import NotificationBell from '@/components/NotificationBell.vue';
+import SignedOut from '@/components/shell/SignedOut.vue';
 import UpdateBar from '@/components/shell/UpdateBar.vue';
 import UserMenu from '@/components/shell/UserMenu.vue';
 import AxiomMark from '@/components/shell/AxiomMark.vue';
@@ -97,7 +99,8 @@ const route = useRoute();
 const theme = useTheme();
 const { smAndDown: mobile } = useDisplay();
 
-const showShell = computed(() => auth.loggedIn && !route.meta.public && !route.meta.bare);
+/** Only with a page: before there is one, nobody knows where to come back to. */
+const showShell = computed(() => auth.loggedIn && route.matched.length > 0 && !route.meta.public && !route.meta.bare);
 const drawer = ref(!mobile.value);
 const railMode = computed(() => !mobile.value && !uiSettings.navExpanded);
 const navOpen = computed(() => (mobile.value ? drawer.value : uiSettings.navExpanded));

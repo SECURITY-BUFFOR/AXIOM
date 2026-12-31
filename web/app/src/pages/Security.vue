@@ -97,12 +97,12 @@
           </template>
           <template v-else>
             <p class="mb-2">Copy the token now. It is shown only once.</p>
-            <v-text-field :model-value="createdToken" readonly class="mono" append-inner-icon="mdi-content-copy" @click:append-inner="copyToken" />
+            <v-text-field :model-value="createdToken" readonly class="mono" append-inner-icon="mdi-content-copy" @click:append-inner="copy(createdToken)" />
           </template>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="closeToken">{{ createdToken ? 'Done' : 'Cancel' }}</v-btn>
+          <v-btn variant="text" @click="tokenDialog = false">{{ createdToken ? 'Done' : 'Cancel' }}</v-btn>
           <v-btn v-if="!createdToken" color="primary" :disabled="!tokenName" :loading="busy" @click="createToken">Create</v-btn>
         </v-card-actions>
       </v-card>
@@ -111,10 +111,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { api } from '@/api/client';
 import { createCredential, webauthnSupported } from '@/util/webauthn';
 import type { ApiToken, MfaMethod } from '@/api/types';
+import { useCopy } from '@/composables/copy';
 import { useReauth } from '@/composables/reauth';
 import { useToastStore } from '@/stores/toast';
 import { relative } from '@/util/format';
@@ -222,16 +223,9 @@ async function createToken() {
     await load();
   }
 }
-function copyToken() {
-  void navigator.clipboard.writeText(createdToken.value);
-  toast.success('Copied');
-}
-function closeToken() {
-  tokenDialog.value = false;
-  createdToken.value = '';
-  tokenName.value = '';
-  tokenExpire.value = '';
-}
+const copy = useCopy('token');
+// However it was closed: a token is shown once.
+watch(tokenDialog, () => ([createdToken.value, tokenName.value, tokenExpire.value] = ['', '', '']));
 async function deleteToken(t: ApiToken) {
   const r = await guarded(() => api('DELETE', `/api/v1/pentestusers/self/apitokens/${t.id}/`));
   if (r !== undefined) await load();

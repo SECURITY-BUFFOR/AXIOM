@@ -18,7 +18,7 @@
         <v-btn color="primary" block :loading="busy" prepend-icon="mdi-usb-flash-drive" @click="submitFido2">Use security key</v-btn>
       </template>
       <template v-else>
-        <v-text-field v-model="code" label="Code" autocomplete="one-time-code" inputmode="numeric" autofocus class="mb-4" />
+        <v-text-field v-model="code" label="Code" autocomplete="one-time-code" :inputmode="selectedMfa?.method_type === 'backup' ? 'text' : 'numeric'" autofocus class="mb-4" />
         <v-btn type="submit" color="primary" block :loading="busy">Verify</v-btn>
       </template>
       <v-btn variant="text" block class="mt-2" @click="reset">Back</v-btn>
