@@ -685,7 +685,7 @@ async fn designs_projects_findings_templates_flow() {
     let (status, _) = c
         .post(
             &format!("/api/v1/pentestusers/{plain_id}/reset-password/"),
-            json!({"password": "Another-Pw-2!"}),
+            json!({"password": "Another-Pw-2!", "must_change_password": false}),
         )
         .await;
     assert_eq!(status, StatusCode::OK);

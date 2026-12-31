@@ -109,8 +109,8 @@ async fn archive_and_restore_with_two_key_holders() {
             .0,
         StatusCode::OK
     );
-    let mut b = login(&ctx, &b_name, &b_pw).await;
-    let mut c = login(&ctx, &c_name, &c_pw).await;
+    let mut b = confirmed(&ctx, &b_name, &b_pw).await;
+    let mut c = confirmed(&ctx, &c_name, &c_pw).await;
     let (_, a_self) = a.get("/api/v1/pentestusers/self/").await;
     let (_, b_self) = b.get("/api/v1/pentestusers/self/").await;
     let (_, c_self) = c.get("/api/v1/pentestusers/self/").await;
@@ -399,8 +399,8 @@ async fn restore_is_not_an_import() {
     }
     a.post("/api/v1/pentestusers/self/admin/enable/", json!({}))
         .await;
-    let mut g = login(&ctx, &g_name, &g_pw).await;
-    let mut r = login(&ctx, &r_name, &r_pw).await;
+    let mut g = confirmed(&ctx, &g_name, &g_pw).await;
+    let mut r = confirmed(&ctx, &r_name, &r_pw).await;
     let (_, a_self) = a.get("/api/v1/pentestusers/self/").await;
     let (_, g_self) = g.get("/api/v1/pentestusers/self/").await;
     let (_, r_self) = r.get("/api/v1/pentestusers/self/").await;

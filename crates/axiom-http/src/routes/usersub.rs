@@ -333,10 +333,14 @@ pub async fn identity_create(
 pub async fn identity_delete(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     Path((uid, id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
     let target = path_user(&ctx, &auth, &uid).await?;
     require_identity_admin(&auth, &target)?;
+    if is_self(&auth, &target) {
+        require_confirmed_identity(&ctx, &auth, &session).await?;
+    }
     identities::delete(&ctx, &target, parse_id(&id)?, &auth.user).await?;
     Ok(no_content())
 }
@@ -349,6 +353,19 @@ fn require_key_reader(auth: &AuthUser, target: &User) -> Result<(), ApiError> {
     } else {
         Err(ApiError::denied())
     }
+}
+
+/// Whoever holds such a key can open archives, so changes need a confirmed identity.
+async fn key_owner(
+    ctx: &AppContext,
+    auth: &AuthUser,
+    uid: &str,
+    session: &Session,
+) -> Result<User, ApiError> {
+    let target = path_user(ctx, auth, uid).await?;
+    require_owner(auth, &target)?;
+    require_confirmed_identity(ctx, auth, session).await?;
+    Ok(target)
 }
 
 pub async fn publickey_list(
@@ -379,8 +396,7 @@ pub async fn publickey_register_begin(
     Path(uid): Path<String>,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Json<Value>> {
-    let target = path_user(&ctx, &auth, &uid).await?;
-    require_owner(&auth, &target)?;
+    key_owner(&ctx, &auth, &uid, &session).await?;
     let name = optional_str(&body, "name")?.unwrap_or_default();
     let key = required_str(&body, "public_key")?;
     let mut s = session.0.lock().await;
@@ -394,8 +410,7 @@ pub async fn publickey_register_complete(
     Path(uid): Path<String>,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Response> {
-    let target = path_user(&ctx, &auth, &uid).await?;
-    require_owner(&auth, &target)?;
+    let target = key_owner(&ctx, &auth, &uid, &session).await?;
     let verification = required_str(&body, "verification")?;
     let mut s = session.0.lock().await;
     let key = public_keys::register_complete(&ctx, &mut s, &target, &verification).await?;
@@ -405,11 +420,11 @@ pub async fn publickey_register_complete(
 pub async fn publickey_update(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     Path((uid, id)): Path<(String, String)>,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Json<Value>> {
-    let target = path_user(&ctx, &auth, &uid).await?;
-    require_owner(&auth, &target)?;
+    let target = key_owner(&ctx, &auth, &uid, &session).await?;
     let name = optional_str(&body, "name")?;
     let enabled = optional_bool(&body, "enabled")?;
     Ok(Json(
@@ -420,10 +435,10 @@ pub async fn publickey_update(
 pub async fn publickey_delete(
     State(ctx): State<AppContext>,
     auth: AuthUser,
+    session: Session,
     Path((uid, id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
-    let target = path_user(&ctx, &auth, &uid).await?;
-    require_owner(&auth, &target)?;
+    let target = key_owner(&ctx, &auth, &uid, &session).await?;
     public_keys::delete(&ctx, &target, parse_id(&id)?).await?;
     Ok(no_content())
 }
