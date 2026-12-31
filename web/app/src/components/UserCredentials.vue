@@ -3,7 +3,7 @@
     <div class="text-subtitle-1 mb-2">Sign-in methods</div>
 
     <div class="text-body-2 font-weight-medium mt-2">Second factors</div>
-    <v-table v-if="mfa.length" density="compact">
+    <v-table v-if="mfa?.length" density="compact">
       <tbody>
         <tr v-for="m in mfa" :key="m.id">
           <td>{{ m.name }}</td>
@@ -12,10 +12,11 @@
         </tr>
       </tbody>
     </v-table>
-    <div v-else class="muted text-body-2">None</div>
+    <p v-else-if="mfa === null" class="text-error text-body-2" role="alert">{{ UNREAD }}</p>
+    <div v-else-if="mfa" class="muted text-body-2">None</div>
 
     <div class="text-body-2 font-weight-medium mt-4">API tokens</div>
-    <v-table v-if="tokens.length" density="compact">
+    <v-table v-if="tokens?.length" density="compact">
       <tbody>
         <tr v-for="t in tokens" :key="t.id">
           <td>{{ t.name }}</td>
@@ -24,10 +25,11 @@
         </tr>
       </tbody>
     </v-table>
-    <div v-else class="muted text-body-2">None</div>
+    <p v-else-if="tokens === null" class="text-error text-body-2" role="alert">{{ UNREAD }}</p>
+    <div v-else-if="tokens" class="muted text-body-2">None</div>
 
     <div class="text-body-2 font-weight-medium mt-4">Single sign-on identities</div>
-    <v-table v-if="identities.length" density="compact">
+    <v-table v-if="identities?.length" density="compact">
       <tbody>
         <tr v-for="i in identities" :key="i.id">
           <td>{{ i.provider }}</td>
@@ -36,7 +38,8 @@
         </tr>
       </tbody>
     </v-table>
-    <div v-else class="muted text-body-2">None</div>
+    <p v-else-if="identities === null" class="text-error text-body-2" role="alert">{{ UNREAD }}</p>
+    <div v-else-if="identities" class="muted text-body-2">None</div>
     <v-form v-if="canChange" class="d-flex ga-2 mt-2" @submit.prevent="addIdentity">
       <v-combobox v-model="provider" :items="providerIds" label="Provider" density="compact" hide-details style="max-width: 200px" />
       <v-text-field v-model="identifier" label="Identifier (e.g. email)" density="compact" hide-details />
@@ -50,16 +53,17 @@ import { computed, onMounted, ref } from 'vue';
 import { api } from '@/api/client';
 import { useReauth } from '@/composables/reauth';
 import { useAuthStore } from '@/stores/auth';
-import { useToastStore } from '@/stores/toast';
 
 const props = defineProps<{ userId: string; isSuperuser: boolean }>();
 const auth = useAuthStore();
-const toast = useToastStore();
 const guarded = useReauth();
 type Row = Record<string, any>;
-const mfa = ref<Row[]>([]);
-const tokens = ref<Row[]>([]);
-const identities = ref<Row[]>([]);
+/** `null` when it could not be read, and nothing until that is known. */
+type Rows = Row[] | null;
+const mfa = ref<Rows>();
+const tokens = ref<Rows>();
+const identities = ref<Rows>();
+const UNREAD = 'AXIOM could not read them, so there may be some. Load the page again.';
 const provider = ref('');
 const identifier = ref('');
 // User managers cannot change superusers.
@@ -68,16 +72,11 @@ const providerIds = computed(() => (auth.settings?.auth_providers ?? []).map((p:
 const base = computed(() => `/api/v1/pentestusers/${props.userId}`);
 
 async function load() {
-  const get = (p: string) => api<Row[] | { results: Row[] }>('GET', `${base.value}/${p}/`).then((r) => (Array.isArray(r) ? r : r.results)).catch(() => []);
+  const get = (p: string) => api<Row[] | { results: Row[] }>('GET', `${base.value}/${p}/`).then((r) => (Array.isArray(r) ? r : r.results)).catch(() => null);
   [mfa.value, tokens.value, identities.value] = await Promise.all([get('mfa'), get('apitokens'), get('identities')]);
 }
 async function del(path: string) {
-  try {
-    await api('DELETE', `${base.value}/${path}/`);
-    await load();
-  } catch (e) {
-    toast.error(e);
-  }
+  if ((await guarded(() => api('DELETE', `${base.value}/${path}/`))) !== undefined) await load();
 }
 async function addIdentity() {
   const done = await guarded(() => api('POST', `${base.value}/identities/`, { provider: provider.value, identifier: identifier.value }));

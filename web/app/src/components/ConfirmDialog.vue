@@ -19,17 +19,22 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { useToastStore } from '@/stores/toast';
+
 const props = defineProps<{ title: string; text?: string; buttonText?: string; color?: string; confirmInput?: string; action: () => Promise<unknown> | unknown }>();
+const toast = useToastStore();
 const open = ref(false);
 const busy = ref(false);
 const typed = ref('');
+watch(open, () => (typed.value = ''));
 async function confirm() {
   busy.value = true;
   try {
     await props.action();
     open.value = false;
-    typed.value = '';
+  } catch (e) {
+    toast.error(e);
   } finally {
     busy.value = false;
   }

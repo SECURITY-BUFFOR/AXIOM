@@ -39,7 +39,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client';
 import type { User } from '@/api/types';
@@ -63,34 +63,47 @@ const isNew = computed(() => route.name === 'user-new');
 const userId = computed(() => String(route.params.userId || ''));
 const isOwn = computed(() => !isNew.value && userId.value === auth.user?.id);
 const canManage = computed(() => auth.can.userManager || auth.can.admin);
-const form = ref<Form>({ username: '', email: '', is_active: true, is_superuser: false, is_project_admin: false, is_designer: false, is_template_editor: false, is_user_manager: false, is_guest: false, is_system_user: false, is_global_archiver: false });
+const fresh = (): Form => ({ username: '', email: '', is_active: true, is_superuser: false, is_project_admin: false, is_designer: false, is_template_editor: false, is_user_manager: false, is_guest: false, is_system_user: false, is_global_archiver: false });
+const form = ref(fresh());
 const formRef = ref<Form | null>(null);
 const password = ref('');
 const pwDialog = ref(false);
+watch(pwDialog, () => (password.value = ''));
 const busy = ref(false);
 
 const EDITABLE: (keyof User)[] = ['username', 'email', 'phone', 'mobile', 'title_before', 'first_name', 'middle_name', 'last_name', 'title_after', 'is_active', 'is_superuser', 'is_project_admin', 'is_designer', 'is_template_editor', 'is_user_manager', 'is_guest', 'is_system_user', 'is_global_archiver'];
 const pickEditable = (u: User): Form => Object.fromEntries(EDITABLE.map((k) => [k, u[k]])) as Form;
 
+/** Whose data the form has. While somebody leaves, the address is another one already. */
+let shown = '';
 /** The own username and email are changed in `SignInDetails`. */
 function changes(f: Form): Form {
-  if (!isOwn.value) return f;
+  if (shown !== auth.user?.id) return f;
   const { username: _username, email: _email, ...rest } = f;
   return rest;
 }
-const save = useAutoSave(formRef, async (f) => pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${userId.value}/`, changes(f))), { readonly: computed(() => !canManage.value) });
+const save = useAutoSave(formRef, async (f) => pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${shown}/`, changes(f))), { readonly: computed(() => !canManage.value) });
 
-onMounted(async () => {
-  if (isNew.value) return;
+/** Also after creating a user: the address changes then, but the page stays. */
+async function load(id: string) {
+  await save.flush();
+  if (id !== userId.value) return;
+  shown = id;
+  formRef.value = null;
+  password.value = '';
+  if (!id) return void (form.value = fresh());
   try {
-    const u = await api<User>('GET', `/api/v1/pentestusers/${userId.value}/`);
-    form.value = pickEditable(u);
+    const user = await api<User>('GET', `/api/v1/pentestusers/${id}/`);
+    if (id !== userId.value) return;
+    form.value = pickEditable(user);
     formRef.value = form.value;
+    save.markClean();
   } catch (e) {
     toast.error(e);
     await router.replace({ name: 'users' });
   }
-});
+}
+watch(userId, load, { immediate: true });
 
 async function create() {
   busy.value = true;
@@ -108,18 +121,17 @@ async function resetPassword() {
   if (done === undefined) return;
   toast.success('Password set');
   pwDialog.value = false;
-  password.value = '';
 }
 const credentials = ref<{ load: () => Promise<void> } | null>(null);
 async function resetMfa() {
-  try {
+  const done = await guarded(async () => {
     const methods = await api<{ id: string }[]>('GET', `/api/v1/pentestusers/${userId.value}/mfa/`);
     for (const m of methods) await api('DELETE', `/api/v1/pentestusers/${userId.value}/mfa/${m.id}/`);
-    await credentials.value?.load();
-    toast.success('MFA reset');
-  } catch (e) {
-    toast.error(e);
-  }
+    return true;
+  });
+  if (!done) return;
+  await credentials.value?.load();
+  toast.success('MFA reset');
 }
 async function remove() {
   try {

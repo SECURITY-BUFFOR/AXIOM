@@ -183,17 +183,21 @@ function details(d: Record<string, unknown> | null): [string, string][] {
   return Object.entries(d).map(([k, v]) => [DETAIL_LABELS[k] ?? k.replace(/_/g, ' '), plain(v)]);
 }
 
+let asked = 0;
 async function load(reset: boolean) {
+  const mine = ++asked;
   loading.value = true;
   try {
     const url = reset || !next.value ? `/api/v1/utils/auditlog/${filter.value ? `?type=${encodeURIComponent(filter.value)}` : ''}` : next.value.replace(/^https?:\/\/[^/]+/, '');
     const res = await api<{ next: string | null; results: Entry[] }>('GET', url);
+    // Something else was chosen meanwhile.
+    if (mine !== asked) return;
     entries.value = reset ? res.results : [...entries.value, ...res.results];
     next.value = res.next;
   } catch (e) {
-    toast.error(e);
+    if (mine === asked) toast.error(e);
   } finally {
-    loading.value = false;
+    if (mine === asked) loading.value = false;
   }
 }
 
