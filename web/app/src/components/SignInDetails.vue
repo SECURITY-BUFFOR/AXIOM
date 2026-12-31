@@ -48,6 +48,7 @@ onMounted(() => {
 });
 
 async function save() {
+  if (busy.value) return;
   busy.value = true;
   const body = { username: username.value, email: email.value ?? '' };
   const user = await guarded(

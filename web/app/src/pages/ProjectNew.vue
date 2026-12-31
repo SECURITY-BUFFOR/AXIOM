@@ -53,6 +53,7 @@ onMounted(async () => {
 });
 
 async function create() {
+  if (busy.value) return;
   busy.value = true;
   try {
     const roles = (auth.settings?.project_member_roles || []).filter((r) => r.default).map((r) => r.role);
