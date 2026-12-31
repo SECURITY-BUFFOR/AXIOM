@@ -5,13 +5,13 @@ use uuid::Uuid;
 
 use super::{
     ArchiveWriter, Entry, ImportOptions, Uploaded, bad, files_in, flatten, language_of, list_of,
-    objects, read_archive, status_of, str_of, tags_of, write_files,
+    objects, status_of, str_of, tags_of, write_files,
 };
 use crate::access::Caller;
 use crate::design_defaults;
 use crate::designs::{Design, DesignService, PreparedDesign, apply_body};
 use crate::files::{self, FileKind, Owner};
-use crate::tarball::Archive;
+use crate::tarball::{self, Archive, Limits};
 use crate::{ApiError, AppContext};
 
 pub const FORMAT: &str = "projecttypes/v2";
@@ -153,7 +153,7 @@ pub(crate) async fn discard(ctx: &AppContext, ids: &[Uuid]) {
 pub async fn import(
     ctx: &AppContext,
     caller: &Caller,
-    data: &[u8],
+    data: impl AsRef<[u8]> + Send + 'static,
     scope: Option<&str>,
     opts: &ImportOptions,
 ) -> Result<Vec<Design>, ApiError> {
@@ -163,7 +163,7 @@ pub async fn import(
         None => "private".into(),
     };
     DesignService::check_scope(ctx, caller, &scope)?;
-    let archive = read_archive(ctx, data)?;
+    let archive = tarball::open(data, Limits::of(ctx)).await?;
     let entries: Vec<Entry> = objects(&archive, "projecttypes")?;
     let mut parsed = Vec::with_capacity(entries.len());
     for e in &entries {

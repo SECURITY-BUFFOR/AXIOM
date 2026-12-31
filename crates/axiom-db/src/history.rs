@@ -216,13 +216,22 @@ pub async fn delete_project(pool: &PgPool, project_id: Uuid) -> DbResult<u64> {
     )
 }
 
-/// The sealed snapshots of every history entry of a project (sections, findings, notes, the
-/// project itself), for finding uploads that older versions still reference.
-pub async fn project_snapshots(pool: &PgPool, project_id: Uuid) -> DbResult<Vec<Vec<u8>>> {
-    Ok(
-        sqlx::query_scalar("SELECT data FROM history_entries WHERE project_id = $1")
-            .bind(project_id)
-            .fetch_all(pool)
-            .await?,
+/// Id and sealed snapshot of the next `limit` history entries of a project after the entry
+/// `after` (sections, findings, notes, the project itself), for finding uploads that older
+/// versions still reference.
+pub async fn project_snapshots(
+    pool: &PgPool,
+    project_id: Uuid,
+    after: i64,
+    limit: i64,
+) -> DbResult<Vec<(i64, Vec<u8>)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, data FROM history_entries WHERE project_id = $1 AND id > $2 \
+         ORDER BY id LIMIT $3",
     )
+    .bind(project_id)
+    .bind(after)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?)
 }

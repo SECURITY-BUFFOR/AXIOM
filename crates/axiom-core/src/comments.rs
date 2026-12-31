@@ -289,7 +289,7 @@ impl CommentService {
                     link_url: Some(link.to_string()),
                 },
             )
-            .await?;
+            .await;
         }
         let mut rest: Vec<Uuid> = others
             .iter()
@@ -311,7 +311,7 @@ impl CommentService {
                     link_url: Some(link.to_string()),
                 },
             )
-            .await?;
+            .await;
         }
         Ok(())
     }
@@ -332,7 +332,8 @@ impl CommentService {
             parse_path(&path).ok_or_else(|| ApiError::field("path", "Invalid field path."))?;
         let text = text_input(input, true)?.unwrap_or_default();
         let range = parse_range(input.get("text_range"))?;
-        let (data, assignee, link) = Self::target(ctx, p, &target).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, p.id()).await?;
+        let (data, assignee, link) = Self::target(ctx, &p, &target).await?;
         let passage = range.as_ref().and_then(|r| {
             let (from, to) = (r["from"].as_u64()?, r["to"].as_u64()?);
             let text = value_at(&data, &field)?.as_str()?;
@@ -352,7 +353,6 @@ impl CommentService {
         };
         let body = ctx.cipher.enc_str(&text)?;
         let quoted = quoted.map(|q| ctx.cipher.enc_str(&q)).transpose()?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
         let row = axiom_db::comments::insert(
             &ctx.db.pool,
             &NewComment {
@@ -379,7 +379,7 @@ impl CommentService {
         batch.push(Change::create(format!("comments.{}", row.id), v.clone()));
         batch.commit(ctx).await?;
         let others: Vec<Uuid> = assignee.into_iter().collect();
-        Self::notify(ctx, caller, p, &text, &others, &link).await?;
+        Self::notify(ctx, caller, &p, &text, &others, &link).await?;
         Ok(v)
     }
 
@@ -401,7 +401,8 @@ impl CommentService {
         id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         let c = Self::load(ctx, &p, id).await?;
         let text = text_input(input, false)?;
         let status = match input.get("status") {
@@ -413,7 +414,6 @@ impl CommentService {
             Self::require_author(caller, c.author_id)?;
         }
         let body = text.map(|t| ctx.cipher.enc_str(&t)).transpose()?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
         let row = axiom_db::comments::update(
             &ctx.db.pool,
             p.id(),
@@ -437,14 +437,14 @@ impl CommentService {
         id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         Self::load(ctx, &p, id).await?;
         let status = match input.get("status") {
             None | Some(Value::Null) => STATUS_RESOLVED.to_string(),
             Some(Value::String(s)) if s == STATUS_OPEN || s == STATUS_RESOLVED => s.clone(),
             Some(_) => return Err(ApiError::field("status", "Must be open or resolved.")),
         };
-        let mut batch = collab::begin(ctx, p.id()).await?;
         let row = axiom_db::comments::update(&ctx.db.pool, p.id(), id, None, Some(&status))
             .await?
             .ok_or_else(ApiError::not_found)?;
@@ -460,10 +460,10 @@ impl CommentService {
         project_id: Uuid,
         id: Uuid,
     ) -> Result<(), ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         let c = Self::load(ctx, &p, id).await?;
         Self::require_author(caller, c.author_id)?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
         axiom_db::comments::delete(&ctx.db.pool, p.id(), id).await?;
         batch.push(Change::delete(format!("comments.{id}")));
         batch.commit(ctx).await?;
@@ -514,7 +514,8 @@ impl CommentService {
         id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, batch) = ProjectService::begin_change(ctx, project_id).await?;
         let c = Self::load(ctx, &p, id).await?;
         let text = text_input(input, true)?.unwrap_or_default();
         let body = ctx.cipher.enc_str(&text)?;
@@ -528,7 +529,7 @@ impl CommentService {
         )
         .await?;
         axiom_db::comments::touch(&ctx.db.pool, id).await?;
-        Self::publish_comment(ctx, p.id(), id).await?;
+        Self::publish_comment(ctx, batch, id).await?;
         // Everyone in the thread hears about the answer.
         let mut others: Vec<Uuid> = c.author_id.into_iter().collect();
         others.extend(
@@ -556,7 +557,8 @@ impl CommentService {
         answer_id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, batch) = ProjectService::begin_change(ctx, project_id).await?;
         Self::load(ctx, &p, id).await?;
         let a = axiom_db::comments::get_answer(&ctx.db.pool, id, answer_id)
             .await?
@@ -569,7 +571,7 @@ impl CommentService {
         let a = axiom_db::comments::update_answer(&ctx.db.pool, id, answer_id, &body)
             .await?
             .ok_or_else(ApiError::not_found)?;
-        Self::publish_comment(ctx, p.id(), id).await?;
+        Self::publish_comment(ctx, batch, id).await?;
         Self::one_answer(ctx, &a).await
     }
 
@@ -580,22 +582,26 @@ impl CommentService {
         id: Uuid,
         answer_id: Uuid,
     ) -> Result<(), ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, batch) = ProjectService::begin_change(ctx, project_id).await?;
         Self::load(ctx, &p, id).await?;
         let a = axiom_db::comments::get_answer(&ctx.db.pool, id, answer_id)
             .await?
             .ok_or_else(ApiError::not_found)?;
         Self::require_author(caller, a.author_id)?;
         axiom_db::comments::delete_answer(&ctx.db.pool, id, answer_id).await?;
-        Self::publish_comment(ctx, p.id(), id).await?;
+        Self::publish_comment(ctx, batch, id).await?;
         Ok(())
     }
 
-    /// Live clients get the whole comment again (answers changed).
-    async fn publish_comment(ctx: &AppContext, project_id: Uuid, id: Uuid) -> Result<(), ApiError> {
-        let mut batch = collab::begin(ctx, project_id).await?;
+    /// Ends a change of answers: live clients get the whole comment again.
+    async fn publish_comment(
+        ctx: &AppContext,
+        mut batch: collab::Batch,
+        id: Uuid,
+    ) -> Result<(), ApiError> {
         if batch.recording()
-            && let Some(row) = axiom_db::comments::get(&ctx.db.pool, project_id, id).await?
+            && let Some(row) = axiom_db::comments::get(&ctx.db.pool, batch.related(), id).await?
         {
             let v = Self::json(ctx, &row).await?;
             batch.push(Change::key(format!("comments.{id}"), v));
@@ -617,16 +623,13 @@ pub async fn open_comments(
         .collect()
 }
 
-/// Removes the comments on a finding or section that is being deleted.
-pub async fn delete_for(
+/// Removes the comments on a finding that is being deleted.
+pub async fn delete_for_finding(
     ctx: &AppContext,
     project_id: Uuid,
-    target: &Target,
+    id: Uuid,
 ) -> Result<(), ApiError> {
-    let prefix = match target {
-        Target::Finding(id) => format!("findings.{id}."),
-        Target::Section(key) => format!("sections.{key}."),
-    };
+    let prefix = format!("findings.{id}.");
     axiom_db::comments::delete_with_prefix(&ctx.db.pool, project_id, &prefix).await?;
     Ok(())
 }

@@ -20,6 +20,7 @@ use crate::files::{self, Owner};
 use crate::history::{self, HistoryEvent, HistoryKind, HistoryObject};
 use crate::locks::{self, LockOutcome, LockTarget};
 use crate::pagination::{Page, PageRequest};
+use crate::projects::ProjectService;
 use crate::users::GuestRule;
 use crate::{ApiError, AppContext};
 
@@ -482,6 +483,12 @@ impl DesignService {
     ) -> Result<Design, ApiError> {
         let d = Self::get_writable(ctx, caller, id).await?;
         locks::ensure_not_locked_by_other(ctx, LockTarget::Design, id, caller.id()).await?;
+        // The content of a project follows the fields of its own design.
+        let mut project = match d.row.project_id {
+            Some(pid) => Some(ProjectService::begin_change(ctx, pid).await?.1),
+            None => None,
+        };
+        let d = Self::load(ctx, id).await?;
         let mut meta = d.write();
         if let Some(name) = name_field(input, "name", false)? {
             meta.name = name;
@@ -514,7 +521,17 @@ impl DesignService {
         let row = axiom_db::designs::update(&ctx.db.pool, id, &meta.borrow(&sealed))
             .await?
             .ok_or_else(ApiError::not_found)?;
+        let before = d.fields();
         let d = Design::from_row(ctx, row)?;
+        if let Some(mut batch) = project.take() {
+            let fields = d.fields();
+            if fields.report_sections != before.report_sections
+                || fields.finding_fields != before.finding_fields
+            {
+                ProjectService::follow_design(ctx, &mut batch, &d, &fields).await?;
+            }
+            batch.commit(ctx).await?;
+        }
         Self::record(ctx, caller, &d, HistoryKind::Changed).await;
         Ok(d)
     }

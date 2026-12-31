@@ -29,6 +29,7 @@ use std::collections::HashMap;
 
 use axiom_crypto::{EncryptionKey, KeyRing};
 use axiom_db::archive::{ArchiveRow, KeyPartRow, NewArchive, NewKeyPart};
+use axiom_db::projects::ProjectRow;
 use axiom_db::public_keys::PublicKeyRow;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -39,6 +40,8 @@ use zeroize::Zeroizing;
 
 use crate::access::Caller;
 use crate::audit::{self, Event, Subject};
+use crate::collab;
+use crate::import_export::projects::Scope;
 use crate::import_export::{self, ArchiveWriter, ImportOptions};
 use crate::notifications::{self, Message};
 use crate::pagination::{Page, PageRequest};
@@ -84,7 +87,8 @@ pub fn project_delete_date(ctx: &AppContext, p: &Project) -> Option<NaiveDate> {
         return None;
     }
     let days = delete_after_days(ctx)?;
-    Some((p.row.finished? + Duration::days(days)).date_naive())
+    // As in `axiom_db::archive::finished_projects_before`.
+    Some((p.row.finished?.max(p.row.created) + Duration::days(days)).date_naive())
 }
 
 fn share_digest(part_id: Uuid, share: &[u8]) -> Vec<u8> {
@@ -234,6 +238,40 @@ async fn archive_project(
     Ok(row)
 }
 
+/// Opens the stored archive as a restore does: once the project is gone, nothing else is left.
+async fn check_stored(
+    ctx: &AppContext,
+    storage_key: &str,
+    export: Zeroizing<Vec<u8>>,
+    shares: &[Vec<u8>],
+) -> Result<(), ApiError> {
+    let read = open_stored(ctx, storage_key, shares).await;
+    if !read.is_ok_and(|r| r.as_slice() == export.as_slice()) {
+        return Err(ApiError::internal("the stored archive cannot be read back"));
+    }
+    crate::tarball::open(export, crate::tarball::Limits::none()).await?;
+    Ok(())
+}
+
+async fn remove_stored(ctx: &AppContext, storage_key: &str) {
+    if let Err(e) = ctx.storages.archived.delete(storage_key).await {
+        tracing::warn!("stored archive {storage_key} not removed: {e}");
+    }
+}
+
+/// Removes a finished project, unless it was reopened or changed since `p` was loaded.
+async fn remove_unchanged(ctx: &AppContext, p: &Project) -> Result<bool, ApiError> {
+    let batch = collab::begin(ctx, p.id()).await?;
+    let now = ProjectService::load(ctx, p.id()).await?;
+    let same = |r: &ProjectRow| (r.readonly, r.finished, r.updated);
+    if !now.row.readonly || same(&now.row) != same(&p.row) {
+        return Ok(false);
+    }
+    ProjectService::remove(ctx, &now).await?;
+    drop(batch);
+    Ok(true)
+}
+
 async fn archive_locked(
     ctx: &AppContext,
     actor: Option<&User>,
@@ -261,13 +299,13 @@ async fn archive_locked(
 
     // Export with everything, encrypted with a key that exists only as shares afterwards.
     let mut writer = ArchiveWriter::default();
-    let object = import_export::projects::project_object(ctx, &mut writer, p, true).await?;
+    let object =
+        import_export::projects::project_object(ctx, &mut writer, p, Scope::Archive).await?;
     writer.add_json(p.id(), &object);
-    let export = writer.finish()?;
+    let export = Zeroizing::new(writer.finish()?);
     let key = EncryptionKey::generate(ARCHIVE_KEY_ID);
     let sealed =
         axiom_crypto::container::encrypt_with_key(&key, &export).map_err(ApiError::internal)?;
-    drop(export);
     let shares = Zeroizing::new(
         axiom_crypto::shamir::split(key.key.as_ref(), threshold, holders.len())
             .map_err(ApiError::internal)?,
@@ -303,6 +341,10 @@ async fn archive_locked(
         .put(&storage_key, &sealed)
         .await
         .map_err(ApiError::internal)?;
+    if let Err(e) = check_stored(ctx, &storage_key, export, &shares[..threshold]).await {
+        remove_stored(ctx, &storage_key).await;
+        return Err(e);
+    }
     let new_parts: Vec<NewKeyPart> = parts
         .iter()
         .map(|(id, message, digest, user, pk)| NewKeyPart {
@@ -328,12 +370,17 @@ async fn archive_locked(
     let row = match stored {
         Ok(r) => r,
         Err(e) => {
-            let _ = ctx.storages.archived.delete(&storage_key).await;
+            remove_stored(ctx, &storage_key).await;
             return Err(e.into());
         }
     };
-
-    ProjectService::remove(ctx, p).await?;
+    if !remove_unchanged(ctx, p).await? {
+        axiom_db::archive::delete(&ctx.db.pool, row.id).await?;
+        remove_stored(ctx, &storage_key).await;
+        return Err(ApiError::conflict(
+            "The project was changed while it was being archived. It is still there.",
+        ));
+    }
 
     let mut notify: Vec<Uuid> = notify_members;
     for (u, _) in &holders {
@@ -361,7 +408,7 @@ async fn archive_locked(
             link_url: Some("/projects/archived".into()),
         },
     )
-    .await?;
+    .await;
     audit::record(
         ctx,
         Event::ProjectArchived,
@@ -640,7 +687,7 @@ pub async fn release(
                     link_url: Some("/projects/archived".into()),
                 },
             )
-            .await?;
+            .await;
         }
         return Ok(json!({"status": "key-part-decrypted", "project_id": null}));
     }
@@ -678,7 +725,7 @@ pub async fn release(
             link_url: Some(project.link("")),
         },
     )
-    .await?;
+    .await;
     audit::record(
         ctx,
         Event::ProjectRestored,
@@ -690,13 +737,12 @@ pub async fn release(
     Ok(json!({"status": "project-restored", "project_id": project.id()}))
 }
 
-/// Decrypts an archive with the recombined key and imports it as a finished project.
-async fn restore(
+/// Decrypts a stored archive with the recombined key.
+async fn open_stored(
     ctx: &AppContext,
-    caller: &Caller,
-    row: &ArchiveRow,
+    storage_key: &str,
     shares: &[Vec<u8>],
-) -> Result<Project, ApiError> {
+) -> Result<Zeroizing<Vec<u8>>, ApiError> {
     let broken = || {
         ApiError::validation(
             "The released key parts do not open this archive. Ask the key holders to release \
@@ -709,46 +755,34 @@ async fn restore(
     let sealed = ctx
         .storages
         .archived
-        .get(&row.storage_key)
+        .get(storage_key)
         .await
         .map_err(ApiError::internal)?;
-    let export =
-        Zeroizing::new(axiom_crypto::container::decrypt(&ring, &sealed).map_err(|_| broken())?);
+    let export = axiom_crypto::container::decrypt(&ring, &sealed).map_err(|_| broken())?;
+    Ok(Zeroizing::new(export))
+}
+
+/// Decrypts an archive with the recombined key and imports it as a finished project.
+async fn restore(
+    ctx: &AppContext,
+    caller: &Caller,
+    row: &ArchiveRow,
+    shares: &[Vec<u8>],
+) -> Result<Project, ApiError> {
+    let export = open_stored(ctx, &row.storage_key, shares).await?;
     let mut created = import_export::projects::import(
         ctx,
         caller,
-        &export,
+        export,
         &ImportOptions {
             keep_ids: true,
             restore: true,
         },
     )
     .await?;
-    if created.is_empty() {
-        return Err(broken());
-    }
-    let p = created.remove(0);
-    // It was finished when it was archived.
-    let r = &p.row;
-    let updated = axiom_db::projects::update(
-        &ctx.db.pool,
-        r.id,
-        &axiom_db::projects::ProjectWrite {
-            name: &r.name,
-            design_id: r.design_id,
-            language: &r.language,
-            tags: &r.tags,
-            readonly: true,
-            finished: Some(Utc::now()),
-            override_finding_order: r.override_finding_order,
-            copy_of_id: r.copy_of_id,
-            extra: r.extra.as_deref(),
-            source: &r.source,
-        },
-    )
-    .await?
-    .ok_or_else(ApiError::not_found)?;
-    Project::from_row(updated, &ctx.cipher)
+    created
+        .pop()
+        .ok_or_else(|| ApiError::internal("the archive has no project"))
 }
 
 // ---- periodic tasks ----
@@ -796,7 +830,9 @@ pub async fn auto_archive_and_delete(ctx: &AppContext) -> Result<String, ApiErro
                     continue;
                 };
                 let members = ProjectService::member_ids(ctx, pid).await?;
-                ProjectService::remove(ctx, &p).await?;
+                if !remove_unchanged(ctx, &p).await? {
+                    continue;
+                }
                 audit::record(
                     ctx,
                     Event::ProjectDeleted,
@@ -820,7 +856,7 @@ pub async fn auto_archive_and_delete(ctx: &AppContext) -> Result<String, ApiErro
                         link_url: None,
                     },
                 )
-                .await?;
+                .await;
                 events::emit(ctx, "project.deleted", Some(pid), None, None, json!({}));
                 deleted += 1;
             }
@@ -847,7 +883,7 @@ pub async fn auto_archive_and_delete(ctx: &AppContext) -> Result<String, ApiErro
                         link_url: None,
                     },
                 )
-                .await?;
+                .await;
                 archives_deleted += 1;
             }
         }

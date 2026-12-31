@@ -53,6 +53,9 @@ const MAX_PARTS: usize = 20_000;
 const MAX_RANGES: usize = 100;
 
 /// Keys of notes that public share links never see.
+/// Start of the client ids of people who use a share link.
+const ANONYMOUS: &str = "anonymous";
+
 const PRIVATE_NOTE_KEYS: [&str; 3] = ["assignee", "is_shared", "has_pending_share_files"];
 
 const COLORS: [&str; 12] = [
@@ -127,7 +130,7 @@ impl Principal {
     fn client_prefix(&self) -> String {
         match self {
             Principal::User(c) => c.id().to_string(),
-            Principal::Share { .. } => "anonymous".to_string(),
+            Principal::Share { .. } => ANONYMOUS.to_string(),
         }
     }
 
@@ -1192,7 +1195,7 @@ impl Session {
                 }
                 Outcome::msgs(vec![m.clone()])
             }
-            Some(_) => Outcome::msgs(vec![m.clone()]),
+            Some(_) => Outcome::msgs(vec![self.without_ids(m.clone())]),
             None => Outcome::default(),
         }
     }
@@ -1260,7 +1263,22 @@ impl Session {
     }
 
     /// Whether a stored event concerns this channel; share links get the public view.
-    fn filter(&mut self, mut m: Value) -> Option<Value> {
+    fn filter(&mut self, m: Value) -> Option<Value> {
+        self.concerns(m).map(|m| self.without_ids(m))
+    }
+
+    /// The id of a member's connection starts with the id of their account: nothing for visitors.
+    fn without_ids(&self, mut m: Value) -> Value {
+        let member = |id: &str| !id.starts_with(ANONYMOUS);
+        if matches!(self.principal, Principal::Share { .. })
+            && m["client_id"].as_str().is_some_and(member)
+        {
+            m["client_id"] = Value::Null;
+        }
+        m
+    }
+
+    fn concerns(&mut self, mut m: Value) -> Option<Value> {
         let path = m["path"].as_str()?.to_string();
         let segs: Vec<&str> = path.split('.').collect();
         match &self.channel {

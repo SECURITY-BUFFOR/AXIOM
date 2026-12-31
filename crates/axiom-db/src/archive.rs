@@ -230,10 +230,12 @@ pub async fn tags(pool: &PgPool, viewer: Option<Uuid>) -> DbResult<Vec<String>> 
     .await?)
 }
 
-/// Finished projects whose `finished` time is before `before` (automatic archiving/deletion).
+/// Projects that were finished before `before`. For a restored project, which keeps its finish
+/// date, the time counts from the day it came back.
 pub async fn finished_projects_before(pool: &PgPool, before: DateTime<Utc>) -> DbResult<Vec<Uuid>> {
     Ok(sqlx::query_scalar(
-        "SELECT id FROM projects WHERE readonly AND finished IS NOT NULL AND finished < $1 \
+        "SELECT id FROM projects WHERE readonly AND GREATEST(finished, created) < $1 \
+           AND finished IS NOT NULL \
          ORDER BY finished",
     )
     .bind(before)

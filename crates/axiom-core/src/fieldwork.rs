@@ -153,7 +153,8 @@ impl FieldworkService {
         parent: Option<Uuid>,
         name: &str,
     ) -> Result<Value, ApiError> {
-        let project = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (project, _batch) = ProjectService::begin_change(ctx, project_id).await?;
         let name = Self::clean_name(name)?;
         Self::check_folder(ctx, &project, parent).await?;
         if Self::taken(ctx, &project, parent, &name, None).await? {
@@ -208,19 +209,41 @@ impl FieldworkService {
         name: &str,
         data: Vec<u8>,
     ) -> Result<Value, ApiError> {
-        let project = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
         if data.len() > MAX_UPLOAD_BYTES {
             return Err(ApiError::field("file", "The file is too large."));
         }
-        Self::check_folder(ctx, &project, parent).await?;
-        let name = Self::free_name(ctx, &project, parent, &Self::clean_name(name)?).await?;
+        let name = Self::clean_name(name)?;
+        // Nobody waits for the project while the content is written.
         let key = Storage::new_key();
         ctx.storages
             .files
             .put(&key, &data)
             .await
             .map_err(ApiError::internal)?;
-        let res = axiom_db::fieldwork::insert(
+        let size = data.len() as i64;
+        match Self::insert_file(ctx, caller, project_id, parent, &name, &key, size).await {
+            Ok(item) => Self::one_json(ctx, item).await,
+            Err(e) => {
+                Self::free_storage(ctx, &[key]).await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn insert_file(
+        ctx: &AppContext,
+        caller: &Caller,
+        project_id: Uuid,
+        parent: Option<Uuid>,
+        name: &str,
+        key: &str,
+        size: i64,
+    ) -> Result<Item, ApiError> {
+        let (project, _batch) = ProjectService::begin_change(ctx, project_id).await?;
+        Self::check_folder(ctx, &project, parent).await?;
+        let name = Self::free_name(ctx, &project, parent, name).await?;
+        let row = axiom_db::fieldwork::insert(
             &ctx.db.pool,
             &NewItem {
                 project_id: project.id(),
@@ -228,20 +251,13 @@ impl FieldworkService {
                 kind: FILE,
                 name: &ctx.cipher.enc_str(&name)?,
                 name_hash: &fieldwork_name_digest(ctx, &name),
-                file: Some(&key),
-                size: data.len() as i64,
+                file: Some(key),
+                size,
                 created_by_id: Some(caller.id()),
             },
         )
-        .await;
-        let row = match res {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = ctx.storages.files.delete(&key).await;
-                return Err(e.into());
-            }
-        };
-        Self::one_json(ctx, Item { row, name }).await
+        .await?;
+        Ok(Item { row, name })
     }
 
     /// Renames and/or moves an item.
@@ -253,7 +269,8 @@ impl FieldworkService {
         name: Option<&str>,
         target: Target,
     ) -> Result<Value, ApiError> {
-        let project = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (project, _batch) = ProjectService::begin_change(ctx, project_id).await?;
         let item = Self::get(ctx, &project, id).await?;
         let name = match name {
             Some(n) => Self::clean_name(n)?,
@@ -301,7 +318,8 @@ impl FieldworkService {
         project_id: Uuid,
         id: Uuid,
     ) -> Result<(), ApiError> {
-        let project = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (project, _batch) = ProjectService::begin_change(ctx, project_id).await?;
         Self::get(ctx, &project, id).await?;
         let keys = axiom_db::fieldwork::delete(&ctx.db.pool, project.id(), id).await?;
         Self::free_storage(ctx, &keys).await;
@@ -380,7 +398,8 @@ impl FieldworkService {
             let mut parts = vec![item.name.clone()];
             let mut cur = item.row.parent_id;
             while let Some(p) = cur {
-                if Some(p) == folder {
+                // Older versions could move two folders into each other.
+                if Some(p) == folder || parts.len() > items.len() {
                     break;
                 }
                 match by_id.get(&p) {

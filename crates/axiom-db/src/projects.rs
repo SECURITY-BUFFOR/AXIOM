@@ -267,6 +267,16 @@ pub async fn group_members(
     .await?)
 }
 
+/// Marks a project as finished at `when`.
+pub async fn finish<'e>(exec: impl PgExecutor<'e>, id: Uuid, when: DateTime<Utc>) -> DbResult<()> {
+    sqlx::query("UPDATE projects SET readonly = true, finished = $2 WHERE id = $1")
+        .bind(id)
+        .bind(when)
+        .execute(exec)
+        .await?;
+    Ok(())
+}
+
 /// Replaces the groups attached to a project (`(group id, roles)`); unknown group ids are
 /// skipped by the caller beforehand.
 pub async fn set_groups(

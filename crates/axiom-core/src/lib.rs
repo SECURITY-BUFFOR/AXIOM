@@ -28,6 +28,7 @@ pub mod events;
 pub mod fielddata;
 pub mod fieldwork;
 pub mod file_cleanup;
+pub mod file_links;
 pub mod files;
 pub mod groups;
 pub mod history;

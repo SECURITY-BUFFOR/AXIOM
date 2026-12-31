@@ -189,7 +189,7 @@ async fn import_impl(
     let nb = notebook(ctx, auth, nb, true).await?;
     let (upload, _) = read_upload(mp).await?;
     let caller = auth.caller();
-    let notes = notes_io::import(ctx, &nb, &Actor::User(&caller), &upload.data).await?;
+    let notes = notes_io::import(ctx, &nb, &Actor::User(&caller), upload.data).await?;
     Ok(created(json!(notes)))
 }
 
@@ -653,6 +653,6 @@ pub async fn design_import_notes(
 ) -> ApiResult<Response> {
     let (upload, _) = read_upload(mp).await?;
     let notes =
-        notes_io::import_into_design(&ctx, &auth.caller(), parse_id(&id)?, &upload.data).await?;
+        notes_io::import_into_design(&ctx, &auth.caller(), parse_id(&id)?, upload.data).await?;
     Ok(created(json!(notes)))
 }

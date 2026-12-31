@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use axiom_db::findings::{FindingRow, NewFinding};
 use axiom_db::sections::SectionRow;
+use axiom_db::sqlx::PgConnection;
 use axiom_fields::finding_order::{OrderOptions, order_findings};
 use axiom_fields::{DesignFields, Field, NormalizeOptions, normalize};
 use serde_json::{Map, Value, json};
@@ -353,9 +354,9 @@ impl ReportingService {
         assignee: Option<Uuid>,
         what: &str,
         path: &str,
-    ) -> Result<(), ApiError> {
+    ) {
         let Some(uid) = assignee.filter(|u| *u != caller.id()) else {
-            return Ok(());
+            return;
         };
         notifications::notify(
             ctx,
@@ -383,8 +384,8 @@ impl ReportingService {
         key: &str,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         let fields = Self::design_of(ctx, &p).await?;
         let s = Self::load_section(ctx, &p, key).await?;
         let old_json = match batch.recording() {
@@ -400,7 +401,7 @@ impl ReportingService {
         let mut data = s.data.clone();
         if let Some(new) = input_data(input)? {
             data = fielddata::overlay(&def_fields, &data, &new);
-            fielddata::check_for_save(&def_fields, &Value::Object(data.clone()))?;
+            fielddata::check_for_save(&def_fields, &data, &new)?;
         }
         let status = status_field(ctx, input, "status")?.unwrap_or(s.row.status.clone());
         let assignee = Self::assignee_input(ctx, &p, input).await?;
@@ -424,7 +425,7 @@ impl ReportingService {
                 &format!("section \"{label}\""),
                 &format!("reporting/sections/{key}"),
             )
-            .await?;
+            .await;
         }
         let s = Section { row, data };
         let v = Self::one_section_json(ctx, &p, &fields, &s).await?;
@@ -438,7 +439,6 @@ impl ReportingService {
                 Some("data"),
             );
         }
-        batch.commit(ctx).await?;
         history::record(
             ctx,
             HistoryEvent {
@@ -451,6 +451,7 @@ impl ReportingService {
             },
         )
         .await;
+        batch.commit(ctx).await?;
         events::emit(
             ctx,
             "section.updated",
@@ -537,22 +538,20 @@ impl ReportingService {
         );
     }
 
-    /// Inserts a finding: data shaped to the design (defaults filled), checked for saving.
+    /// Inserts a finding whose data has the shape of the design; ends the `batch`.
     #[allow(clippy::too_many_arguments)]
     async fn insert_finding(
         ctx: &AppContext,
         caller: &Caller,
         p: &Project,
+        mut batch: collab::Batch,
         fields: &DesignFields,
-        data: &Map<String, Value>,
+        data: Map<String, Value>,
         status: String,
         assignee: Option<Uuid>,
         template_id: Option<Uuid>,
     ) -> Result<Value, ApiError> {
-        let data = fielddata::shape(&fields.finding_fields, data);
-        fielddata::check_for_save(&fields.finding_fields, &Value::Object(data.clone()))?;
         let sealed = ctx.cipher.enc_json(&Value::Object(data.clone()))?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
         let row = axiom_db::findings::insert(
             &ctx.db.pool,
             &NewFinding {
@@ -583,11 +582,11 @@ impl ReportingService {
             &format!("finding \"{title}\""),
             &format!("reporting/findings/{}", f.row.id),
         )
-        .await?;
+        .await;
         let v = Self::one_finding_json(ctx, p, fields, &f).await?;
         batch.push(Change::create(format!("findings.{}", f.row.id), v.clone()));
-        batch.commit(ctx).await?;
         Self::record_finding(ctx, caller, p, HistoryKind::Created, &v, "finding.created").await;
+        batch.commit(ctx).await?;
         Ok(v)
     }
 
@@ -609,16 +608,22 @@ impl ReportingService {
         project_id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, batch) = ProjectService::begin_change(ctx, project_id).await?;
         let fields = Self::design_of(ctx, &p).await?;
         let given = input_data(input)?.unwrap_or_default();
         let data = fielddata::overlay(&fields.finding_fields, &Map::new(), &given);
+        let data = fielddata::shape(&fields.finding_fields, &data);
+        fielddata::check_for_save(&fields.finding_fields, &data, &given)?;
         let status = status_field(ctx, input, "status")?.unwrap_or_else(|| "in-progress".into());
         let assignee = match Self::assignee_input(ctx, &p, input).await? {
             Some(a) => a,
             None => Self::default_assignee(ctx, caller, &p).await?,
         };
-        Self::insert_finding(ctx, caller, &p, &fields, &data, status, assignee, None).await
+        Self::insert_finding(
+            ctx, caller, &p, batch, &fields, data, status, assignee, None,
+        )
+        .await
     }
 
     pub async fn update_finding(
@@ -628,8 +633,8 @@ impl ReportingService {
         id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         let fields = Self::design_of(ctx, &p).await?;
         let f = Self::load_finding(ctx, &p, id).await?;
         let old_json = match batch.recording() {
@@ -639,7 +644,7 @@ impl ReportingService {
         let mut data = f.data.clone();
         if let Some(new) = input_data(input)? {
             data = fielddata::overlay(&fields.finding_fields, &data, &new);
-            fielddata::check_for_save(&fields.finding_fields, &Value::Object(data.clone()))?;
+            fielddata::check_for_save(&fields.finding_fields, &data, &new)?;
         }
         let status = status_field(ctx, input, "status")?.unwrap_or(f.row.status.clone());
         let new_assignee = Self::assignee_input(ctx, &p, input)
@@ -670,7 +675,7 @@ impl ReportingService {
                 &format!("finding \"{title}\""),
                 &format!("reporting/findings/{id}"),
             )
-            .await?;
+            .await;
         }
         let f = Finding { row, data };
         let v = Self::one_finding_json(ctx, &p, &fields, &f).await?;
@@ -684,8 +689,8 @@ impl ReportingService {
                 Some("data"),
             );
         }
-        batch.commit(ctx).await?;
         Self::record_finding(ctx, caller, &p, HistoryKind::Changed, &v, "finding.updated").await;
+        batch.commit(ctx).await?;
         Ok(v)
     }
 
@@ -695,17 +700,17 @@ impl ReportingService {
         project_id: Uuid,
         id: Uuid,
     ) -> Result<(), ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         let fields = Self::design_of(ctx, &p).await?;
         let f = Self::load_finding(ctx, &p, id).await?;
         let v = Self::one_finding_json(ctx, &p, &fields, &f).await?;
-        let mut batch = collab::begin(ctx, p.id()).await?;
         axiom_db::findings::delete(&ctx.db.pool, p.id(), id).await?;
-        crate::comments::delete_for(ctx, p.id(), &crate::comments::Target::Finding(id)).await?;
+        crate::comments::delete_for_finding(ctx, p.id(), id).await?;
         batch.push(Change::delete(format!("findings.{id}")));
-        batch.commit(ctx).await?;
         Self::touch(ctx, &p).await?;
         Self::record_finding(ctx, caller, &p, HistoryKind::Deleted, &v, "finding.deleted").await;
+        batch.commit(ctx).await?;
         Ok(())
     }
 
@@ -717,7 +722,7 @@ impl ReportingService {
         project_id: Uuid,
         input: &Value,
     ) -> Result<Vec<Value>, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
         let Value::Array(items) = input else {
             return Err(ApiError::validation("Expected a list of {id, order}."));
         };
@@ -734,6 +739,7 @@ impl ReportingService {
                 .ok_or_else(|| ApiError::validation("Every entry needs an order number."))?;
             wanted.push((id, order));
         }
+        let (p, mut batch) = ProjectService::begin_change(ctx, project_id).await?;
         let findings = Self::load_findings(ctx, p.id()).await?;
         if wanted
             .iter()
@@ -758,7 +764,6 @@ impl ReportingService {
             .enumerate()
             .map(|(n, (_, _, f))| (f.row.id, n as i32 + 1))
             .collect();
-        let mut batch = collab::begin(ctx, p.id()).await?;
         axiom_db::findings::set_positions(&ctx.db.pool, p.id(), &positions).await?;
         batch.push(Change::sort(
             "findings",
@@ -788,7 +793,7 @@ impl ReportingService {
         project_id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
-        let p = ProjectService::get_writable(ctx, caller, project_id).await?;
+        ProjectService::get_writable(ctx, caller, project_id).await?;
         let tid = match id_field(input, "template")? {
             Some(Some(t)) => t,
             _ => return Err(ApiError::field("template", "This field is required.")),
@@ -801,20 +806,25 @@ impl ReportingService {
             Err(e) => return Err(e),
         };
         let wanted = input.get("template_language").and_then(Value::as_str);
-        let mut data = template.data_for(wanted.or(Some(&p.row.language)));
+        let (p, batch) = ProjectService::begin_change(ctx, project_id).await?;
+        let fields = Self::design_of(ctx, &p).await?;
+        let texts = template.data_for(wanted.or(Some(&p.row.language)));
+        let texts = fielddata::overlay(&fields.finding_fields, &Map::new(), &texts);
+        // A field of the design can have another type than the one of the templates.
+        let mut data = fielddata::migrate(&fields.finding_fields, &texts, &mut Map::new());
         // Optional `data`: values that replace the template's (AI agent, scan import).
         if let Some(given) = input_data(input)? {
-            data.extend(given);
+            data = fielddata::overlay(&fields.finding_fields, &data, &given);
+            fielddata::check_for_save(&fields.finding_fields, &data, &given)?;
         }
-        let fields = Self::design_of(ctx, &p).await?;
-        let data = fielddata::overlay(&fields.finding_fields, &Map::new(), &data);
         let assignee = Self::default_assignee(ctx, caller, &p).await?;
         let v = Self::insert_finding(
             ctx,
             caller,
             &p,
+            batch,
             &fields,
-            &data,
+            data.clone(),
             "in-progress".into(),
             assignee,
             Some(tid),
@@ -837,6 +847,7 @@ impl ReportingService {
     /// `extra` (`report_extra`, `replaced_values`).
     pub async fn migrate(
         ctx: &AppContext,
+        tx: &mut PgConnection,
         p: &Project,
         extra: &mut Map<String, Value>,
         fields: &DesignFields,
@@ -846,23 +857,21 @@ impl ReportingService {
         if !merged.contains_key("title") {
             merged.insert("title".into(), json!(p.name));
         }
-        let mut replaced_all: Vec<Value> = match extra.get("replaced_values") {
-            Some(Value::Array(a)) => a.clone(),
-            _ => Vec::new(),
-        };
-        let mut used: Vec<String> = Vec::new();
+        let all: Vec<Field> = fields
+            .report_sections
+            .iter()
+            .flat_map(|s| s.fields.iter().cloned())
+            .collect();
+        let mut kept = fielddata::take_kept(extra, "report");
+        let mut merged = fielddata::migrate(&all, &merged, &mut kept);
+        fielddata::put_kept(extra, "report", kept);
         let mut keep_keys: Vec<String> = Vec::new();
         for def in &fields.report_sections {
-            let (data, replaced) = fielddata::migrate(&def.fields, &merged);
-            let data = fielddata::defined_only(&def.fields, &data);
-            used.extend(def.fields.iter().map(|f| f.id.clone()));
-            if !replaced.is_empty() {
-                replaced_all.push(json!({"section": def.id, "values": replaced}));
-            }
+            let data = fielddata::take_defined(&def.fields, &mut merged);
             let existing = sections.iter().find(|s| s.row.section_key == def.id);
             let sealed = ctx.cipher.enc_json(&Value::Object(data))?;
             axiom_db::sections::upsert(
-                &ctx.db.pool,
+                &mut *tx,
                 p.id(),
                 &def.id,
                 existing.map_or("in-progress", |s| s.row.status.as_str()),
@@ -872,20 +881,16 @@ impl ReportingService {
             .await?;
             keep_keys.push(def.id.clone());
         }
-        axiom_db::sections::delete_others(&ctx.db.pool, p.id(), &keep_keys).await?;
-        let leftover: Map<String, Value> = merged
-            .into_iter()
-            .filter(|(k, _)| !used.contains(k))
-            .collect();
-        extra.insert("report_extra".into(), Value::Object(leftover));
+        axiom_db::sections::delete_others(&mut *tx, p.id(), &keep_keys).await?;
+        extra.insert("report_extra".into(), Value::Object(merged));
         for f in Self::load_findings(ctx, p.id()).await? {
-            let (data, replaced) = fielddata::migrate(&fields.finding_fields, &f.data);
-            if !replaced.is_empty() {
-                replaced_all.push(json!({"finding": f.row.id, "values": replaced}));
-            }
+            let object = f.row.id.to_string();
+            let mut kept = fielddata::take_kept(extra, &object);
+            let data = fielddata::migrate(&fields.finding_fields, &f.data, &mut kept);
+            fielddata::put_kept(extra, &object, kept);
             let sealed = ctx.cipher.enc_json(&Value::Object(data))?;
             axiom_db::findings::update(
-                &ctx.db.pool,
+                &mut *tx,
                 p.id(),
                 f.row.id,
                 &f.row.status,
@@ -893,9 +898,6 @@ impl ReportingService {
                 &sealed,
             )
             .await?;
-        }
-        if !replaced_all.is_empty() {
-            extra.insert("replaced_values".into(), Value::Array(replaced_all));
         }
         Ok(())
     }

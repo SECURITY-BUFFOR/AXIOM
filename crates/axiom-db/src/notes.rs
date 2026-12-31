@@ -201,21 +201,28 @@ pub async fn delete<'e>(exec: impl PgExecutor<'e>, nb: NotebookKey, id: Uuid) ->
     )
 }
 
-/// Clears assignees who are no longer members of the project.
-pub async fn clear_assignees<'e>(
+/// `(id, parent)` of every note of a notebook.
+pub async fn tree<'e>(
     exec: impl PgExecutor<'e>,
-    project_id: Uuid,
-    keep: &[Uuid],
-) -> DbResult<u64> {
-    Ok(sqlx::query(
-        "UPDATE notes SET assignee_id = NULL WHERE project_id = $1 AND assignee_id IS NOT NULL \
-           AND NOT (assignee_id = ANY($2))",
+    nb: NotebookKey,
+) -> DbResult<Vec<(Uuid, Option<Uuid>)>> {
+    Ok(
+        sqlx::query_as(&format!("SELECT id, parent_id FROM notes WHERE {NOTEBOOK}"))
+            .bind(nb.project_id)
+            .bind(nb.owner_id)
+            .fetch_all(exec)
+            .await?,
     )
-    .bind(project_id)
-    .bind(keep)
-    .execute(exec)
-    .await?
-    .rows_affected())
+}
+
+/// The sealed texts of some notes.
+pub async fn bodies<'e>(exec: impl PgExecutor<'e>, ids: &[Uuid]) -> DbResult<Vec<Vec<u8>>> {
+    Ok(
+        sqlx::query_scalar("SELECT body FROM notes WHERE id = ANY($1)")
+            .bind(ids)
+            .fetch_all(exec)
+            .await?,
+    )
 }
 
 /// Which of `ids` are used already (imports keep an archive's ids only when they are free).

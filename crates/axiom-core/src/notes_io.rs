@@ -11,14 +11,13 @@
 //! notes of a design: images become design assets referenced as `/assets/name/…`.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::access::Caller;
 use crate::designs::DesignService;
+use crate::file_links::Renames;
 use crate::files::{self, FileKind, StoredFile};
 use crate::notes::{Actor, NewNote, NoteService, Notebook, parents_first, subtree_ids, tree_order};
 use crate::projects::ProjectService;
@@ -59,10 +58,11 @@ pub async fn export(
         }
         list.push(v);
     }
-    let referenced: HashSet<(String, String)> = notes
+    let texts: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
+    let referenced: HashSet<Uuid> = files::referenced(ctx, nb.files_owner(), &texts)
+        .await?
         .iter()
-        .flat_map(|n| files::referenced_names(&n.text))
-        .map(|(k, name)| (k.as_str().to_string(), name))
+        .map(|f| f.row.id)
         .collect();
     let id = Uuid::new_v4();
     let mut w = ArchiveWriter::default();
@@ -70,7 +70,7 @@ pub async fn export(
     for (kind, dir) in [(FileKind::Image, "images"), (FileKind::File, "files")] {
         let mut entries = Vec::new();
         for f in files::list(ctx, nb.files_owner(), kind).await? {
-            if !all_files && !referenced.contains(&(kind.as_str().to_string(), f.name.clone())) {
+            if !all_files && !referenced.contains(&f.row.id) {
                 continue;
             }
             let data = files::content(ctx, &f).await?;
@@ -99,8 +99,11 @@ struct Parsed {
     files: Vec<(String, Vec<u8>)>,
 }
 
-fn parse(ctx: &AppContext, data: &[u8]) -> Result<Parsed, ApiError> {
-    let archive = tarball::read(data, &Limits::of(ctx))?;
+async fn parse(
+    ctx: &AppContext,
+    data: impl AsRef<[u8]> + Send + 'static,
+) -> Result<Parsed, ApiError> {
+    let archive = tarball::open(data, Limits::of(ctx)).await?;
     let mut out = Parsed {
         notes: Vec::new(),
         images: Vec::new(),
@@ -116,11 +119,6 @@ fn parse(ctx: &AppContext, data: &[u8]) -> Result<Parsed, ApiError> {
         let Some(notes) = obj.get("notes").and_then(Value::as_array) else {
             return Err(ApiError::field("file", "The archive has no notes."));
         };
-        for n in notes {
-            if !n.is_object() || n.get("id").and_then(Value::as_str).is_none() {
-                return Err(ApiError::field("file", "A note in the archive has no id."));
-            }
-        }
         out.notes.extend(notes.iter().cloned());
         for (dir, target) in [("images", &mut out.images), ("files", &mut out.files)] {
             let stored = archive.files_of(id, dir);
@@ -149,42 +147,12 @@ fn parse(ctx: &AppContext, data: &[u8]) -> Result<Parsed, ApiError> {
             }
         }
     }
+    crate::import_export::check_ids(&out.notes, "note")?;
     Ok(out)
 }
 
-static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"/(images|files)/name/([^\s)"'<>?#]+)"#).expect("reference pattern")
-});
-
-/// Rewrites `/images/name/<old>` and `/files/name/<old>` references to new names; images go
-/// to `image_prefix` (`/images/name/` or `/assets/name/`).
-pub(crate) fn rewrite(
-    text: &str,
-    images: &HashMap<String, String>,
-    other: &HashMap<String, String>,
-    image_prefix: &str,
-) -> String {
-    REFERENCE
-        .replace_all(text, |c: &regex::Captures| {
-            let raw = &c[2];
-            let name = urlencoding::decode(raw)
-                .map(|s| s.into_owned())
-                .unwrap_or_else(|_| raw.to_string());
-            let (map, prefix) = if &c[1] == "images" {
-                (images, image_prefix)
-            } else {
-                (other, "/files/name/")
-            };
-            match map.get(&name) {
-                Some(new) => format!("{prefix}{}", urlencoding::encode(new).replace("%2F", "/")),
-                None => c[0].to_string(),
-            }
-        })
-        .into_owned()
-}
-
-/// Uploads files under their names (numbered when taken); returns old name → new name. On
-/// error the files uploaded so far are removed again.
+/// Uploads files under their names (numbered when taken); returns old name → new name. `done`
+/// gets every stored file, also when a later one fails.
 pub(crate) async fn upload_all(
     ctx: &AppContext,
     owner: files::Owner,
@@ -222,14 +190,23 @@ fn assignee_of(v: &Value) -> Option<Uuid> {
     s.and_then(|s| Uuid::parse_str(s).ok())
 }
 
+/// Links to the uploaded files: old name → new name, pictures as `image_kind`.
+pub(crate) fn renames(
+    images: HashMap<String, String>,
+    other: HashMap<String, String>,
+    image_kind: FileKind,
+) -> Renames {
+    let images = images
+        .into_iter()
+        .map(|(a, b)| ((FileKind::Image, a), (image_kind, b)));
+    let other = other
+        .into_iter()
+        .map(|(a, b)| ((FileKind::File, a), (FileKind::File, b)));
+    Renames::new(images.chain(other))
+}
+
 /// New notes from archive notes (new ids, parents mapped, references rewritten).
-fn prepare(
-    notes: &[Value],
-    images: &HashMap<String, String>,
-    other: &HashMap<String, String>,
-    image_prefix: &str,
-    members: &HashSet<Uuid>,
-) -> Vec<NewNote> {
+fn prepare(notes: &[Value], links: &Renames, members: &HashSet<Uuid>) -> Vec<NewNote> {
     let ids: HashMap<String, Uuid> = notes
         .iter()
         .filter_map(|n| n.get("id").and_then(Value::as_str))
@@ -261,7 +238,7 @@ fn prepare(
                     .copied(),
                 order: n.get("order").and_then(Value::as_f64).unwrap_or(1.0) as i32,
                 title: s(n, "title").chars().take(255).collect(),
-                text: rewrite(&s(n, "text"), images, other, image_prefix),
+                text: links.apply(&s(n, "text")),
                 checked: n.get("checked").and_then(Value::as_bool),
                 icon_emoji: n
                     .get("icon_emoji")
@@ -281,9 +258,9 @@ pub async fn import(
     ctx: &AppContext,
     nb: &Notebook,
     actor: &Actor<'_>,
-    data: &[u8],
+    data: impl AsRef<[u8]> + Send + 'static,
 ) -> Result<Vec<Value>, ApiError> {
-    let parsed = parse(ctx, data)?;
+    let parsed = parse(ctx, data).await?;
     let owner = nb.files_owner();
     let by = actor.user_id();
     let mut done = Vec::new();
@@ -308,7 +285,8 @@ pub async fn import(
             .collect(),
         None => HashSet::new(),
     };
-    let prepared = prepare(&parsed.notes, &images, &other, "/images/name/", &members);
+    let links = renames(images, other, FileKind::Image);
+    let prepared = prepare(&parsed.notes, &links, &members);
     let inserted = match NoteService::insert_many(ctx, nb, actor, prepared).await {
         Ok(n) => n,
         Err(e) => {
@@ -326,10 +304,10 @@ pub async fn import_into_design(
     ctx: &AppContext,
     caller: &Caller,
     design_id: Uuid,
-    data: &[u8],
+    data: impl AsRef<[u8]> + Send + 'static,
 ) -> Result<Vec<Value>, ApiError> {
     let design = DesignService::get_writable(ctx, caller, design_id).await?;
-    let parsed = parse(ctx, data)?;
+    let parsed = parse(ctx, data).await?;
     let owner = files::Owner::design(design.id());
     let mut done = Vec::new();
     let images = match upload_all(
@@ -348,13 +326,8 @@ pub async fn import_into_design(
             return Err(e);
         }
     };
-    let prepared = prepare(
-        &parsed.notes,
-        &images,
-        &HashMap::new(),
-        "/assets/name/",
-        &HashSet::new(),
-    );
+    let links = renames(images, HashMap::new(), FileKind::Asset);
+    let prepared = prepare(&parsed.notes, &links, &HashSet::new());
     let mut defaults: Vec<Value> = design
         .body
         .get("default_notes")
@@ -398,22 +371,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn references_are_rewritten() {
-        let images = HashMap::from([("a.png".to_string(), "a-2.png".to_string())]);
-        let other = HashMap::from([("x y.txt".to_string(), "x y-2.txt".to_string())]);
-        let t = rewrite(
-            "![a](/images/name/a.png) ![b](/images/name/a.png.bak) [f](/files/name/x%20y.txt)",
-            &images,
-            &other,
-            "/assets/name/",
-        );
-        assert_eq!(
-            t,
-            "![a](/assets/name/a-2.png) ![b](/images/name/a.png.bak) [f](/files/name/x%20y-2.txt)"
-        );
-    }
-
-    #[test]
     fn notes_are_prepared() {
         let notes = vec![
             json!({"id": "c", "parent": "r", "title": "Child", "order": 1}),
@@ -421,13 +378,8 @@ mod tests {
                    "type": "text", "icon_emoji": ""}),
         ];
         let images = HashMap::from([("a.png".to_string(), "a-2.png".to_string())]);
-        let out = prepare(
-            &notes,
-            &images,
-            &HashMap::new(),
-            "/images/name/",
-            &HashSet::new(),
-        );
+        let links = renames(images, HashMap::new(), FileKind::Image);
+        let out = prepare(&notes, &links, &HashSet::new());
         assert_eq!(out[0].title, "Root");
         assert_eq!(out[1].parent, Some(out[0].id));
         assert_eq!(out[0].text, "![](/images/name/a-2.png)");

@@ -12,80 +12,117 @@
 //! Design assets are never removed here (templates and styles name them freely), nor are
 //! uploads that wait for approval through a share link.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::Utc;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::files::{self, FileKind, Owner, OwnerKind};
+use crate::file_links::Search;
+use crate::files::{self, Owner, OwnerKind, StoredFile};
 use crate::{ApiError, AppContext};
 
 /// Uploads younger than this are never removed.
 pub const GRACE_DAYS: i64 = 2;
 
-type Names = HashSet<(FileKind, String)>;
-
-fn collect(texts: &[String]) -> Names {
-    texts
-        .iter()
-        .flat_map(|t| files::referenced_names(t))
-        .collect()
+/// Reads every text of an owner until each file is found.
+struct Reader<'a> {
+    ctx: &'a AppContext,
+    search: Search,
 }
 
-fn open_json(ctx: &AppContext, sealed: &[u8], out: &mut Vec<String>) -> Result<(), ApiError> {
-    let v: Value = ctx.cipher.dec_json(sealed)?;
-    files::strings_of(&v, out);
-    Ok(())
+impl Reader<'_> {
+    fn json(&mut self, sealed: &[u8]) -> Result<(), ApiError> {
+        let v: Value = self.ctx.cipher.dec_json(sealed)?;
+        let mut texts = Vec::new();
+        files::strings_of(&v, &mut texts);
+        texts.iter().for_each(|t| self.search.read(t));
+        Ok(())
+    }
+
+    fn text(&mut self, sealed: &[u8]) -> Result<(), ApiError> {
+        self.search.read(&self.ctx.cipher.dec_str(sealed)?);
+        Ok(())
+    }
+
+    async fn project(&mut self, pid: Uuid) -> Result<(), ApiError> {
+        let pool = &self.ctx.db.pool;
+        for s in axiom_db::sections::list(pool, pid).await? {
+            self.json(&s.data)?;
+        }
+        for f in axiom_db::findings::list(pool, pid).await? {
+            self.json(&f.data)?;
+        }
+        if let Some(p) = axiom_db::projects::find_by_id(pool, pid).await?
+            && let Some(extra) = &p.extra
+        {
+            self.json(extra)?;
+        }
+        let key = axiom_db::notes::NotebookKey::project(pid);
+        for n in axiom_db::notes::list(pool, key).await? {
+            self.text(&n.body)?;
+        }
+        let comments = axiom_db::comments::list(pool, pid, None, None).await?;
+        let ids: Vec<Uuid> = comments.iter().map(|c| c.id).collect();
+        for c in &comments {
+            self.text(&c.body)?;
+        }
+        for a in axiom_db::comments::answers(pool, &ids).await? {
+            self.text(&a.body)?;
+        }
+        // The history can be large: a part at a time, and no more than needed.
+        let mut after = 0;
+        while !self.search.is_done() {
+            let part = axiom_db::history::project_snapshots(pool, pid, after, 50).await?;
+            let Some((last, _)) = part.last() else {
+                break;
+            };
+            after = *last;
+            for (_, snapshot) in &part {
+                self.json(snapshot)?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn user_notes(&mut self, uid: Uuid) -> Result<(), ApiError> {
+        let key = axiom_db::notes::NotebookKey::user(uid);
+        for n in axiom_db::notes::list(&self.ctx.db.pool, key).await? {
+            self.text(&n.body)?;
+        }
+        Ok(())
+    }
+
+    async fn template(&mut self, tid: Uuid) -> Result<(), ApiError> {
+        for t in axiom_db::templates::translations(&self.ctx.db.pool, &[tid]).await? {
+            self.json(&t.data)?;
+        }
+        Ok(())
+    }
 }
 
-async fn project_references(ctx: &AppContext, pid: Uuid) -> Result<Names, ApiError> {
-    let pool = &ctx.db.pool;
-    let mut texts = Vec::new();
-    for s in axiom_db::sections::list(pool, pid).await? {
-        open_json(ctx, &s.data, &mut texts)?;
+/// Those of the owner's files that no text links to. When a text cannot be opened, none is
+/// certain to be unused, and this fails.
+async fn unused(
+    ctx: &AppContext,
+    owner: Owner,
+    rows: Vec<axiom_db::files::FileRow>,
+) -> Result<Vec<StoredFile>, ApiError> {
+    let files = rows
+        .into_iter()
+        .map(|r| files::open(ctx, r))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut reader = Reader {
+        ctx,
+        search: Search::new(files),
+    };
+    match owner.kind {
+        OwnerKind::Project => reader.project(owner.id).await?,
+        OwnerKind::UserNotes => reader.user_notes(owner.id).await?,
+        OwnerKind::Template => reader.template(owner.id).await?,
+        OwnerKind::Design => return Ok(Vec::new()),
     }
-    for f in axiom_db::findings::list(pool, pid).await? {
-        open_json(ctx, &f.data, &mut texts)?;
-    }
-    if let Some(p) = axiom_db::projects::find_by_id(pool, pid).await?
-        && let Some(extra) = &p.extra
-    {
-        open_json(ctx, extra, &mut texts)?;
-    }
-    for n in axiom_db::notes::list(pool, axiom_db::notes::NotebookKey::project(pid)).await? {
-        texts.push(ctx.cipher.dec_str(&n.body)?);
-    }
-    let comments = axiom_db::comments::list(pool, pid, None, None).await?;
-    let ids: Vec<Uuid> = comments.iter().map(|c| c.id).collect();
-    for c in &comments {
-        texts.push(ctx.cipher.dec_str(&c.body)?);
-    }
-    for a in axiom_db::comments::answers(pool, &ids).await? {
-        texts.push(ctx.cipher.dec_str(&a.body)?);
-    }
-    for snapshot in axiom_db::history::project_snapshots(pool, pid).await? {
-        // A snapshot that cannot be opened must not make files disappear: give up on this
-        // project instead.
-        open_json(ctx, &snapshot, &mut texts)?;
-    }
-    Ok(collect(&texts))
-}
-
-async fn user_notes_references(ctx: &AppContext, uid: Uuid) -> Result<Names, ApiError> {
-    let mut texts = Vec::new();
-    for n in axiom_db::notes::list(&ctx.db.pool, axiom_db::notes::NotebookKey::user(uid)).await? {
-        texts.push(ctx.cipher.dec_str(&n.body)?);
-    }
-    Ok(collect(&texts))
-}
-
-async fn template_references(ctx: &AppContext, tid: Uuid) -> Result<Names, ApiError> {
-    let mut texts = Vec::new();
-    for t in axiom_db::templates::translations(&ctx.db.pool, &[tid]).await? {
-        open_json(ctx, &t.data, &mut texts)?;
-    }
-    Ok(collect(&texts))
+    Ok(reader.search.left())
 }
 
 fn owner_of(kind: &str, id: Uuid) -> Option<Owner> {
@@ -113,31 +150,16 @@ pub async fn run(ctx: &AppContext) -> Result<String, ApiError> {
         let Some(owner) = owner_of(&kind, id) else {
             continue;
         };
-        let names = match owner.kind {
-            OwnerKind::Project => project_references(ctx, id).await,
-            OwnerKind::UserNotes => user_notes_references(ctx, id).await,
-            OwnerKind::Template => template_references(ctx, id).await,
-            OwnerKind::Design => continue,
-        };
-        let names = match names {
-            Ok(n) => n,
+        let unused = match unused(ctx, owner, rows).await {
+            Ok(files) => files,
             Err(e) => {
                 tracing::warn!("cleanup_unreferenced_files: {kind} {id} skipped: {e}");
                 skipped += 1;
                 continue;
             }
         };
-        for row in rows {
-            let kind = if row.kind == "image" {
-                FileKind::Image
-            } else {
-                FileKind::File
-            };
-            let name = ctx.cipher.dec_str(&row.name)?;
-            if names.contains(&(kind, name)) {
-                continue;
-            }
-            match files::delete(ctx, owner, kind, row.id).await {
+        for f in unused {
+            match files::delete(ctx, owner, f.kind(), f.row.id).await {
                 Ok(()) => removed += 1,
                 Err(e) if e.status == 404 => {}
                 Err(e) => return Err(e),

@@ -490,3 +490,33 @@ pub async fn ws_connect_path(
         Err(e) => panic!("websocket {path} refused: {e}"),
     }
 }
+
+// ---- projects ----
+
+/// A new project with a design of its own; returns its id.
+pub async fn new_project(admin: &mut Client, name: &str) -> String {
+    let design = json!({"name": format!("{name} design"), "scope": "global"});
+    let (s, design) = admin.post("/api/v1/projecttypes/", design).await;
+    assert_eq!(s, StatusCode::CREATED, "{design}");
+    let project = json!({"name": name, "project_type": design["id"]});
+    let (s, project) = admin.post("/api/v1/pentestprojects/", project).await;
+    assert_eq!(s, StatusCode::CREATED, "{project}");
+    text(&project["id"])
+}
+
+pub fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_else(|| panic!("no text: {v}")).into()
+}
+
+pub fn id_of(v: &str) -> uuid::Uuid {
+    uuid::Uuid::parse_str(v).unwrap()
+}
+
+/// Uploads a picture under `name`; returns the name it is stored as.
+pub async fn upload_picture(c: &mut Client, project: &str, name: &str) -> String {
+    let path = format!("/api/v1/pentestprojects/{project}/upload/");
+    let file = Some(("file", name, &tiny_png()[..]));
+    let (s, picture) = c.post_multipart(&path, &[], file).await;
+    assert_eq!(s, StatusCode::CREATED, "{picture}");
+    text(&picture["name"])
+}

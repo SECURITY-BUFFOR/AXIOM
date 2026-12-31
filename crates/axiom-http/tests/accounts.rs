@@ -409,8 +409,7 @@ async fn sessions_tokens_and_conventions() {
             link_url: None,
         },
     )
-    .await
-    .unwrap();
+    .await;
     let (_, n) = second
         .get("/api/v1/pentestusers/self/notifications/?read=false")
         .await;

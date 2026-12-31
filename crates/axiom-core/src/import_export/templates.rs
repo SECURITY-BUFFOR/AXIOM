@@ -7,10 +7,11 @@ use uuid::Uuid;
 
 use super::{
     ArchiveWriter, ImportOptions, Uploaded, bad, files_in, format_of, list_of, objects,
-    read_archive, rewrite_refs, status_of, str_of, tags_of, write_files,
+    rewrite_refs, status_of, str_of, tags_of, write_files,
 };
 use crate::access::Caller;
 use crate::files::{self, FileKind, Owner};
+use crate::tarball::{self, Limits};
 use crate::templates::{ImportedTranslation, Template, TemplateService};
 use crate::{ApiError, AppContext};
 
@@ -151,13 +152,13 @@ async fn discard(ctx: &AppContext, ids: &[Uuid]) {
 pub async fn import(
     ctx: &AppContext,
     caller: &Caller,
-    data: &[u8],
+    data: impl AsRef<[u8]> + Send + 'static,
     opts: &ImportOptions,
 ) -> Result<Vec<Template>, ApiError> {
     if !caller.is_template_editor() {
         return Err(ApiError::denied());
     }
-    let archive = read_archive(ctx, data)?;
+    let archive = tarball::open(data, Limits::of(ctx)).await?;
     let entries = objects(&archive, "templates")?;
     let mut parsed = Vec::with_capacity(entries.len());
     for (i, e) in entries.iter().enumerate() {
@@ -204,10 +205,10 @@ async fn store(
             Some(caller.id()),
         )
         .await?;
-    let none = HashMap::new();
+    let links = crate::notes_io::renames(names, HashMap::new(), FileKind::Image);
     for t in &mut p.translations {
         let mut v = Value::Object(std::mem::take(&mut t.data));
-        rewrite_refs(&mut v, &names, &none);
+        rewrite_refs(&mut v, &links);
         if let Value::Object(m) = v {
             t.data = m;
         }

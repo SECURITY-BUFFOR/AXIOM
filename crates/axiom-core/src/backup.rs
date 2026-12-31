@@ -686,7 +686,7 @@ pub async fn notify_if_missing(ctx: &AppContext) -> Result<String, ApiError> {
             link_url: Some("/admin/backup".into()),
         },
     )
-    .await?;
+    .await;
     Ok(format!("{} superusers notified", ids.len()))
 }
 

@@ -19,8 +19,8 @@ use uuid::Uuid;
 
 use super::designs::{self as design_io, ParsedDesign, design_object};
 use super::{
-    ArchiveWriter, ImportOptions, Uploaded, assign_ids, bad, files_in, format_of, language_of,
-    list_of, map_of, objects, parse_ids, read_archive, ref_id, rewrite_refs, str_of, tags_of,
+    ArchiveWriter, ImportOptions, Uploaded, assign_ids, bad, check_ids, files_in, format_of,
+    language_of, list_of, map_of, objects, parse_ids, ref_id, rewrite_refs, str_of, tags_of,
     time_of,
 };
 use crate::access::Caller;
@@ -29,13 +29,25 @@ use crate::fielddata;
 use crate::files::{self, FileKind, Owner};
 use crate::history::{self, HistoryEvent, HistoryKind, HistoryObject};
 use crate::notes::{Actor, NewNote, NoteService, Notebook, parents_first, tree_order};
-use crate::projects::{Project, ProjectService};
+use crate::projects::{Member, Project, ProjectService};
 use crate::reporting::ReportingService;
-use crate::tarball::Archive;
+use crate::tarball::{self, Archive, Limits};
 use crate::users::{GuestRule, User, UserService};
 use crate::{ApiError, AppContext, events};
 
 pub const FORMAT: &str = "projects/v2";
+
+/// How much of a project is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The report with the files it links to.
+    Report,
+    /// Every file, notes, comments and fieldwork as well.
+    All,
+    /// For an archive, which replaces the project: also its groups, the finish date and the
+    /// values the design has no field for.
+    Archive,
+}
 
 /// Largest fieldwork file accepted from an archive (as for uploads).
 const MAX_FIELDWORK_FILE: usize = crate::files::MAX_UPLOAD_BYTES;
@@ -63,7 +75,8 @@ pub async fn export(
     let mut w = ArchiveWriter::default();
     for id in ids {
         let p = ProjectService::get_visible(ctx, caller, *id).await?;
-        let obj = project_object(ctx, &mut w, &p, all).await?;
+        let scope = if all { Scope::All } else { Scope::Report };
+        let obj = project_object(ctx, &mut w, &p, scope).await?;
         w.add_json(p.id(), &obj);
     }
     w.finish()
@@ -97,8 +110,9 @@ pub async fn project_object(
     ctx: &AppContext,
     w: &mut ArchiveWriter,
     p: &Project,
-    all: bool,
+    scope: Scope,
 ) -> Result<Value, ApiError> {
+    let all = scope != Scope::Report;
     let pid = p.id();
     let design = DesignService::load(ctx, p.row.design_id).await?;
     let fields = design.fields();
@@ -129,7 +143,10 @@ pub async fn project_object(
     }
     let mut findings_json = Vec::new();
     for f in &findings {
-        let data = fielddata::defined_only(&fields.finding_fields, &f.data);
+        let data = match scope {
+            Scope::Archive => f.data.clone(),
+            _ => fielddata::defined_only(&fields.finding_fields, &f.data),
+        };
         files::strings_of(&Value::Object(data.clone()), &mut referenced);
         findings_json.push((f, data));
     }
@@ -153,16 +170,18 @@ pub async fn project_object(
     user_ids.extend(answers.iter().filter_map(|a| a.author_id));
     let users = ProjectService::load_users(ctx, &user_ids).await?;
 
-    let wanted: HashSet<(FileKind, String)> = referenced
+    let texts: Vec<&str> = referenced.iter().map(String::as_str).collect();
+    let wanted: HashSet<Uuid> = files::referenced(ctx, Owner::project(pid), &texts)
+        .await?
         .iter()
-        .flat_map(|t| files::referenced_names(t))
+        .map(|f| f.row.id)
         .collect();
     let mut file_lists = Vec::new();
     for (kind, dir) in [(FileKind::Image, "images"), (FileKind::File, "files")] {
         let list: Vec<files::StoredFile> = files::list(ctx, Owner::project(pid), kind)
             .await?
             .into_iter()
-            .filter(|f| all || wanted.contains(&(kind, f.name.clone())))
+            .filter(|f| all || wanted.contains(&f.row.id))
             .collect();
         file_lists.push(super::write_files(ctx, w, pid, dir, &list).await?);
     }
@@ -246,7 +265,45 @@ pub async fn project_object(
     if all {
         m.insert("fieldwork".into(), fieldwork_export(ctx, w, pid).await?);
     }
+    if scope == Scope::Archive {
+        if let (Some(Value::Object(data)), Some(Value::Object(kept))) =
+            (m.get_mut("report_data"), p.extra.get("report_extra"))
+        {
+            for (k, v) in kept {
+                data.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+        m.insert(
+            ONLY_ARCHIVED.into(),
+            archive_object(ctx, p, &members).await?,
+        );
+    }
     Ok(obj)
+}
+
+/// Key of [`archive_object`] in the project object.
+const ONLY_ARCHIVED: &str = "axiom_archive";
+
+async fn archive_object(
+    ctx: &AppContext,
+    p: &Project,
+    members: &[Member],
+) -> Result<Value, ApiError> {
+    let groups = axiom_db::projects::groups(&ctx.db.pool, &[p.id()]).await?;
+    // Accounts that are members through a group only, with their groups.
+    let through_groups: Map<String, Value> = members
+        .iter()
+        .filter(|m| !m.direct)
+        .map(|m| (m.user.id.to_string(), json!(m.via_groups)))
+        .collect();
+    Ok(json!({
+        "finished": p.row.finished,
+        "replaced_values": p.extra.get(fielddata::REPLACED),
+        "groups": groups.iter()
+            .map(|g| json!({"id": g.group_id, "name": g.name, "roles": g.roles}))
+            .collect::<Vec<_>>(),
+        "through_groups": through_groups,
+    }))
 }
 
 async fn fieldwork_export(
@@ -299,6 +356,8 @@ struct ParsedProject {
     files: Vec<(String, Vec<u8>)>,
     /// `(item, content)`; folders have no content.
     fieldwork: Vec<(Value, Option<Vec<u8>>)>,
+    /// What only archives have ([`archive_object`]).
+    archived: Value,
 }
 
 fn parse(
@@ -366,7 +425,15 @@ fn parse(
         };
         fieldwork.push((item, content));
     }
+    for (list, what) in [
+        ("findings", "finding"),
+        ("notes", "note"),
+        ("comments", "comment"),
+    ] {
+        check_ids(&objects_in(list), what)?;
+    }
     Ok(ParsedProject {
+        archived: obj.get(ONLY_ARCHIVED).cloned().unwrap_or_default(),
         key: key.to_string(),
         language: language_of(obj, &format!("The project \"{name}\""))?,
         tags: tags_of(obj),
@@ -393,13 +460,18 @@ fn parse(
 pub async fn import(
     ctx: &AppContext,
     caller: &Caller,
-    data: &[u8],
+    data: impl AsRef<[u8]> + Send + 'static,
     opts: &ImportOptions,
 ) -> Result<Vec<Project>, ApiError> {
     if !opts.restore {
         caller.require_guest_rule(ctx, GuestRule::ImportProjects)?;
     }
-    let archive = read_archive(ctx, data)?;
+    let limits = if opts.restore {
+        Limits::none()
+    } else {
+        Limits::of(ctx)
+    };
+    let archive = tarball::open(data, limits).await?;
     let entries = objects(&archive, "projects")?;
     let mut parsed = Vec::with_capacity(entries.len());
     for e in &entries {
@@ -600,6 +672,28 @@ fn clean_fieldwork_name(name: &str) -> String {
     }
 }
 
+/// Projects and personal notes share the live connections: an id is one or the other.
+async fn is_free(ctx: &AppContext, id: Uuid) -> Result<bool, ApiError> {
+    let project = axiom_db::projects::find_by_id(&ctx.db.pool, id).await?;
+    Ok(project.is_none() && UserService::get(ctx, id).await?.is_none())
+}
+
+/// The groups of an archived project that still exist, with their roles.
+async fn groups_of(
+    ctx: &AppContext,
+    archived: &Value,
+) -> Result<Vec<(Uuid, Vec<String>)>, ApiError> {
+    let mut out = Vec::new();
+    for g in list_of(archived, "groups") {
+        if let Some(id) = ref_id(Some(g))
+            && axiom_db::groups::get(&ctx.db.pool, id).await?.is_some()
+        {
+            out.push((id, roles_of(g)));
+        }
+    }
+    Ok(out)
+}
+
 async fn store(
     ctx: &AppContext,
     caller: &Caller,
@@ -610,7 +704,7 @@ async fn store(
 ) -> Result<Project, ApiError> {
     let pool = &ctx.db.pool;
     let pid = match Uuid::parse_str(&p.key) {
-        Ok(id) if opts.keep_ids && axiom_db::projects::find_by_id(pool, id).await?.is_none() => id,
+        Ok(id) if opts.keep_ids && is_free(ctx, id).await? => id,
         _ => Uuid::new_v4(),
     };
     let did = Uuid::new_v4();
@@ -653,7 +747,26 @@ async fn store(
         by_name: HashMap::new(),
         ids: HashSet::new(),
     };
+    let archived = if opts.restore {
+        std::mem::take(&mut p.archived)
+    } else {
+        Value::Null
+    };
+    let groups = groups_of(ctx, &archived).await?;
     for m in &p.members {
+        let through: Vec<Uuid> = ref_id(Some(m))
+            .and_then(|id| {
+                archived
+                    .get("through_groups")?
+                    .get(id.to_string())?
+                    .as_array()
+            })
+            .map(|ids| ids.iter().filter_map(|g| ref_id(Some(g))).collect())
+            .unwrap_or_default();
+        // Whether somebody is still in the group is for the group to say.
+        if groups.iter().any(|(id, _)| through.contains(id)) {
+            continue;
+        }
         match find_user(ctx, m).await? {
             Some(u) => {
                 if let Some(old) = ref_id(Some(m)) {
@@ -678,37 +791,61 @@ async fn store(
             .insert(caller.user.username.to_lowercase(), caller.id());
     }
     map.ids = direct.iter().map(|(id, _)| *id).collect();
+    let group_ids: Vec<Uuid> = groups.iter().map(|(id, _)| *id).collect();
+    for (_, user) in axiom_db::groups::members(pool, &group_ids).await? {
+        map.by_id.insert(user, user);
+        map.ids.insert(user);
+    }
+    // Who wrote a comment is known also when they left the project before it was archived.
+    let mut authors = map.by_id.clone();
+    if opts.restore {
+        let ids: Vec<Uuid> = p
+            .comments
+            .iter()
+            .flat_map(|c| std::iter::once(c).chain(list_of(c, "answers")))
+            .filter_map(|c| ref_id(c.get("user")))
+            .collect();
+        let known = ProjectService::load_users(ctx, &ids).await?;
+        authors.extend(known.into_keys().map(|id| (id, id)));
+    }
+    let author = |v: Option<&Value>| {
+        ref_id(v)
+            .and_then(|id| authors.get(&id).copied())
+            .or_else(|| map.resolve(v))
+    };
 
     // Report data per section; values of fields the design does not define are kept.
+    let links = crate::notes_io::renames(images, other, FileKind::Image);
     let fields = &p.design_fields;
-    let mut merged = std::mem::take(&mut p.report_data);
-    {
-        let mut v = Value::Object(std::mem::take(&mut merged));
-        rewrite_refs(&mut v, &images, &other);
-        if let Value::Object(m) = v {
-            merged = m;
-        }
-    }
-    let mut replaced_all: Vec<Value> = Vec::new();
-    let mut used: Vec<String> = Vec::new();
-    let mut section_data: Vec<(String, Map<String, Value>)> = Vec::new();
-    for def in &fields.report_sections {
-        let (data, replaced) = fielddata::migrate(&def.fields, &merged);
-        let mut data = fielddata::defined_only(&def.fields, &data);
-        clear_foreign_users(&def.fields, &mut data, &map.ids);
-        if !replaced.is_empty() {
-            replaced_all.push(json!({"section": def.id, "values": replaced}));
-        }
-        used.extend(def.fields.iter().map(|f| f.id.clone()));
-        section_data.push((def.id.clone(), data));
-    }
-    let leftover: Map<String, Value> = merged
-        .into_iter()
-        .filter(|(k, _)| !used.contains(k))
-        .collect();
     let mut extra = Map::new();
-    if !leftover.is_empty() {
-        extra.insert("report_extra".into(), Value::Object(leftover));
+    // By the ids of the archive, until the findings have theirs.
+    let mut replaced = Map::new();
+    if let Some(Value::Object(kept)) = archived.get(fielddata::REPLACED) {
+        replaced.insert(fielddata::REPLACED.into(), Value::Object(kept.clone()));
+    }
+    let mut merged = Value::Object(std::mem::take(&mut p.report_data));
+    rewrite_refs(&mut merged, &links);
+    let all: Vec<Field> = fields
+        .report_sections
+        .iter()
+        .flat_map(|s| s.fields.iter().cloned())
+        .collect();
+    let mut kept = fielddata::take_kept(&mut replaced, "report");
+    let mut merged = fielddata::migrate(&all, &map_of(Some(&merged)), &mut kept);
+    fielddata::put_kept(&mut extra, "report", kept);
+    clear_foreign_users(&all, &mut merged, &map.ids);
+    let section_data: Vec<(String, Map<String, Value>)> = fields
+        .report_sections
+        .iter()
+        .map(|def| {
+            (
+                def.id.clone(),
+                fielddata::take_defined(&def.fields, &mut merged),
+            )
+        })
+        .collect();
+    if !merged.is_empty() {
+        extra.insert("report_extra".into(), Value::Object(merged));
     }
     if !imported_members.is_empty() {
         extra.insert("imported_members".into(), Value::Array(imported_members));
@@ -751,6 +888,7 @@ async fn store(
     written.design = Some(did);
 
     axiom_db::projects::set_members(pool, pid, &direct).await?;
+    axiom_db::projects::set_groups(pool, pid, &groups).await?;
 
     // Sections.
     for (key, data) in section_data {
@@ -773,12 +911,12 @@ async fn store(
             None => Uuid::new_v4(),
         };
         let mut data = Value::Object(map_of(f.get("data")));
-        rewrite_refs(&mut data, &images, &other);
-        let (mut data, replaced) = fielddata::migrate(&fields.finding_fields, &map_of(Some(&data)));
+        rewrite_refs(&mut data, &links);
+        let old = str_of(f, "id").unwrap_or_default();
+        let mut kept = fielddata::take_kept(&mut replaced, old);
+        let mut data = fielddata::migrate(&fields.finding_fields, &map_of(Some(&data)), &mut kept);
+        fielddata::put_kept(&mut extra, &id.to_string(), kept);
         clear_foreign_users(&fields.finding_fields, &mut data, &map.ids);
-        if !replaced.is_empty() {
-            replaced_all.push(json!({"finding": id, "values": replaced}));
-        }
         let template = match ref_id(f.get("template")) {
             Some(t) if axiom_db::templates::get(pool, t).await?.is_some() => Some(t),
             _ => None,
@@ -804,9 +942,6 @@ async fn store(
         .await?;
     }
 
-    if !replaced_all.is_empty() {
-        extra.insert("replaced_values".into(), Value::Array(replaced_all));
-    }
     if !extra.is_empty() {
         let row = axiom_db::projects::find_by_id(pool, pid)
             .await?
@@ -860,12 +995,7 @@ async fn store(
                     .chars()
                     .take(255)
                     .collect(),
-                text: crate::notes_io::rewrite(
-                    str_of(n, "text").unwrap_or_default(),
-                    &images,
-                    &other,
-                    "/images/name/",
-                ),
+                text: links.apply(str_of(n, "text").unwrap_or_default()),
                 checked: n.get("checked").and_then(Value::as_bool),
                 icon_emoji: str_of(n, "icon_emoji")
                     .filter(|e| !e.is_empty())
@@ -919,7 +1049,7 @@ async fn store(
                 &axiom_db::comments::NewComment {
                     id,
                     project_id: pid,
-                    author_id: map.resolve(c.get("user")),
+                    author_id: author(c.get("user")),
                     field_path: &path,
                     status,
                     text_range: range.as_ref(),
@@ -939,7 +1069,7 @@ async fn store(
                     pool,
                     aid,
                     id,
-                    map.resolve(a.get("user")),
+                    author(a.get("user")),
                     &body,
                     time_of(a, "created"),
                 )
@@ -952,7 +1082,13 @@ async fn store(
     if !p.fieldwork.is_empty() {
         import_fieldwork(ctx, caller, written, pid, std::mem::take(&mut p.fieldwork)).await?;
     }
-    Ok(project)
+    if !opts.restore {
+        return Ok(project);
+    }
+    // It was finished when it was archived.
+    let finished = time_of(&archived, "finished").unwrap_or_else(chrono::Utc::now);
+    axiom_db::projects::finish(pool, pid, finished).await?;
+    ProjectService::load(ctx, pid).await
 }
 
 async fn import_fieldwork(

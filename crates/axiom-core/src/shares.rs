@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::access::Caller;
 use crate::audit::{self, Event, Subject};
 use crate::collab;
+use crate::file_links::Search;
 use crate::files::{self, FileKind, StoredFile};
 use crate::notes::{Actor, JsonContext, Note, NoteService, Notebook, Subtree, subtree_ids};
 use crate::users::{GuestRule, UserService};
@@ -59,7 +60,9 @@ impl ShareAccess {
 }
 
 fn is_active(s: &ShareRow) -> bool {
-    !s.revoked && s.expire_date >= Utc::now().date_naive()
+    !s.revoked
+        && s.failed_passwords < MAX_PASSWORD_FAILURES
+        && s.expire_date >= Utc::now().date_naive()
 }
 
 fn date_field(input: &Map<String, Value>) -> Result<Option<NaiveDate>, ApiError> {
@@ -112,29 +115,6 @@ pub fn password_proof(ctx: &AppContext, share_id: Uuid, password: &str) -> Strin
     axiom_crypto::hash::hmac_sha3_256_hex(&key, format!("{share_id}:{password}").as_bytes())
 }
 
-/// Ids of the stored files of `owner` that `texts` reference.
-async fn referenced_file_ids(
-    ctx: &AppContext,
-    nb: &Notebook,
-    texts: &[&str],
-) -> Result<Vec<Uuid>, ApiError> {
-    let mut wanted: Vec<(FileKind, String)> = texts
-        .iter()
-        .flat_map(|t| files::referenced_names(t))
-        .collect();
-    wanted.sort_by(|a, b| a.1.cmp(&b.1));
-    wanted.dedup();
-    let mut ids = Vec::new();
-    for (kind, name) in wanted {
-        match files::get_by_name(ctx, nb.files_owner(), kind, &name).await {
-            Ok(f) => ids.push(f.row.id),
-            Err(e) if e.status == 404 => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(ids)
-}
-
 /// Writes an audit entry about a share link (no secrets: only whether a password is set).
 async fn audit_share(
     ctx: &AppContext,
@@ -164,34 +144,46 @@ async fn audit_share(
     audit::record(ctx, event, actor, Some(subject), details).await;
 }
 
-/// After a note's text changed: files it references that a link covering the note does not
-/// serve yet wait for approval.
-pub async fn after_note_change(
+/// After notes were written or moved: files that they and the notes below them reference and
+/// that a link covering them does not serve yet wait for approval.
+pub async fn after_notes_change(
     ctx: &AppContext,
     nb: &Notebook,
-    note: &Note,
+    changed: &[Uuid],
 ) -> Result<(), ApiError> {
-    if files::referenced_names(&note.text).is_empty() {
-        return Ok(());
-    }
     let key = nb.key();
     let shares =
         axiom_db::shares::active_in_notebook(&ctx.db.pool, key.project_id, key.owner_id).await?;
     if shares.is_empty() {
         return Ok(());
     }
-    let rows = axiom_db::notes::list(&ctx.db.pool, key).await?;
-    let pairs: Vec<(Uuid, Option<Uuid>)> = rows.iter().map(|r| (r.id, r.parent_id)).collect();
-    let ids = referenced_file_ids(ctx, nb, &[&note.text]).await?;
-    if ids.is_empty() {
-        return Ok(());
-    }
+    let pairs = axiom_db::notes::tree(&ctx.db.pool, key).await?;
+    let changed: HashSet<Uuid> = changed
+        .iter()
+        .flat_map(|id| subtree_ids(&pairs, *id))
+        .collect();
     for s in shares {
-        if subtree_ids(&pairs, s.note_id).contains(&note.id()) {
-            axiom_db::shares::add_files(&ctx.db.pool, s.id, &ids, "pending").await?;
+        let below = subtree_ids(&pairs, s.note_id);
+        let notes: Vec<Uuid> = below.intersection(&changed).copied().collect();
+        if notes.is_empty() {
+            continue;
         }
+        let ids = files_in(ctx, nb, &notes).await?;
+        axiom_db::shares::add_files(&ctx.db.pool, s.id, &ids, "pending").await?;
     }
     Ok(())
+}
+
+/// Ids of the stored files that these notes reference.
+async fn files_in(ctx: &AppContext, nb: &Notebook, notes: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
+    let texts = axiom_db::notes::bodies(&ctx.db.pool, notes)
+        .await?
+        .iter()
+        .map(|b| ctx.cipher.dec_str(b))
+        .collect::<Result<Vec<_>, _>>()?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let files = files::referenced(ctx, nb.files_owner(), &texts).await?;
+    Ok(files.into_iter().map(|f| f.row.id).collect())
 }
 
 async fn files_by_id(
@@ -394,7 +386,6 @@ impl ShareService {
                 password: password.as_deref(),
                 comment: comment.as_deref(),
                 writable,
-                comments_allowed: false,
                 revoked,
             },
         )
@@ -402,12 +393,8 @@ impl ShareService {
         let pairs: Vec<(Uuid, Option<Uuid>)> =
             notes.iter().map(|n| (n.id(), n.row.parent_id)).collect();
         let ids = subtree_ids(&pairs, note_id);
-        let texts: Vec<&str> = notes
-            .iter()
-            .filter(|n| ids.contains(&n.id()))
-            .map(|n| n.text.as_str())
-            .collect();
-        let allowed = referenced_file_ids(ctx, nb, &texts).await?;
+        let shared: Vec<Uuid> = ids.into_iter().collect();
+        let allowed = files_in(ctx, nb, &shared).await?;
         axiom_db::shares::add_files(&ctx.db.pool, row.id, &allowed, "allowed").await?;
         let title = notes
             .iter()
@@ -522,11 +509,13 @@ impl ShareService {
     /// `{file_ids}`: pending files the link may serve from now on.
     pub async fn approve_pending_files(
         ctx: &AppContext,
+        caller: &Caller,
         nb: &Notebook,
         note_id: Uuid,
         id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
+        Self::check_sharing_allowed(ctx, caller, nb)?;
         let s = Self::load(ctx, nb, note_id, id).await?;
         let ids: Vec<Uuid> = match input.get("file_ids") {
             Some(Value::Array(a)) => a
@@ -546,7 +535,13 @@ impl ShareService {
             .map(|f| f.file_id)
             .collect();
         let approve: Vec<Uuid> = ids.into_iter().filter(|i| pending.contains(i)).collect();
-        axiom_db::shares::allow_files(&ctx.db.pool, s.id, &approve).await?;
+        if !approve.is_empty() {
+            axiom_db::shares::allow_files(&ctx.db.pool, s.id, &approve).await?;
+            let title = NoteService::load(ctx, nb, note_id).await?.title;
+            let extra = json!({"released_files": approve});
+            let (event, actor) = (Event::ShareLinkUpdated, Some(&caller.user));
+            audit_share(ctx, event, actor, &s, &title, Some(nb), extra).await;
+        }
         Self::json(ctx, nb, &s).await
     }
 
@@ -615,8 +610,10 @@ impl ShareService {
         let Some(expected) = Self::password_of(ctx, &s)? else {
             return Ok((Self::info_json(&s, true), None));
         };
+        let failures = axiom_db::shares::count_password(&ctx.db.pool, s.id, MAX_PASSWORD_FAILURES)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         if !axiom_crypto::hash::constant_time_eq(password.as_bytes(), expected.as_bytes()) {
-            let failures = axiom_db::shares::add_failure(&ctx.db.pool, s.id).await?;
             if failures >= MAX_PASSWORD_FAILURES {
                 axiom_db::shares::revoke(&ctx.db.pool, s.id).await?;
                 if let Some(root) = axiom_db::notes::find(&ctx.db.pool, s.note_id).await? {
@@ -762,11 +759,28 @@ impl ShareService {
         name: &str,
     ) -> Result<(StoredFile, Vec<u8>), ApiError> {
         let f = files::get_by_name(ctx, a.notebook.files_owner(), kind, name).await?;
-        if !axiom_db::shares::file_allowed(&ctx.db.pool, a.share.id, f.row.id).await? {
+        if !axiom_db::shares::file_allowed(&ctx.db.pool, a.share.id, f.row.id).await?
+            || !Self::in_use(ctx, a, &f).await?
+        {
             return Err(ApiError::not_found());
         }
         let data = files::content(ctx, &f).await?;
         Ok((f, data))
+    }
+
+    /// A file is shared with the notes that show it: a note can have been moved away. What a
+    /// visitor has just uploaded comes before the text that names it.
+    async fn in_use(ctx: &AppContext, a: &ShareAccess, f: &StoredFile) -> Result<bool, ApiError> {
+        let just_uploaded = Utc::now() - f.row.created < chrono::Duration::hours(1);
+        if f.row.uploaded_by_id.is_none() && just_uploaded {
+            return Ok(true);
+        }
+        let notes: Vec<Uuid> = a.scope.ids.iter().copied().collect();
+        let mut search = Search::new(vec![f.clone()]);
+        for body in axiom_db::notes::bodies(&ctx.db.pool, &notes).await? {
+            search.read(&ctx.cipher.dec_str(&body)?);
+        }
+        Ok(search.is_done())
     }
 
     /// Upload through a writable link (served by the link at once).

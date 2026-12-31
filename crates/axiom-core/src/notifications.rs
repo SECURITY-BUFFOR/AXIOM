@@ -75,7 +75,21 @@ pub async fn read_all(ctx: &AppContext, user_id: Uuid) -> Result<u64, ApiError> 
 }
 
 /// Create a notification for each user in `user_ids`.
+/// What happened has happened: a notification that cannot be stored is logged and fails nothing.
 pub async fn notify(
+    ctx: &AppContext,
+    user_ids: &[Uuid],
+    kind: &str,
+    project_id: Option<Uuid>,
+    visible_until: Option<DateTime<Utc>>,
+    message: &Message,
+) {
+    if let Err(e) = store(ctx, user_ids, kind, project_id, visible_until, message).await {
+        tracing::error!("notification “{kind}” not stored: {}", e.message());
+    }
+}
+
+async fn store(
     ctx: &AppContext,
     user_ids: &[Uuid],
     kind: &str,

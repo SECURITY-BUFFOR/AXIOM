@@ -95,6 +95,7 @@ async fn approve_impl(
     Ok(Json(
         ShareService::approve_pending_files(
             ctx,
+            &auth.caller(),
             &nb,
             parse_id(nid)?,
             parse_id(sid)?,

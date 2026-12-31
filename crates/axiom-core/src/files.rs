@@ -6,15 +6,15 @@
 //! (project copy, finding from template, …) share the stored content; the content is removed
 //! when the last row pointing at it is deleted.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use axiom_db::files::{FileRow, NewFile};
 
+use crate::file_links::{Search, link_name};
 use crate::{ApiError, AppContext};
+
+pub use crate::file_links::referenced_names;
 
 /// Largest accepted upload (bytes).
 pub const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
@@ -198,7 +198,7 @@ const IMAGE_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "ico",
 ];
 
-fn open(ctx: &AppContext, row: FileRow) -> Result<StoredFile, ApiError> {
+pub(crate) fn open(ctx: &AppContext, row: FileRow) -> Result<StoredFile, ApiError> {
     let name = ctx.cipher.dec_str(&row.name)?;
     Ok(StoredFile { row, name })
 }
@@ -240,7 +240,6 @@ async fn insert_named(
                 storage_key,
                 size,
                 uploaded_by_id: uploaded_by,
-                share_id: None,
             },
         )
         .await?;
@@ -275,6 +274,10 @@ pub async fn upload(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let mut name = clean_name(explicit.or(upload.filename.as_deref()).unwrap_or(""));
+    // Texts link to it. Designs name their assets freely, and imports bring both together.
+    if kind != FileKind::Asset {
+        name = link_name(&name);
+    }
     let mut data = upload.data;
     if kind == FileKind::Image {
         let compress = ctx.config.get_bool("COMPRESS_IMAGES");
@@ -475,26 +478,22 @@ pub async fn copy_all(ctx: &AppContext, from: Owner, to: Owner) -> Result<(), Ap
     copy_rows(ctx, rows, to).await
 }
 
-static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"/(images|files)/name/([^\s)"'<>?#]+)"#).expect("reference pattern")
-});
-
-/// Names of images and files referenced from text (`/images/name/…`, `/files/name/…`).
-pub fn referenced_names(text: &str) -> Vec<(FileKind, String)> {
-    REFERENCE
-        .captures_iter(text)
-        .map(|c| {
-            let kind = if &c[1] == "images" {
-                FileKind::Image
-            } else {
-                FileKind::File
-            };
-            let name = urlencoding::decode(&c[2])
-                .map(|s| s.into_owned())
-                .unwrap_or_else(|_| c[2].to_string());
-            (kind, name)
-        })
-        .collect()
+/// The images and files of `owner` that the texts link to.
+pub async fn referenced(
+    ctx: &AppContext,
+    owner: Owner,
+    texts: &[&str],
+) -> Result<Vec<StoredFile>, ApiError> {
+    if !texts.iter().any(|t| t.contains("/name/")) {
+        return Ok(Vec::new());
+    }
+    let mut files = list(ctx, owner, FileKind::Image).await?;
+    files.extend(list(ctx, owner, FileKind::File).await?);
+    let mut search = Search::new(files);
+    for t in texts {
+        search.read(t);
+    }
+    Ok(search.found())
 }
 
 /// Every string inside a JSON value.
@@ -516,25 +515,9 @@ pub async fn copy_referenced(
 ) -> Result<(), ApiError> {
     let mut texts = Vec::new();
     strings_of(data, &mut texts);
-    let mut wanted: Vec<(FileKind, String)> =
-        texts.iter().flat_map(|t| referenced_names(t)).collect();
-    wanted.sort_by(|a, b| a.1.cmp(&b.1));
-    wanted.dedup();
-    let mut rows = Vec::new();
-    for (kind, name) in wanted {
-        if let Some(row) = axiom_db::files::by_digest(
-            &ctx.db.pool,
-            from.kind.as_str(),
-            from.id,
-            kind.as_str(),
-            &name_digest(ctx, &name),
-        )
-        .await?
-        {
-            rows.push(row);
-        }
-    }
-    copy_rows(ctx, rows, to).await
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let files = referenced(ctx, from, &texts).await?;
+    copy_rows(ctx, files.into_iter().map(|f| f.row).collect(), to).await
 }
 
 #[cfg(test)]
@@ -549,17 +532,5 @@ mod tests {
         assert_eq!(clean_name(".hidden"), "hidden");
         assert_eq!(numbered("shot.png", 2), "shot-2.png");
         assert_eq!(numbered("README", 3), "README-3");
-    }
-
-    #[test]
-    fn references_are_found() {
-        let r = referenced_names("![a](/images/name/a%20b.png) and [f](/files/name/x.txt \"t\")");
-        assert_eq!(
-            r,
-            vec![
-                (FileKind::Image, "a b.png".to_string()),
-                (FileKind::File, "x.txt".to_string())
-            ]
-        );
     }
 }

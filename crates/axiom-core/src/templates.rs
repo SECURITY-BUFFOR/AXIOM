@@ -270,12 +270,7 @@ impl TemplateService {
             ));
         }
         // Only the fields the translation sets are checked.
-        let present: Vec<Field> = fields
-            .iter()
-            .filter(|f| data.contains_key(&f.id))
-            .cloned()
-            .collect();
-        fielddata::check_for_save(&present, &Value::Object(data.clone()))
+        fielddata::check_for_save(fields, data, data)
     }
 
     pub async fn list(

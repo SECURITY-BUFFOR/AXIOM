@@ -115,7 +115,8 @@ pub async fn name_exists<'e>(
     .await?)
 }
 
-/// An item and everything below it (the item first).
+/// An item and everything below it (the item first). Ends for folders that lie in each other,
+/// too.
 pub async fn subtree<'e>(
     exec: impl PgExecutor<'e>,
     project_id: Uuid,
@@ -123,13 +124,12 @@ pub async fn subtree<'e>(
 ) -> DbResult<Vec<FieldworkRow>> {
     Ok(sqlx::query_as(
         "WITH RECURSIVE tree AS ( \
-           SELECT f.*, 0 AS depth FROM fieldwork_items f WHERE f.project_id = $1 AND f.id = $2 \
-           UNION ALL \
-           SELECT c.*, t.depth + 1 FROM fieldwork_items c JOIN tree t ON c.parent_id = t.id \
+           SELECT id FROM fieldwork_items WHERE project_id = $1 AND id = $2 \
+           UNION \
+           SELECT c.id FROM fieldwork_items c JOIN tree t ON c.parent_id = t.id \
          ) \
-         SELECT id, created, updated, project_id, parent_id, kind, name, name_digest, size, \
-                storage_key, created_by_id \
-         FROM tree ORDER BY depth, created, id",
+         SELECT f.* FROM fieldwork_items f JOIN tree USING (id) \
+         ORDER BY (f.id = $2) DESC, f.created, f.id",
     )
     .bind(project_id)
     .bind(id)

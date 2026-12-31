@@ -24,7 +24,6 @@ pub struct FileRow {
     pub storage_key: String,
     pub size: i64,
     pub uploaded_by_id: Option<Uuid>,
-    pub share_id: Option<Uuid>,
 }
 
 pub struct NewFile<'a> {
@@ -37,15 +36,14 @@ pub struct NewFile<'a> {
     pub storage_key: &'a str,
     pub size: i64,
     pub uploaded_by_id: Option<Uuid>,
-    pub share_id: Option<Uuid>,
 }
 
 /// Inserts a file; `Ok(None)` when the owner already has a file of that kind and name.
 pub async fn insert<'e>(exec: impl PgExecutor<'e>, f: &NewFile<'_>) -> DbResult<Option<FileRow>> {
     Ok(sqlx::query_as(
         "INSERT INTO stored_files (id, owner_kind, owner_id, kind, name, name_digest, storage_key, \
-           size, uploaded_by_id, share_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+           size, uploaded_by_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT (owner_kind, owner_id, kind, name_digest) DO NOTHING RETURNING *",
     )
     .bind(f.id)
@@ -57,7 +55,6 @@ pub async fn insert<'e>(exec: impl PgExecutor<'e>, f: &NewFile<'_>) -> DbResult<
     .bind(f.storage_key)
     .bind(f.size)
     .bind(f.uploaded_by_id)
-    .bind(f.share_id)
     .fetch_optional(exec)
     .await?)
 }
@@ -156,7 +153,7 @@ pub async fn storage_key_in_use(pool: &PgPool, storage_key: &str) -> DbResult<bo
 /// approval are never candidates.
 pub async fn cleanup_candidates(pool: &PgPool, cutoff: DateTime<Utc>) -> DbResult<Vec<FileRow>> {
     Ok(sqlx::query_as(
-        "SELECT * FROM stored_files WHERE created < $1 AND share_id IS NULL \
+        "SELECT * FROM stored_files WHERE created < $1 \
            AND owner_kind IN ('project', 'user_notes', 'template') AND kind IN ('image', 'file') \
          ORDER BY owner_kind, owner_id, created",
     )

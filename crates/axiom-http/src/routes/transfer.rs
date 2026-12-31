@@ -156,7 +156,7 @@ pub async fn design_import(
     let designs = import_export::designs::import(
         &ctx,
         &caller,
-        &upload.data,
+        upload.data,
         fields.get("scope").map(String::as_str),
         &import_options(&fields),
     )
@@ -211,7 +211,7 @@ pub async fn template_import(
     let templates = import_export::templates::import(
         &ctx,
         &auth.caller(),
-        &upload.data,
+        upload.data,
         &import_options(&fields),
     )
     .await?;
@@ -267,7 +267,7 @@ pub async fn project_import(
     let projects = import_export::projects::import(
         &ctx,
         &auth.caller(),
-        &upload.data,
+        upload.data,
         &import_options(&fields),
     )
     .await?;

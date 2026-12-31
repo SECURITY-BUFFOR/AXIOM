@@ -98,7 +98,7 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
         .any(|d| d.name == name);
     if !have_design {
         let archive = archive(&design)?;
-        out.designs = import_export::designs::import(ctx, &caller, &archive, Some("global"), &opts)
+        out.designs = import_export::designs::import(ctx, &caller, archive, Some("global"), &opts)
             .await?
             .len();
     }
@@ -127,7 +127,7 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
         n += 1;
     }
     if n > 0 {
-        out.templates = import_export::templates::import(ctx, &caller, &w.finish()?, &opts)
+        out.templates = import_export::templates::import(ctx, &caller, w.finish()?, &opts)
             .await?
             .len();
     }

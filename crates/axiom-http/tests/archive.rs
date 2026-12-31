@@ -471,3 +471,184 @@ async fn restore_is_not_an_import() {
         assert_eq!(restored["readonly"], true);
     }
 }
+
+/// Two people with keys who are members of a new project.
+struct Holders {
+    a: Client,
+    b: Client,
+    a_secret: pgp::composed::SignedSecretKey,
+    b_secret: pgp::composed::SignedSecretKey,
+    a_id: Value,
+    b_id: Value,
+    project: String,
+}
+
+impl Holders {
+    async fn new(ctx: &axiom_core::AppContext) -> Self {
+        let mut a = admin_mode(ctx).await;
+        let (name, password) = create_user(ctx, false).await;
+        let mut b = confirmed(ctx, &name, &password).await;
+        let a_id = a.get("/api/v1/pentestusers/self/").await.1["id"].clone();
+        let b_id = b.get("/api/v1/pentestusers/self/").await.1["id"].clone();
+        let a_secret = register_key(&mut a, "first").await;
+        let b_secret = register_key(&mut b, "second").await;
+        let project = new_project(&mut a, "Archived").await;
+        let members = json!({"members": [
+            {"id": a_id, "roles": ["lead"]}, {"id": b_id, "roles": ["pentester"]}
+        ]});
+        let path = format!("/api/v1/pentestprojects/{project}/");
+        let (s, answer) = a.patch(&path, members).await;
+        assert_eq!(s, StatusCode::OK, "{answer}");
+        Self {
+            a,
+            b,
+            a_secret,
+            b_secret,
+            a_id,
+            b_id,
+            project,
+        }
+    }
+
+    async fn finish(&mut self) {
+        let path = format!("/api/v1/pentestprojects/{}/readonly/", self.project);
+        let (s, answer) = self.a.patch(&path, json!({"readonly": true})).await;
+        assert_eq!(s, StatusCode::OK, "{answer}");
+    }
+
+    async fn archive(&mut self) -> (StatusCode, Value) {
+        let path = format!("/api/v1/pentestprojects/{}/archive/", self.project);
+        self.a.post(&path, json!({})).await
+    }
+
+    /// Both release their part; returns the answer to the second one.
+    async fn restore(&mut self, archive: &str) -> Value {
+        release(&mut self.a, archive, &self.a_secret, &self.a_id).await;
+        release(&mut self.b, archive, &self.b_secret, &self.b_id).await
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn an_archive_comes_back_whatever_the_limits_for_imports_are() {
+    let change = |s: &mut axiom_config::Settings| {
+        s.import_limits.max_entries = 1;
+        s.import_limits.max_json_bytes = 10;
+        s.import_limits.max_unpacked_bytes = 10;
+    };
+    let Some(ctx) = own_context(change).await else {
+        return;
+    };
+    let mut h = Holders::new(&ctx).await;
+    upload_picture(&mut h.a, &h.project, "proof.png").await;
+    h.finish().await;
+    let (s, archive) = h.archive().await;
+    assert_eq!(s, StatusCode::CREATED, "{archive}");
+    let restored = h.restore(&text(&archive["id"])).await;
+    assert_eq!(restored["status"], "project-restored", "{restored}");
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_project_that_is_reopened_while_it_is_archived_stays() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut h = Holders::new(&ctx).await;
+    h.finish().await;
+    let pid = id_of(&h.project);
+    let batch = axiom_core::collab::begin(&ctx, pid).await.unwrap();
+    let archives = "SELECT count(*) FROM archived_projects";
+    let reopen = async {
+        // The archive is written before the project is removed.
+        let written = async || {
+            let n: i64 = axiom_db::sqlx::query_scalar(archives)
+                .fetch_one(&ctx.db.pool)
+                .await
+                .unwrap();
+            n == 1
+        };
+        eventually("an archive", written).await;
+        axiom_db::sqlx::query(
+            "UPDATE projects SET readonly = false, finished = NULL, updated = now() WHERE id = $1",
+        )
+        .bind(pid)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+        batch.commit(&ctx).await.unwrap();
+    };
+    let ((s, answer), ()) = tokio::join!(h.archive(), reopen);
+    assert_eq!(s, StatusCode::CONFLICT, "{answer}");
+    let (s, project) =
+        h.a.get(&format!("/api/v1/pentestprojects/{}/", h.project))
+            .await;
+    assert_eq!(s, StatusCode::OK, "{project}");
+    let left: i64 = axiom_db::sqlx::query_scalar(archives)
+        .fetch_one(&ctx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "no archive of an older state stays");
+}
+
+/// Values of fields that the design has no longer, groups and the day it was finished.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_restored_project_has_everything_it_had() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut h = Holders::new(&ctx).await;
+    let base = format!("/api/v1/pentestprojects/{}", h.project);
+    let (s, group) =
+        h.a.post(
+            "/api/v1/usergroups/",
+            json!({"name": "Red team", "members": [h.b_id]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{group}");
+    let groups = json!({"groups": [{"id": group["id"], "roles": ["pentester"]}]});
+    let (s, answer) = h.a.patch(&format!("{base}/"), groups).await;
+    assert_eq!(s, StatusCode::OK, "{answer}");
+    let kept = json!({"data": {"title": "F", "effort": "high"}});
+    let (_, project) = h.a.get(&format!("{base}/")).await;
+    let design = format!("/api/v1/projecttypes/{}/", text(&project["project_type"]));
+    let title = json!({"id": "title", "type": "string", "label": "Title", "origin": "core", "required": true});
+    let effort = json!({"id": "effort", "type": "string", "label": "Effort", "origin": "custom", "required": false});
+    let (s, answer) =
+        h.a.patch(
+            &design,
+            json!({"finding_fields": [title, effort], "finding_ordering": []}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{answer}");
+    let (s, finding) = h.a.post(&format!("{base}/findings/"), kept).await;
+    assert_eq!(s, StatusCode::CREATED, "{finding}");
+    let (s, answer) = h.a.patch(&design, json!({"finding_fields": [title]})).await;
+    assert_eq!(s, StatusCode::OK, "{answer}");
+    h.finish().await;
+    axiom_db::sqlx::query("UPDATE projects SET finished = '2020-02-02T00:00:00Z'")
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let (s, archive) = h.archive().await;
+    assert_eq!(s, StatusCode::CREATED, "{archive}");
+    let restored = h.restore(&text(&archive["id"])).await;
+    let pid = id_of(&text(&restored["project_id"]));
+
+    let project = axiom_core::projects::ProjectService::load(&ctx, pid)
+        .await
+        .unwrap();
+    let finished = project.row.finished.unwrap().to_rfc3339();
+    assert!(finished.starts_with("2020-02-02"), "finished at {finished}");
+    let findings = axiom_core::reporting::ReportingService::load_findings(&ctx, pid)
+        .await
+        .unwrap();
+    assert_eq!(
+        findings[0].data["effort"], "high",
+        "a value the design has no field for"
+    );
+    let path = format!("/api/v1/pentestprojects/{pid}/");
+    let (_, project) = h.a.get(&path).await;
+    assert_eq!(project["groups"][0]["id"], group["id"], "{project}");
+}

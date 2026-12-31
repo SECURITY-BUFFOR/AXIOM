@@ -17,10 +17,11 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::access::Caller;
-use crate::collab::{self, Change};
+use crate::collab::{self, Batch, Change};
 use crate::designs::Design;
 use crate::domain::id_field;
-use crate::files::{self, FileKind, Owner};
+use crate::file_links::{Renames, Search};
+use crate::files::{self, FileKind, Owner, StoredFile};
 use crate::history::{self, HistoryEvent, HistoryKind, HistoryObject};
 use crate::notifications::{self, Message};
 use crate::projects::{Project, ProjectService};
@@ -71,13 +72,6 @@ impl Notebook {
         match self {
             Notebook::Project(p) => p.id(),
             Notebook::User(u) => *u,
-        }
-    }
-
-    fn history_object(&self) -> HistoryObject {
-        match self {
-            Notebook::Project(_) => HistoryObject::ProjectNote,
-            Notebook::User(_) => HistoryObject::UserNote,
         }
     }
 
@@ -411,6 +405,14 @@ impl NoteService {
         }
     }
 
+    /// Starts a change of the notes. The project can have been finished while we waited.
+    async fn begin(ctx: &AppContext, nb: &Notebook) -> Result<Batch, ApiError> {
+        match nb.project() {
+            Some(p) => Ok(ProjectService::begin_change(ctx, p.id()).await?.1),
+            None => collab::begin(ctx, nb.stream()).await,
+        }
+    }
+
     // ---- reading ----
 
     pub async fn load_all(ctx: &AppContext, nb: &Notebook) -> Result<Vec<Note>, ApiError> {
@@ -521,9 +523,11 @@ impl NoteService {
         n: &Note,
         kind: HistoryKind,
     ) -> Result<(), ApiError> {
-        if let Some(p) = nb.project() {
-            axiom_db::projects::touch(&ctx.db.pool, p.id()).await?;
-        }
+        // Personal notes have no timeline, so nothing keeps older versions of them.
+        let Some(p) = nb.project() else {
+            return Ok(());
+        };
+        axiom_db::projects::touch(&ctx.db.pool, p.id()).await?;
         let users = match n.row.assignee_id {
             Some(a) => ProjectService::load_users(ctx, &[a]).await?,
             None => HashMap::new(),
@@ -533,29 +537,27 @@ impl NoteService {
             ctx,
             HistoryEvent {
                 kind,
-                object: nb.history_object(),
+                object: HistoryObject::ProjectNote,
                 object_id: n.id().to_string(),
-                project_id: nb.project_id(),
+                project_id: Some(p.id()),
                 user_id: actor.user_id(),
                 snapshot,
             },
         )
         .await;
-        if let Some(p) = nb.project() {
-            let name = match kind {
-                HistoryKind::Created => "note.created",
-                HistoryKind::Changed => "note.updated",
-                HistoryKind::Deleted => "note.deleted",
-            };
-            events::emit(
-                ctx,
-                name,
-                Some(p.id()),
-                Some(n.id().to_string()),
-                actor.user_id(),
-                json!({}),
-            );
-        }
+        let name = match kind {
+            HistoryKind::Created => "note.created",
+            HistoryKind::Changed => "note.updated",
+            HistoryKind::Deleted => "note.deleted",
+        };
+        events::emit(
+            ctx,
+            name,
+            Some(p.id()),
+            Some(n.id().to_string()),
+            actor.user_id(),
+            json!({}),
+        );
         Ok(())
     }
 
@@ -570,18 +572,13 @@ impl NoteService {
         ))
     }
 
-    async fn notify_assigned(
-        ctx: &AppContext,
-        nb: &Notebook,
-        actor: &Actor<'_>,
-        n: &Note,
-    ) -> Result<(), ApiError> {
+    async fn notify_assigned(ctx: &AppContext, nb: &Notebook, actor: &Actor<'_>, n: &Note) {
         let (Some(p), Actor::User(caller), Some(uid)) = (nb.project(), actor, n.row.assignee_id)
         else {
-            return Ok(());
+            return;
         };
         if uid == caller.id() {
-            return Ok(());
+            return;
         }
         let what = if n.title.trim().is_empty() {
             "a note".to_string()
@@ -604,7 +601,7 @@ impl NoteService {
                 link_url: Some(nb.note_link(n.id())),
             },
         )
-        .await
+        .await;
     }
 
     /// Checks an assignee: project notebooks only, members only.
@@ -660,7 +657,7 @@ impl NoteService {
             }
             _ => Uuid::new_v4(),
         };
-        let mut batch = collab::begin(ctx, nb.stream()).await?;
+        let mut batch = Self::begin(ctx, nb).await?;
         let rows = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
         let mut parent = inp.parent.flatten();
         if let Some(s) = scope {
@@ -743,8 +740,8 @@ impl NoteService {
         }
         batch.commit(ctx).await?;
         Self::after_write(ctx, nb, actor, &note, HistoryKind::Created).await?;
-        Self::notify_assigned(ctx, nb, actor, &note).await?;
-        crate::shares::after_note_change(ctx, nb, &note).await?;
+        Self::notify_assigned(ctx, nb, actor, &note).await;
+        crate::shares::after_notes_change(ctx, nb, &[id]).await?;
         Ok(note)
     }
 
@@ -758,7 +755,7 @@ impl NoteService {
         input: &Map<String, Value>,
         scope: Option<&Subtree>,
     ) -> Result<Note, ApiError> {
-        let mut batch = collab::begin(ctx, nb.stream()).await?;
+        let mut batch = Self::begin(ctx, nb).await?;
         let old = Self::load(ctx, nb, id).await?;
         if scope.is_some_and(|s| !s.ids.contains(&id)) {
             return Err(ApiError::not_found());
@@ -822,11 +819,25 @@ impl NoteService {
         }
         let checked = inp.checked.unwrap_or(old.row.checked);
         let icon = inp.icon_emoji.clone().unwrap_or(old.row.icon_emoji.clone());
+        // A move that is not possible refuses the whole change.
+        let moves = if !is_shared_root && (inp.parent.is_some() || inp.order.is_some()) {
+            let parent = inp.parent.unwrap_or(old.row.parent_id);
+            let order = inp.order.unwrap_or(old.row.position as i64);
+            if let Some(s) = scope
+                && !parent.is_some_and(|p| s.ids.contains(&p))
+            {
+                return Err(invalid_parent());
+            }
+            Some(Self::plan_moves(ctx, nb, &[(id, parent, order)]).await?)
+        } else {
+            None
+        };
         let sealed_title = ctx.cipher.enc_str(&title)?;
         let sealed_body = ctx.cipher.enc_str(&text)?;
         let sealed_drawing = Self::seal_drawing(ctx, &drawing)?;
+        let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
         let row = axiom_db::notes::update(
-            &ctx.db.pool,
+            &mut *tx,
             nb.key(),
             id,
             &NoteWrite {
@@ -844,15 +855,11 @@ impl NoteService {
         .await?
         .ok_or_else(ApiError::not_found)?;
         let mut note = open(ctx, row)?;
-        if !is_shared_root && (inp.parent.is_some() || inp.order.is_some()) {
-            let parent = inp.parent.unwrap_or(old.row.parent_id);
-            let order = inp.order.unwrap_or(old.row.position as i64);
-            if let Some(s) = scope
-                && !parent.is_some_and(|p| s.ids.contains(&p))
-            {
-                return Err(invalid_parent());
-            }
-            Self::apply_moves(ctx, nb, &[(id, parent, order)]).await?;
+        if let Some(moves) = &moves {
+            axiom_db::notes::set_tree(&mut *tx, nb.key(), moves).await?;
+        }
+        tx.commit().await.map_err(axiom_db::DbError::from)?;
+        if moves.is_some() {
             note = Self::load(ctx, nb, id).await?;
             if batch.recording() {
                 batch.push(Self::tree_change(ctx, nb).await?);
@@ -876,10 +883,10 @@ impl NoteService {
         }
         Self::after_write(ctx, nb, actor, &note, HistoryKind::Changed).await?;
         if note.row.assignee_id != old.row.assignee_id {
-            Self::notify_assigned(ctx, nb, actor, &note).await?;
+            Self::notify_assigned(ctx, nb, actor, &note).await;
         }
-        if note.text != old.text {
-            crate::shares::after_note_change(ctx, nb, &note).await?;
+        if note.text != old.text || note.row.parent_id != old.row.parent_id {
+            crate::shares::after_notes_change(ctx, nb, &[id]).await?;
         }
         Ok(note)
     }
@@ -902,7 +909,7 @@ impl NoteService {
                 return Err(ApiError::not_found());
             }
         }
-        let mut batch = collab::begin(ctx, nb.stream()).await?;
+        let mut batch = Self::begin(ctx, nb).await?;
         let all = Self::load_all(ctx, nb).await?;
         let target = all
             .iter()
@@ -912,7 +919,8 @@ impl NoteService {
         let pairs: Vec<(Uuid, Option<Uuid>)> =
             all.iter().map(|n| (n.id(), n.row.parent_id)).collect();
         let doomed = subtree_ids(&pairs, id);
-        axiom_db::notes::delete(&ctx.db.pool, nb.key(), id).await?;
+        let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
+        axiom_db::notes::delete(&mut *tx, nb.key(), id).await?;
         // Close the gap among the remaining siblings.
         let mut rest: Vec<&Note> = all
             .iter()
@@ -925,7 +933,8 @@ impl NoteService {
             .filter(|(i, n)| n.row.position != *i as i32 + 1)
             .map(|(i, n)| (n.id(), n.row.parent_id, i as i32 + 1))
             .collect();
-        axiom_db::notes::set_tree(&ctx.db.pool, nb.key(), &moves).await?;
+        axiom_db::notes::set_tree(&mut *tx, nb.key(), &moves).await?;
+        tx.commit().await.map_err(axiom_db::DbError::from)?;
         if batch.recording() {
             for n in all.iter().filter(|n| doomed.contains(&n.id())) {
                 batch.push(Change::delete(format!("notes.{}", n.id())));
@@ -966,12 +975,15 @@ impl NoteService {
             let order = m.get("order").and_then(Value::as_f64).unwrap_or(1.0) as i64;
             moves.push((id, parent, order));
         }
-        let mut batch = collab::begin(ctx, nb.stream()).await?;
-        Self::apply_moves(ctx, nb, &moves).await?;
+        let mut batch = Self::begin(ctx, nb).await?;
+        let places = Self::plan_moves(ctx, nb, &moves).await?;
+        axiom_db::notes::set_tree(&ctx.db.pool, nb.key(), &places).await?;
         if batch.recording() {
             batch.push(Self::tree_change(ctx, nb).await?);
         }
         batch.commit(ctx).await?;
+        let moved: Vec<Uuid> = moves.iter().map(|(id, _, _)| *id).collect();
+        crate::shares::after_notes_change(ctx, nb, &moved).await?;
         if let Some(p) = nb.project() {
             axiom_db::projects::touch(&ctx.db.pool, p.id()).await?;
             events::emit(
@@ -986,12 +998,12 @@ impl NoteService {
         Self::list_json(ctx, nb).await
     }
 
-    /// Applies tree moves and renumbers the affected sibling lists.
-    async fn apply_moves(
+    /// Checks tree moves; returns the new places in the sibling lists they concern.
+    async fn plan_moves(
         ctx: &AppContext,
         nb: &Notebook,
         moves: &[(Uuid, Option<Uuid>, i64)],
-    ) -> Result<(), ApiError> {
+    ) -> Result<Vec<(Uuid, Option<Uuid>, i32)>, ApiError> {
         let rows = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
         let mut parent_of: HashMap<Uuid, Option<Uuid>> =
             rows.iter().map(|r| (r.id, r.parent_id)).collect();
@@ -1043,8 +1055,7 @@ impl NoteService {
                 writes.push((id, parent, pos));
             }
         }
-        axiom_db::notes::set_tree(&ctx.db.pool, nb.key(), &writes).await?;
-        Ok(())
+        Ok(writes)
     }
 
     /// Copies a note with everything below it; the copy is placed right after the original.
@@ -1054,7 +1065,7 @@ impl NoteService {
         actor: &Actor<'_>,
         id: Uuid,
     ) -> Result<Note, ApiError> {
-        let mut batch = collab::begin(ctx, nb.stream()).await?;
+        let mut batch = Self::begin(ctx, nb).await?;
         let all = Self::load_all(ctx, nb).await?;
         let src = all
             .iter()
@@ -1140,6 +1151,7 @@ impl NoteService {
         for copy in &copies {
             Self::after_write(ctx, nb, actor, copy, HistoryKind::Created).await?;
         }
+        crate::shares::after_notes_change(ctx, nb, &[root_copy]).await?;
         Self::load(ctx, nb, root_copy).await
     }
 
@@ -1153,7 +1165,7 @@ impl NoteService {
         actor: &Actor<'_>,
         notes: Vec<NewNote>,
     ) -> Result<Vec<Note>, ApiError> {
-        let mut batch = collab::begin(ctx, nb.stream()).await?;
+        let mut batch = Self::begin(ctx, nb).await?;
         let existing = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
         let mut top = existing.iter().filter(|r| r.parent_id.is_none()).count() as i32;
         let new_ids: HashSet<Uuid> = notes.iter().map(|n| n.id).collect();
@@ -1237,30 +1249,23 @@ impl NoteService {
                 ids.insert(id.to_string(), Uuid::new_v4());
             }
         }
-        let mut renames: HashMap<String, String> = HashMap::new();
+        let assets = files::list(ctx, Owner::design(design.id()), FileKind::Asset).await?;
+        let mut search = Search::new(assets);
+        for text in list.iter().filter_map(|n| n.get("text")?.as_str()) {
+            search.read(text);
+        }
+        let mut pictures = Vec::new();
+        for asset in search.found() {
+            if let Some(name) = copy_asset_to_images(ctx, &nb, &asset).await? {
+                pictures.push(((FileKind::Asset, asset.name), (FileKind::Image, name)));
+            }
+        }
+        let links = Renames::new(pictures);
         let mut notes = Vec::new();
         for n in list {
             let Some(id) = n.get("id").and_then(Value::as_str).and_then(|i| ids.get(i)) else {
                 continue;
             };
-            let mut text = n
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            for name in asset_references(&text) {
-                if !renames.contains_key(&name)
-                    && let Some(new) = copy_asset_to_images(ctx, design.id(), &nb, &name).await?
-                {
-                    renames.insert(name.clone(), new);
-                }
-                if let Some(new) = renames.get(&name) {
-                    text = text.replace(
-                        &format!("/assets/name/{name}"),
-                        &format!("/images/name/{new}"),
-                    );
-                }
-            }
             notes.push(NewNote {
                 id: *id,
                 parent: n
@@ -1276,7 +1281,7 @@ impl NoteService {
                     .chars()
                     .take(MAX_TITLE_CHARS)
                     .collect(),
-                text,
+                text: links.apply(n.get("text").and_then(Value::as_str).unwrap_or_default()),
                 checked: n.get("checked").and_then(Value::as_bool),
                 icon_emoji: n
                     .get("icon_emoji")
@@ -1379,40 +1384,13 @@ pub fn parents_first(notes: Vec<NewNote>) -> Vec<NewNote> {
     }
 }
 
-/// Names referenced as design assets (`/assets/name/…`).
-fn asset_references(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for part in text.split("/assets/name/").skip(1) {
-        let name: String = part
-            .chars()
-            .take_while(|c| {
-                !c.is_whitespace() && !matches!(c, ')' | '"' | '\'' | '<' | '>' | '?' | '#')
-            })
-            .collect();
-        let name = urlencoding::decode(&name)
-            .map(|s| s.into_owned())
-            .unwrap_or(name);
-        if !name.is_empty() && !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    out
-}
-
 /// Copies a design asset into the notebook's images; returns the image name.
 async fn copy_asset_to_images(
     ctx: &AppContext,
-    design_id: Uuid,
     nb: &Notebook,
-    name: &str,
+    asset: &StoredFile,
 ) -> Result<Option<String>, ApiError> {
-    let asset = match files::get_by_name(ctx, Owner::design(design_id), FileKind::Asset, name).await
-    {
-        Ok(f) => f,
-        Err(e) if e.status == 404 => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let data = files::content(ctx, &asset).await?;
+    let data = files::content(ctx, asset).await?;
     let upload = files::Upload {
         name: Some(asset.name.clone()),
         filename: Some(asset.name.clone()),
@@ -1493,13 +1471,5 @@ mod tests {
         let out = parents_first(vec![n(3, Some(2)), n(2, Some(1)), n(1, None)]);
         let ids: Vec<Uuid> = out.iter().map(|n| n.id).collect();
         assert_eq!(ids, vec![id(1), id(2), id(3)]);
-    }
-
-    #[test]
-    fn asset_names() {
-        assert_eq!(
-            asset_references("![a](/assets/name/logo%20x.png) /assets/name/b.png\"x"),
-            vec!["logo x.png".to_string(), "b.png".to_string()]
-        );
     }
 }

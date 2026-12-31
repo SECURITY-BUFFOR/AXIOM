@@ -22,8 +22,9 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::file_links::Renames;
 use crate::files::{self, FileKind, Owner, StoredFile};
-use crate::tarball::{self, Archive, Limits};
+use crate::tarball::Archive;
 use crate::{ApiError, AppContext};
 
 pub use crate::tarball::ArchiveWriter;
@@ -43,9 +44,21 @@ pub(crate) fn bad(msg: impl Into<String>) -> ApiError {
     ApiError::field("file", msg)
 }
 
-/// Reads an uploaded archive with this instance's limits.
-pub(crate) fn read_archive(ctx: &AppContext, data: &[u8]) -> Result<Archive, ApiError> {
-    tarball::read(data, &Limits::of(ctx))
+/// Objects without an id, or with the id of another one, have no place in the archive.
+pub(crate) fn check_ids(list: &[Value], what: &str) -> Result<(), ApiError> {
+    let mut seen = HashSet::new();
+    for v in list {
+        match str_of(v, "id") {
+            None => return Err(bad(format!("A {what} in the archive has no id."))),
+            Some(id) if !seen.insert(id.to_lowercase()) => {
+                return Err(bad(format!(
+                    "The archive contains two {what}s with the id {id}."
+                )));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// The `format` of an exported object (`""` when missing).
@@ -217,23 +230,19 @@ pub(crate) fn flatten(e: &ApiError) -> String {
     texts.join(" ")
 }
 
-/// Rewrites image and file references in every string of `v`.
-pub(crate) fn rewrite_refs(
-    v: &mut Value,
-    images: &HashMap<String, String>,
-    other: &HashMap<String, String>,
-) {
-    if images.iter().all(|(a, b)| a == b) && other.iter().all(|(a, b)| a == b) {
+/// Rewrites links to pictures and files in every string of `v`.
+pub(crate) fn rewrite_refs(v: &mut Value, links: &Renames) {
+    if links.is_empty() {
         return;
     }
     match v {
         Value::String(s) => {
             if s.contains("/name/") {
-                *s = crate::notes_io::rewrite(s, images, other, "/images/name/");
+                *s = links.apply(s);
             }
         }
-        Value::Array(a) => a.iter_mut().for_each(|x| rewrite_refs(x, images, other)),
-        Value::Object(m) => m.values_mut().for_each(|x| rewrite_refs(x, images, other)),
+        Value::Array(a) => a.iter_mut().for_each(|x| rewrite_refs(x, links)),
+        Value::Object(m) => m.values_mut().for_each(|x| rewrite_refs(x, links)),
         _ => {}
     }
 }
@@ -323,7 +332,10 @@ mod tests {
     fn references_follow_renamed_files() {
         let images = HashMap::from([("a.png".to_string(), "a-2.png".to_string())]);
         let mut v = json!({"t": "![x](/images/name/a.png)", "l": ["/images/name/a.png"], "n": 3});
-        rewrite_refs(&mut v, &images, &HashMap::new());
+        rewrite_refs(
+            &mut v,
+            &crate::notes_io::renames(images, HashMap::new(), FileKind::Image),
+        );
         assert_eq!(v["t"], "![x](/images/name/a-2.png)");
         assert_eq!(v["l"][0], "/images/name/a-2.png");
     }

@@ -8,6 +8,8 @@
 use std::collections::HashMap;
 
 use axiom_db::projects::{ProjectFilter, ProjectRow, ProjectWrite};
+use axiom_db::sqlx::PgExecutor;
+use axiom_fields::DesignFields;
 use chrono::Utc;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -247,13 +249,7 @@ impl ProjectService {
         p: &Project,
     ) -> Result<(), ApiError> {
         caller.require_guest_rule(ctx, GuestRule::EditProjects)?;
-        if p.row.readonly {
-            return Err(ApiError::permission_denied_code(
-                "The project is finished (read-only). Reopen it to change its content.",
-                "project_readonly",
-            ));
-        }
-        Ok(())
+        Self::require_open(p)
     }
 
     /// A visible project whose content the caller may change.
@@ -265,6 +261,28 @@ impl ProjectService {
         let p = Self::get_visible(ctx, caller, id).await?;
         Self::require_content_write(ctx, caller, &p)?;
         Ok(p)
+    }
+
+    /// Starts a change of the content: takes the project's lock and looks whether the project is
+    /// still open. It can have been finished or got another design while we waited.
+    pub async fn begin_change(
+        ctx: &AppContext,
+        id: Uuid,
+    ) -> Result<(Project, collab::Batch), ApiError> {
+        let batch = collab::begin(ctx, id).await?;
+        let p = Self::load(ctx, id).await?;
+        Self::require_open(&p)?;
+        Ok((p, batch))
+    }
+
+    fn require_open(p: &Project) -> Result<(), ApiError> {
+        if p.row.readonly {
+            return Err(ApiError::permission_denied_code(
+                "The project is finished (read-only). Reopen it to change its content.",
+                "project_readonly",
+            ));
+        }
+        Ok(())
     }
 
     /// Effective members of each project (direct members first, by username).
@@ -601,7 +619,7 @@ impl ProjectService {
                     link_url: Some(p.link("")),
                 },
             )
-            .await?;
+            .await;
         }
         Ok(())
     }
@@ -702,12 +720,16 @@ impl ProjectService {
         Project::from_row(row, &ctx.cipher)
     }
 
-    async fn save(ctx: &AppContext, id: Uuid, state: &ProjectState) -> Result<Project, ApiError> {
+    async fn save(
+        ctx: &AppContext,
+        exec: impl PgExecutor<'_>,
+        id: Uuid,
+        state: &ProjectState,
+    ) -> Result<Project, ApiError> {
         let (name, extra) = state.sealed(ctx)?;
-        let row =
-            axiom_db::projects::update(&ctx.db.pool, id, &write(state, &name, extra.as_deref()))
-                .await?
-                .ok_or_else(ApiError::not_found)?;
+        let row = axiom_db::projects::update(exec, id, &write(state, &name, extra.as_deref()))
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         Project::from_row(row, &ctx.cipher)
     }
 
@@ -718,8 +740,11 @@ impl ProjectService {
         id: Uuid,
         input: &Map<String, Value>,
     ) -> Result<Project, ApiError> {
-        let p = Self::get_visible(ctx, caller, id).await?;
+        Self::get_visible(ctx, caller, id).await?;
         caller.require_guest_rule(ctx, GuestRule::UpdateProjectSettings)?;
+        let mut batch = collab::begin(ctx, id).await?;
+        // Loaded with the lock: all columns are written, and somebody else may just have changed one.
+        let p = Self::load(ctx, id).await?;
         let before_order = p.row.override_finding_order;
         let mut state = ProjectState::of(&p);
         if let Some(n) = name_field(input, "name", false)? {
@@ -733,6 +758,9 @@ impl ProjectService {
         }
         if let Some(o) = bool_field(input, "override_finding_order")? {
             state.override_finding_order = o;
+        }
+        if state.language != p.row.language || state.override_finding_order != before_order {
+            Self::require_open(&p)?;
         }
         let members = match input.get("members") {
             Some(v) if !v.is_null() => {
@@ -766,11 +794,10 @@ impl ProjectService {
             }
             None => None,
         };
-        let mut batch = collab::begin(ctx, id).await?;
         if members.is_some() || groups.is_some() {
             batch.recheck();
         }
-        let mut p = Self::save(ctx, id, &state).await?;
+        let mut p = Self::save(ctx, &ctx.db.pool, id, &state).await?;
         if p.row.override_finding_order != before_order {
             batch.push(Change::key(
                 "project.override_finding_order",
@@ -821,21 +848,37 @@ impl ProjectService {
         design: &Design,
         source: &str,
     ) -> Result<Project, ApiError> {
-        let old_design_id = p.row.design_id;
-        let copy = {
-            let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
-            let copy =
-                DesignService::copy_for_project(ctx, &mut *tx, design, p.id(), source).await?;
-            tx.commit().await.map_err(axiom_db::DbError::from)?;
-            copy
-        };
-        DesignService::copy_assets(ctx, design.id(), copy.id()).await?;
+        let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
+        let copy = DesignService::copy_for_project(ctx, &mut *tx, design, p.id(), source).await?;
         let mut state = ProjectState::of(p);
-        ReportingService::migrate(ctx, p, &mut state.extra, &copy.fields()).await?;
+        ReportingService::migrate(ctx, &mut tx, p, &mut state.extra, &copy.fields()).await?;
         state.design_id = copy.id();
-        let p = Self::save(ctx, p.id(), &state).await?;
-        DesignService::delete_project_copy(ctx, old_design_id).await?;
-        Ok(p)
+        let changed = Self::save(ctx, &mut *tx, p.id(), &state).await?;
+        tx.commit().await.map_err(axiom_db::DbError::from)?;
+        DesignService::copy_assets(ctx, design.id(), copy.id()).await?;
+        DesignService::delete_project_copy(ctx, p.row.design_id).await?;
+        Ok(changed)
+    }
+
+    /// Moves the content to the fields of the project's own design, which have changed. The
+    /// caller holds the project's lock (`batch`).
+    pub async fn follow_design(
+        ctx: &AppContext,
+        batch: &mut collab::Batch,
+        design: &Design,
+        fields: &DesignFields,
+    ) -> Result<(), ApiError> {
+        let p = Self::load(ctx, batch.related()).await?;
+        if p.row.design_id != design.id() {
+            return Ok(());
+        }
+        let mut state = ProjectState::of(&p);
+        let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
+        ReportingService::migrate(ctx, &mut tx, &p, &mut state.extra, fields).await?;
+        Self::save(ctx, &mut *tx, p.id(), &state).await?;
+        tx.commit().await.map_err(axiom_db::DbError::from)?;
+        batch.push(Change::key("project.project_type", json!(p.row.design_id)));
+        Ok(())
     }
 
     /// Gives the project a fresh copy of its design to change (`customize-projecttype`).
@@ -844,10 +887,10 @@ impl ProjectService {
         caller: &Caller,
         id: Uuid,
     ) -> Result<Project, ApiError> {
-        let p = Self::get_writable(ctx, caller, id).await?;
+        Self::get_writable(ctx, caller, id).await?;
         caller.require_guest_rule(ctx, GuestRule::UpdateProjectSettings)?;
+        let (p, mut batch) = Self::begin_change(ctx, id).await?;
         let current = DesignService::load(ctx, p.row.design_id).await?;
-        let mut batch = collab::begin(ctx, id).await?;
         let p = Self::switch_design(ctx, &p, &current, "customized").await?;
         batch.push(Change::key("project.project_type", json!(p.row.design_id)));
         batch.commit(ctx).await?;
@@ -862,16 +905,17 @@ impl ProjectService {
         id: Uuid,
         readonly: bool,
     ) -> Result<Project, ApiError> {
-        let p = Self::get_visible(ctx, caller, id).await?;
+        Self::get_visible(ctx, caller, id).await?;
         caller.require_guest_rule(ctx, GuestRule::UpdateProjectSettings)?;
+        let mut batch = collab::begin(ctx, id).await?;
+        let p = Self::load(ctx, id).await?;
         if p.row.readonly == readonly {
             return Ok(p);
         }
         let mut state = ProjectState::of(&p);
         state.readonly = readonly;
         state.finished = readonly.then(Utc::now);
-        let mut batch = collab::begin(ctx, id).await?;
-        let p = Self::save(ctx, id, &state).await?;
+        let p = Self::save(ctx, &ctx.db.pool, id, &state).await?;
         batch.push(Change::key("project.readonly", json!(readonly)));
         batch.recheck();
         batch.commit(ctx).await?;
@@ -893,7 +937,7 @@ impl ProjectService {
                     link_url: Some(p.link("")),
                 },
             )
-            .await?;
+            .await;
             events::emit(
                 ctx,
                 "project.finished",
@@ -989,7 +1033,7 @@ impl ProjectService {
                 link_url: None,
             },
         )
-        .await?;
+        .await;
         events::emit(
             ctx,
             "project.deleted",

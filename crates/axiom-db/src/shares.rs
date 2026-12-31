@@ -20,7 +20,6 @@ pub struct ShareRow {
     /// Sealed text.
     pub comment: Option<Vec<u8>>,
     pub writable: bool,
-    pub comments_allowed: bool,
     pub revoked: bool,
     pub failed_passwords: i32,
 }
@@ -41,7 +40,6 @@ pub struct ShareWrite<'a> {
     pub password: Option<&'a [u8]>,
     pub comment: Option<&'a [u8]>,
     pub writable: bool,
-    pub comments_allowed: bool,
     pub revoked: bool,
 }
 
@@ -54,8 +52,8 @@ pub async fn insert<'e>(
 ) -> DbResult<ShareRow> {
     Ok(sqlx::query_as(
         "INSERT INTO note_shares (id, note_id, created_by_id, expire_date, password, comment, \
-           writable, comments_allowed, revoked) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
+           writable, revoked) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *",
     )
     .bind(id)
     .bind(note_id)
@@ -64,7 +62,6 @@ pub async fn insert<'e>(
     .bind(w.password)
     .bind(w.comment)
     .bind(w.writable)
-    .bind(w.comments_allowed)
     .bind(w.revoked)
     .fetch_one(exec)
     .await?)
@@ -132,17 +129,20 @@ pub async fn active_in_notebook<'e>(
     .await?)
 }
 
-/// Counts a wrong password; returns the new count.
-pub async fn add_failure(pool: &PgPool, id: Uuid) -> DbResult<i32> {
+/// Counts a password before it is compared, so that no more than `max` can be under way at the
+/// same time. Returns the new count; `None` when there were too many or the link is revoked.
+pub async fn count_password(pool: &PgPool, id: Uuid, max: i32) -> DbResult<Option<i32>> {
     Ok(sqlx::query_scalar(
-        "UPDATE note_shares SET failed_passwords = failed_passwords + 1 WHERE id = $1 \
-         RETURNING failed_passwords",
+        "UPDATE note_shares SET failed_passwords = failed_passwords + 1 \
+         WHERE id = $1 AND NOT revoked AND failed_passwords < $2 RETURNING failed_passwords",
     )
     .bind(id)
-    .fetch_one(pool)
+    .bind(max)
+    .fetch_optional(pool)
     .await?)
 }
 
+/// The password was right.
 pub async fn clear_failures(pool: &PgPool, id: Uuid) -> DbResult<()> {
     sqlx::query(
         "UPDATE note_shares SET failed_passwords = 0 WHERE id = $1 AND failed_passwords > 0",
