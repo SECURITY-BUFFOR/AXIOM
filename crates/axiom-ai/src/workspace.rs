@@ -221,19 +221,11 @@ impl<'a> ProjectView<'a> {
     }
 
     pub async fn finding(&self, id: Uuid) -> Result<Value, ApiError> {
-        self.findings()
-            .await?
-            .into_iter()
-            .find(|f| f["id"] == json!(id))
-            .ok_or_else(ApiError::not_found)
+        ReportingService::finding(self.ctx, self.caller, self.project_id, id).await
     }
 
     pub async fn section(&self, key: &str) -> Result<Value, ApiError> {
-        self.sections()
-            .await?
-            .into_iter()
-            .find(|s| s["id"] == json!(key))
-            .ok_or_else(ApiError::not_found)
+        ReportingService::section(self.ctx, self.caller, self.project_id, key).await
     }
 }
 
@@ -594,48 +586,30 @@ pub fn strings_with_paths<'v>(v: &'v Value, path: String, out: &mut Vec<(String,
     }
 }
 
-/// A text matcher: plain (case-insensitive) or a regular expression.
-pub enum Matcher {
-    Plain(String),
-    Pattern(regex::Regex),
-}
+/// A text matcher that ignores case: for a text as it is, or for a regular expression.
+pub struct Matcher(regex::Regex);
 
 impl Matcher {
     pub fn new(query: &str, pattern: bool) -> Result<Matcher, String> {
         if query.trim().is_empty() {
             return Err("The search text is empty.".into());
         }
-        if pattern {
-            regex::RegexBuilder::new(query)
-                .case_insensitive(true)
-                .size_limit(1 << 20)
-                .build()
-                .map(Matcher::Pattern)
-                .map_err(|e| format!("Invalid regular expression: {e}"))
+        let expression = if pattern {
+            query.to_string()
         } else {
-            Ok(Matcher::Plain(query.to_lowercase()))
-        }
+            regex::escape(query)
+        };
+        regex::RegexBuilder::new(&expression)
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+            .map(Matcher)
+            .map_err(|e| format!("Invalid search text: {e}"))
     }
 
     /// Byte range of the first match.
     pub fn find(&self, text: &str) -> Option<(usize, usize)> {
-        match self {
-            Matcher::Pattern(r) => r.find(text).map(|m| (m.start(), m.end())),
-            Matcher::Plain(q) => {
-                // Lower-casing can change byte lengths: search char-aligned.
-                let lower = text.to_lowercase();
-                if lower.len() == text.len() {
-                    lower.find(q.as_str()).map(|i| (i, i + q.len()))
-                } else {
-                    text.char_indices().find_map(|(i, _)| {
-                        text[i..]
-                            .to_lowercase()
-                            .starts_with(q.as_str())
-                            .then(|| (i, (i + q.len()).min(text.len())))
-                    })
-                }
-            }
-        }
+        self.0.find(text).map(|m| (m.start(), m.end()))
     }
 }
 
@@ -775,6 +749,15 @@ mod tests {
         // Case folding that changes byte lengths.
         let m = Matcher::new("straße", false).unwrap();
         assert!(m.find("İ Straße").is_some());
+        // One such letter in a long text must not cost more than reading it.
+        let long = format!("İ{}Straße", "word ".repeat(200_000));
+        let begin = std::time::Instant::now();
+        let r = m.find(&long).unwrap();
+        assert_eq!(&long[r.0..r.1], "Straße");
+        assert!(begin.elapsed().as_secs() < 2, "{:?}", begin.elapsed());
+        // Signs that mean something in a pattern are plain text here.
+        let m = Matcher::new("a.b(", false).unwrap();
+        assert!(m.find("axb(").is_none() && m.find("see A.B()").is_some());
         let doc = json!({"a": ["x", {"b": "y"}], "c": 1});
         let mut v = Vec::new();
         strings_with_paths(&doc, String::new(), &mut v);

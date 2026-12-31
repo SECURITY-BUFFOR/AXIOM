@@ -81,6 +81,10 @@ fn spec(name: &'static str, description: &'static str, parameters: Value) -> Too
     }
 }
 
+fn offset_param() -> Value {
+    json!({"type": "integer", "minimum": 0, "description": "For long outputs: read on from this character."})
+}
+
 fn ref_param() -> Value {
     json!({"type": "string", "description": "Reference of the item: project, section:<key>, finding:<id> or note:<id>."})
 }
@@ -92,7 +96,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             "outline",
             "Overview of the project: facts, report sections, findings in report order, notes, and the field definitions of sections and findings, each item with its reference.",
             json!({"type": "object", "properties": {
-                "part": {"type": "string", "enum": ["all", "sections", "findings", "notes", "fields"], "description": "Only this part (default all)."}
+                "part": {"type": "string", "enum": ["all", "sections", "findings", "notes", "fields"], "description": "Only this part (default all)."},
+                "offset": offset_param()
             }}),
         ),
         spec(
@@ -100,7 +105,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             "Read one item completely: the project, a section, a finding (all field values as YAML) or a note (markdown text).",
             json!({"type": "object", "properties": {
                 "ref": ref_param(),
-                "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these field ids (sections and findings)."}
+                "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these field ids (sections and findings)."},
+                "offset": offset_param()
             }, "required": ["ref"]}),
         ),
         spec(
@@ -126,7 +132,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             "Read a finding template with all its field values, in the project language when it has a translation for it.",
             json!({"type": "object", "properties": {
                 "template_id": {"type": "string"},
-                "language": {"type": "string", "description": "Translation to read (default: the project language)."}
+                "language": {"type": "string", "description": "Translation to read (default: the project language)."},
+                "offset": offset_param()
             }, "required": ["template_id"]}),
         ),
         spec(
@@ -143,7 +150,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             GUIDE_TOOL,
             "Read what the project team wrote for the assistant: without guide its instructions and the list of its guides, with guide one of them.",
             json!({"type": "object", "properties": {
-                "guide": {"type": "string", "description": "Title of a guide."}
+                "guide": {"type": "string", "description": "Title of a guide."},
+                "offset": offset_param()
             }}),
         ),
     ];
@@ -319,19 +327,35 @@ async fn execute_inner(env: &Env<'_>, call: &ToolCall) -> ToolResult {
         tool_call_id: call.id.clone(),
         name: call.name.clone(),
         status: status.into(),
-        content: cut_off(content),
+        content: page(content, offset(&call.args)),
         output,
     }
 }
 
-/// A tool output as the model gets it.
-fn cut_off(content: String) -> String {
-    if content.chars().count() <= MAX_OUTPUT_CHARS {
+fn offset(args: &Value) -> usize {
+    args["offset"].as_u64().unwrap_or(0) as usize
+}
+
+/// A tool output as the model gets it: at most [`MAX_OUTPUT_CHARS`] characters from `offset`.
+fn page(content: String, offset: usize) -> String {
+    let total = content.chars().count();
+    if offset == 0 && total <= MAX_OUTPUT_CHARS {
         return content;
     }
+    if offset >= total {
+        return format!("(The output ends at character {total}.)");
+    }
+    let piece: String = content
+        .chars()
+        .skip(offset)
+        .take(MAX_OUTPUT_CHARS)
+        .collect();
+    let end = offset + piece.chars().count();
+    if end == total {
+        return piece;
+    }
     format!(
-        "{}\n… (output cut off; ask for less, e.g. single fields)",
-        content.chars().take(MAX_OUTPUT_CHARS).collect::<String>()
+        "{piece}\n… (not all: {end} of {total} characters; tools that take an offset read on with offset {end})"
     )
 }
 
@@ -592,7 +616,7 @@ pub fn instructed(now: Option<&Instructions>, history: &[Msg]) -> Instructed {
     match (now.and_then(Instructions::document), read) {
         (None, None) => Instructed::Known,
         (None, Some(_)) => Instructed::Gone,
-        (Some(now), Some(read)) if cut_off(now.clone()) == read.content => Instructed::Known,
+        (Some(now), Some(read)) if page(now.clone(), 0) == read.content => Instructed::Known,
         (Some(_), _) => Instructed::New,
     }
 }
@@ -608,7 +632,7 @@ async fn read_guide(env: &Env<'_>, args: &Value) -> ToolResultT {
         return match ins.document() {
             Some(text) => done(
                 text,
-                json!({"title": INSTRUCTIONS_TITLE, "instructions": true}),
+                json!({"title": INSTRUCTIONS_TITLE, "instructions": offset(args) == 0}),
             ),
             None => Err("The project's instructions are empty.".into()),
         };
@@ -831,7 +855,22 @@ impl Edit {
     /// The new value from the current one.
     fn apply(&self, field: &str, current: Option<&Value>) -> Result<(Value, String), String> {
         match self {
-            Edit::Set(v) => Ok((v.clone(), format!("Set {field}"))),
+            Edit::Set(v) => {
+                // The model may have read only a part of it, and the rest would be lost.
+                let old = match current {
+                    Some(Value::String(s)) => s.chars().count(),
+                    Some(other) => other.to_string().chars().count(),
+                    None => 0,
+                };
+                let emptied = v.is_null() || v == "";
+                if old > MAX_OUTPUT_CHARS && !emptied {
+                    return Err(format!(
+                        "{field} is too long ({old} characters) to be replaced as a whole. \
+                         Change passages of it with edit_text."
+                    ));
+                }
+                Ok((v.clone(), format!("Set {field}")))
+            }
             Edit::Replace { find, replace, all } => {
                 let text = match current {
                     Some(Value::String(s)) => s.as_str(),

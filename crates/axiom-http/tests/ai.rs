@@ -2150,3 +2150,69 @@ async fn a_picture_that_the_model_cannot_take_is_not_sent() {
     let error = tool_calls(&t)[0]["output"]["error"].clone();
     assert!(error.as_str().unwrap().contains("too large"), "{t}");
 }
+
+/// A long text is read in pieces, and nobody writes back a text he has seen only a part of.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn long_texts_are_read_to_the_end_and_not_replaced_as_a_whole() {
+    let Some(mut b) = Bench::new("AI long").await else {
+        return;
+    };
+    let text: String = (0..10_000).map(|i| format!("line{i:05}\n")).collect();
+    let nid = b.note(json!({"title": "Log", "text": text})).await;
+    let item = format!("note:{nid}");
+    let open = |offset: usize| {
+        let args = json!({"ref": item, "offset": offset});
+        claude(json!([call("t", "open_item", args)]), "tool_use")
+    };
+    let write = |tool: &str, args: Value| claude(json!([call("t", tool, args)]), "tool_use");
+    let set = json!({"ref": item, "field": "text", "value": "line00000"});
+    let edit = json!({"ref": item, "field": "text", "find": "line09999", "replace": "the end"});
+    b.mock.will_answer([
+        open(0),
+        open(40_000),
+        open(80_000),
+        open(500_000),
+        write("set_field", set),
+        write("edit_text", edit),
+        write(
+            "set_field",
+            json!({"ref": item, "field": "title", "value": "Short"}),
+        ),
+        claude(json!([{"type": "text", "text": "Done."}]), "end_turn"),
+    ]);
+    let t = b
+        .say(json!({"agent": "project_agent", "model": "claude", "messages": ["Shorten it"]}))
+        .await;
+    let seen = b.mock.seen();
+    let results: Vec<String> = seen.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["content"].as_array().cloned().unwrap_or_default())
+        .filter(|c| c["type"] == "tool_result")
+        .map(|c| c["content"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(results.len(), 7, "{t}");
+    let piece = |i: usize| results[i].split("\n… (").next().unwrap().to_string();
+    let read = [piece(0), piece(1), piece(2)].concat();
+    assert!(read.contains(&text), "all of it was read");
+    assert!(
+        results[0].contains("offset 40000"),
+        "{:.0}",
+        &results[0][39_900..]
+    );
+    assert!(!results[2].contains("offset"), "the last piece ends");
+    assert!(results[3].contains("ends"), "{:.300}", results[3]);
+    let status: Vec<Value> = tool_calls(&t).iter().map(|c| c["status"].clone()).collect();
+    assert_eq!(
+        status[4..],
+        ["error", "success", "success"],
+        "{results:.300?}"
+    );
+    assert!(results[4].contains("edit_text"), "{}", results[4]);
+    let note = b.a.get(&b.project(&format!("notes/{nid}/"))).await.1;
+    assert_eq!(note["title"], "Short");
+    let stored = note["text"].as_str().unwrap();
+    assert!(stored.starts_with("line00000") && stored.trim_end().ends_with("the end"));
+}

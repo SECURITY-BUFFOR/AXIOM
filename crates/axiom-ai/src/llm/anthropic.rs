@@ -119,7 +119,8 @@ pub fn messages(messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
                         b
                     }
                 };
-                if blocks.is_empty() {
+                // Thoughts alone (the answer was cut off behind them) are no message.
+                if blocks.iter().all(is_thought) {
                     continue;
                 }
                 push("assistant", blocks);
@@ -447,6 +448,18 @@ fn append(block: &mut Value, key: &str, s: &str) {
 mod tests {
     use super::*;
     use crate::message::ToolResult;
+
+    #[test]
+    fn an_answer_of_thoughts_alone_is_not_sent() {
+        let mut a = Msg::new(Role::Assistant, "");
+        a.reasoning = "Hm".into();
+        a.raw = Some(json!([{"type": "thinking", "thinking": "Hm", "signature": "s"}]));
+        a.raw_provider = Some("anthropic".into());
+        let msgs = [Msg::new(Role::User, "one"), a, Msg::new(Role::User, "two")];
+        let sent = serde_json::to_string(&messages(&msgs, &[])).unwrap();
+        assert!(!sent.contains("assistant"), "{sent}");
+        assert!(sent.contains("one") && sent.contains("two"), "{sent}");
+    }
 
     #[test]
     fn replays_raw_blocks_and_pairs_results() {
