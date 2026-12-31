@@ -4,6 +4,28 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 
 ## [Unreleased]
 
+### Security
+- Links to reset a password go only to the address that is stored for the account, never to the
+  one that was typed.
+- Single sign-on ignores an email address that the provider itself calls unverified.
+- Backup codes no longer count as a second factor of their own, and the old ones stay valid until
+  the new ones are stored.
+- Changed settings and their entry in the audit log are stored together, and every process learns
+  of a change.
+
+### Fixed
+- The first and the last change on a page are saved, also when somebody leaves it at once or takes
+  a change back while it is being saved. A new user can be changed right after they were made.
+- Whoever is signed out meanwhile is told so, and is back on the same page after signing in.
+- A new API token is shown once only, and AXIOM says when it could not be copied.
+- Ways to sign in that could not be read are not shown as none.
+- Questions that ask for a name ask for it each time, and say what went wrong.
+- The audit log shows what was chosen last, whichever answer comes first.
+- The field for a code opens the keyboard with letters for backup codes.
+
+### Development
+- `scripts/e2e.sh` runs the browser tests with a server and a database of their own.
+
 ## [1.1.0] - 2026-12-30
 
 ### Interface
