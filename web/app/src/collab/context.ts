@@ -23,7 +23,8 @@ export interface FieldCollab {
   comments(path: string): Comment[];
   /** Remote changes of a text field, already rebased over local ones. */
   onRemoteChanges(path: string, cb: (changes: ChangeSet) => void): () => void;
-  createComment(path: string, range: TextRange | null, text: string): Promise<unknown>;
+  /** `range` is asked for when the comment is sent: others may type until then. */
+  createComment(path: string, range: () => TextRange | null, text: string): Promise<unknown>;
 }
 
 export const FIELD_COLLAB: InjectionKey<FieldCollab> = Symbol('field-collab');

@@ -9,7 +9,7 @@
 
     <!-- cvss -->
     <div v-else-if="spec.type === 'cvss'">
-      <v-text-field class="mono-input" :model-value="str" :label="label" :readonly="readonly" :hint="spec.help_text || undefined" persistent-hint placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H or n/a" @update:model-value="set($event)">
+      <v-text-field class="mono-input" :model-value="str" :label="label" :readonly="readonly" :hint="spec.help_text || undefined" persistent-hint :placeholder="`${spec.cvss_version === 'CVSS:4.0' ? 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N' : `${spec.cvss_version || 'CVSS:3.1'}/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`} or n/a`" :error-messages="cvssError" @update:model-value="set($event)">
         <template #append-inner>
           <span v-if="score !== null" class="d-inline-flex align-center text-no-wrap" style="gap: 6px"><span class="sev-badge" :class="`sev-bg-${level}`">{{ score.toFixed(1) }}</span><span class="ax-meta">{{ capitalize(level) }}</span></span>
         </template>
@@ -26,7 +26,7 @@
       placeholder="CWE-79"
       :hint="spec.help_text || undefined"
       persistent-hint
-      clearable
+      :clearable="!readonly"
       @focus="loadCwes()"
       @update:model-value="set($event || null)"
     />
@@ -41,15 +41,16 @@
     <v-checkbox v-else-if="spec.type === 'boolean'" :model-value="!!value" :label="label" :readonly="readonly" :hint="spec.help_text || undefined" persistent-hint density="compact" @update:model-value="set($event)" />
 
     <!-- enum -->
-    <v-select v-else-if="spec.type === 'enum'" :model-value="value ?? null" :items="enumItems" item-title="label" item-value="value" :label="label" :readonly="readonly" clearable :hint="spec.help_text || undefined" persistent-hint @update:model-value="set($event)" />
+    <v-select v-else-if="spec.type === 'enum'" :model-value="value ?? null" :items="enumItems" item-title="label" item-value="value" :label="label" :readonly="readonly" :clearable="!readonly" :hint="spec.help_text || undefined" persistent-hint @update:model-value="set($event)" />
 
     <!-- combobox -->
     <v-combobox v-else-if="spec.type === 'combobox'" :model-value="str" :items="spec.suggestions || []" :label="label" :readonly="readonly" :hint="spec.help_text || undefined" persistent-hint @update:model-value="set($event)" />
 
     <!-- user -->
-    <v-select v-else-if="spec.type === 'user'" :model-value="value ?? null" :items="users" item-title="name" item-value="id" :label="label" :readonly="readonly" clearable :hint="spec.help_text || undefined" persistent-hint @update:model-value="set($event)" />
+    <v-select v-else-if="spec.type === 'user'" :model-value="value ?? null" :items="users" item-title="name" item-value="id" :label="label" :readonly="readonly" :clearable="!readonly" :hint="spec.help_text || undefined" persistent-hint @update:model-value="set($event)" />
 
     <!-- json -->
+    <json-field v-else-if="spec.type === 'json' && value != null && typeof value !== 'string'" :model-value="value" :label="label" :readonly="readonly" rows="4" :hint="spec.help_text || undefined" persistent-hint @update:model-value="set($event)" />
     <v-textarea v-else-if="spec.type === 'json'" :model-value="str" class="code-editor" :label="label" :readonly="readonly" rows="4" :hint="spec.help_text || undefined" persistent-hint :error-messages="jsonError" @update:model-value="setText($event)" />
 
     <!-- object -->
@@ -70,7 +71,8 @@
       <div class="field-group">
         <div v-for="(item, i) in listValue" :key="i" class="d-flex align-start" style="gap: 8px">
           <div class="flex-grow-1">
-            <dynamic-field v-if="spec.items" :spec="{ ...spec.items, label: `${label} ${i + 1}` }" :model-value="item" :readonly="readonly" :users="users" :upload-url="uploadUrl" :image-base="imageBase" :collab-path="childPath(`[${i}]`)" @update:model-value="setItem(i, $event)" />
+            <!-- A new field after entries moved: the old one could undo into another entry. -->
+            <dynamic-field v-if="spec.items" :key="moves" :spec="{ ...spec.items, label: `${label} ${i + 1}` }" :model-value="item" :readonly="readonly" :users="users" :upload-url="uploadUrl" :image-base="imageBase" :collab-path="childPath(`[${i}]`)" @update:model-value="setItem(i, $event)" />
           </div>
           <div v-if="!readonly" class="d-flex pt-2">
             <v-btn size="x-small" variant="text" icon="mdi-chevron-up" aria-label="Move up" :disabled="i === 0" @click="moveItem(i, -1)" />
@@ -87,15 +89,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, onMounted, ref } from 'vue';
 import { FIELD_COLLAB } from '@/collab/context';
 import type { FieldSpec, UserShort } from '@/api/types';
 import MarkdownField from './MarkdownField.vue';
-import { finalScoreOf, ratingForScore } from '@/util/cvss';
+import JsonField from './JsonField.vue';
+import { finalScoreOf, ratingForScore, vectorFitsField } from '@/util/cvss';
 import { vTodoHighlight } from '@/util/todoHighlight';
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 import { cweItems, loadCwes } from '@/util/cwe';
-import { onMounted } from 'vue';
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const props = defineProps<{
   spec: FieldSpec;
@@ -118,6 +121,7 @@ const objValue = computed(() => (props.modelValue && typeof props.modelValue ===
 const listValue = computed(() => (Array.isArray(props.modelValue) ? (props.modelValue as unknown[]) : []));
 const score = computed(() => (props.spec.type === 'cvss' ? finalScoreOf(str.value) : null));
 const level = computed(() => ratingForScore(score.value));
+const cvssError = computed(() => (vectorFitsField(str.value, props.spec.cvss_version) ? [] : [`Not a valid vector${props.spec.cvss_version ? ` of ${props.spec.cvss_version}` : ''}`]));
 const jsonError = computed(() => {
   if (props.spec.type !== 'json' || !str.value.trim()) return [];
   try {
@@ -165,22 +169,24 @@ function setItem(i: number, v: unknown) {
   next[i] = v;
   set(next);
 }
+/** Goes up when entries got other numbers. */
+const moves = ref(0);
+/** `order` has the old numbers of the entries in their new order. */
+function rearrange(order: number[]) {
+  const next = order.map((old) => listValue.value[old]);
+  // Tells the server where the entries are now, so comments on them follow.
+  const sort = listValue.value.map((_, old) => ({ id: old, order: order.includes(old) ? order.indexOf(old) : null }));
+  if (live.value) collab!.updateKey(props.collabPath!, next, { sort, updateAwareness: true });
+  else set(next);
+  moves.value++;
+}
 function removeItem(i: number) {
-  set(listValue.value.filter((_, j) => j !== i));
+  rearrange([...listValue.value.keys()].filter((old) => old !== i));
 }
 function moveItem(i: number, dir: number) {
-  const next = [...listValue.value];
-  const [x] = next.splice(i, 1);
-  next.splice(i + dir, 0, x);
-  if (live.value) {
-    // Tell the server how items moved so comments on them follow.
-    const order = listValue.value.map((_, j) => j);
-    const [o] = order.splice(i, 1);
-    order.splice(i + dir, 0, o);
-    collab!.updateKey(props.collabPath!, next, { sort: order.map((oldIndex, newIndex) => ({ id: oldIndex, order: newIndex })), updateAwareness: true });
-  } else {
-    set(next);
-  }
+  const order = [...listValue.value.keys()];
+  order.splice(i + dir, 0, ...order.splice(i, 1));
+  rearrange(order);
 }
 
 onMounted(() => {

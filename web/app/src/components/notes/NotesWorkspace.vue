@@ -141,7 +141,7 @@
             prepend-inner-icon="mdi-account-outline"
             density="compact"
             hide-details
-            clearable
+            :clearable="!readonly"
             return-object
             :readonly="readonly"
             style="width: 200px; flex: 0 0 auto"
@@ -152,8 +152,10 @@
           <v-btn v-if="canShare" size="small" variant="text" prepend-icon="mdi-share-variant-outline" @click="shareId = note.id">Share</v-btn>
           <v-btn v-if="canExport && note.type === 'text'" size="small" variant="text" prepend-icon="mdi-file-pdf-box" @click="exportPdf(note.id)">Export PDF</v-btn>
         </div>
+        <!-- A new editor for each note: the old one could undo, and put a picture, into the wrong note. -->
         <markdown-field
           v-if="note.type === 'text'"
+          :key="note.id"
           :model-value="note.text"
           :readonly="readonly"
           :upload-url="readonly ? undefined : uploadUrl"
@@ -162,7 +164,7 @@
           :rows="20"
           placeholder="Write notes in markdown…"
         />
-        <excalidraw-editor v-else :ws-path="`${wsBase}/${note.id}/excalidraw/`" :rest-path="`${apiBase}/${note.id}/excalidraw/`" :readonly="readonly" />
+        <excalidraw-editor v-else :key="note.id" :ws-path="`${wsBase}/${note.id}/excalidraw/`" :rest-path="`${apiBase}/${note.id}/excalidraw/`" :readonly="readonly" />
       </div>
       <div v-else-if="session.state.data" class="notes-placeholder">
         {{ selectedId ? 'This note no longer exists.' : 'Select a note or create one.' }}
@@ -259,6 +261,7 @@ watch(
 );
 watch(() => props.selectedId, (id) => props.session.setAwareness(id ? `notes.${id}` : null), { immediate: true });
 onBeforeUnmount(() => props.session.setAwareness(null));
+onBeforeUnmount(props.session.onRefused((message) => toast.push(message, 'warning')));
 
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
   try {

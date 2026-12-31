@@ -14,10 +14,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from 'vue';
+import { computed, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { userNotesCollab } from '@/collab/session';
+import { useSessionGuard } from '@/composables/unsaved';
 import NotesWorkspace from '@/components/notes/NotesWorkspace.vue';
 
 const route = useRoute();
@@ -25,7 +26,8 @@ const auth = useAuthStore();
 const noteId = computed(() => (route.params.noteId ? String(route.params.noteId) : null));
 const sharing = computed(() => auth.settings?.features?.sharing !== false);
 userNotesCollab.connect('self', { base: '/api/ws/pentestusers/self/notes', websockets: auth.settings?.features?.websockets ?? true });
-onBeforeUnmount(() => userNotesCollab.disconnect());
+useSessionGuard(userNotesCollab);
+onUnmounted(() => userNotesCollab.disconnect());
 </script>
 
 <style scoped>

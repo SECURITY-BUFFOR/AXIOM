@@ -17,7 +17,7 @@
           <v-spacer />
           <v-btn variant="text" size="small" prepend-icon="mdi-refresh" :loading="checking" @click="runChecks">Check again</v-btn>
         </div>
-        <p v-if="!checking && !checks.length" class="ax-meta">Every required field is filled, nothing is left as a to-do and all findings are ready.</p>
+        <p v-if="checks && !checking && !checks.length" class="ax-meta">Every required field is filled, nothing is left as a to-do and all findings are ready.</p>
         <div v-for="(group, key) in grouped" :key="key" class="check-group">
           <div class="check-group-title">{{ key }}</div>
           <button v-for="(m, i) in group" :key="i" type="button" class="check" :class="`check--${m.level}`" :disabled="!canOpen(m)" @click="goTo(m)">
@@ -67,6 +67,7 @@ import { api, apiBlob, download } from '@/api/client';
 import type { CheckMessage } from '@/api/types';
 import { useToastStore } from '@/stores/toast';
 import { useProjectStore } from '@/stores/project';
+import { reportingCollab } from '@/collab/reporting';
 import { usePdfPreview } from '@/composables/render';
 import PdfPreview from '@/components/PdfPreview.vue';
 
@@ -75,19 +76,22 @@ const router = useRouter();
 const toast = useToastStore();
 const store = useProjectStore();
 const projectId = computed(() => String(route.params.projectId));
-const checks = ref<CheckMessage[]>([]);
+/** Null until they could be run. */
+const checks = ref<CheckMessage[] | null>(null);
 const checking = ref(false);
 const password = ref('');
 const showPassword = ref(false);
 const generating = ref(false);
 const preview = usePdfPreview();
 
-const errors = computed(() => checks.value.filter((m) => m.level === 'error').length);
-const warnings = computed(() => checks.value.length - errors.value);
+const errors = computed(() => (checks.value ?? []).filter((m) => m.level === 'error').length);
+const warnings = computed(() => (checks.value ?? []).length - errors.value);
 const hasRenderErrors = computed(() => preview.messages.value.some((m) => m.level === 'error'));
 const readiness = computed(() => {
-  if (checking.value && !checks.value.length) return { kind: 'info', icon: 'mdi-progress-clock', title: 'Checking the report…', text: 'Fields, to-dos and finding status.' };
+  if (checking.value && !checks.value?.length) return { kind: 'info', icon: 'mdi-progress-clock', title: 'Checking the report…', text: 'Fields, to-dos and finding status.' };
   if (hasRenderErrors.value) return { kind: 'error', icon: 'mdi-alert-circle', title: 'The report does not render', text: 'Fix the template errors shown with the preview.' };
+  if (!checks.value) return { kind: 'warning', icon: 'mdi-help-circle-outline', title: 'The checks could not be run', text: 'Nobody knows yet whether the report is complete. Check again.' };
+  if (preview.failed.value) return { kind: 'warning', icon: 'mdi-help-circle-outline', title: 'The preview could not be made', text: preview.failed.value };
   if (errors.value) return { kind: 'error', icon: 'mdi-alert-circle', title: `${errors.value} ${errors.value === 1 ? 'problem' : 'problems'} to fix`, text: warnings.value ? `and ${warnings.value} to review` : 'before the report is complete' };
   if (warnings.value) return { kind: 'warning', icon: 'mdi-alert', title: `${warnings.value} ${warnings.value === 1 ? 'thing' : 'things'} to review`, text: 'The PDF can be downloaded.' };
   return { kind: 'ok', icon: 'mdi-check-circle', title: 'Ready to publish', text: 'All checks passed.' };
@@ -110,25 +114,35 @@ async function copyPassword() {
 
 const grouped = computed(() => {
   const out: Record<string, CheckMessage[]> = {};
-  for (const m of checks.value) {
+  for (const m of checks.value ?? []) {
     const key = m.location ? `${m.location.type}: ${m.location.name || m.location.id || ''}` : 'General';
     (out[key] ||= []).push(m);
   }
   return out;
 });
 
+/** The PDF and its checks are about what is stored, so what is still on its way goes first. */
+async function stored() {
+  try {
+    await reportingCollab.settle();
+  } catch {
+    throw new Error('Your last changes to the report are not saved yet. Try again when they are.');
+  }
+}
 async function runChecks() {
   checking.value = true;
   try {
+    await stored();
     checks.value = (await api<{ messages: CheckMessage[] }>('GET', `/api/v1/pentestprojects/${projectId.value}/check/`)).messages;
   } catch (e) {
+    checks.value = null;
     toast.error(e);
   } finally {
     checking.value = false;
   }
 }
 function refresh() {
-  void preview.run(`/api/v1/pentestprojects/${projectId.value}/preview/`, {});
+  void preview.run(`/api/v1/pentestprojects/${projectId.value}/preview/`, {}, stored);
 }
 function goTo(m: CheckMessage) {
   if (!m.location?.id) return;
@@ -136,8 +150,10 @@ function goTo(m: CheckMessage) {
   if (m.location.type === 'section') void router.push({ name: 'section', params: { projectId: projectId.value, sectionId: m.location.id } });
 }
 async function generate(): Promise<boolean> {
+  if (generating.value) return false;
   generating.value = true;
   try {
+    await stored();
     const { blob, filename } = await apiBlob('POST', `/api/v1/pentestprojects/${projectId.value}/generate/`, { password: password.value || null });
     download(blob, filename || `${store.project?.name || 'report'}.pdf`);
     return true;
@@ -151,6 +167,7 @@ async function generate(): Promise<boolean> {
 async function finish() {
   if (!(await generate())) return;
   try {
+    await stored();
     await api('PUT', `/api/v1/pentestprojects/${projectId.value}/readonly/`, { readonly: true });
     await store.load(projectId.value, true);
     toast.success('Project marked as finished');

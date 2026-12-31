@@ -23,7 +23,7 @@
       :aria-level="row.depth + 1"
       :aria-expanded="row.hasChildren ? !row.collapsed : undefined"
       :aria-selected="row.note.id === selectedId"
-      :tabindex="row.note.id === (focusId ?? selectedId ?? rows[0]?.note.id) ? 0 : -1"
+      :tabindex="row.note.id === tabRow ? 0 : -1"
       :draggable="canMove(row.note.id)"
       @click="emit('select', row.note.id)"
       @keydown="onKey($event, row)"
@@ -93,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import type { CollabClientInfo, Note } from '@/api/types';
 import { isNoteCollapsed, setNoteCollapsed, uiSettings } from '@/stores/settings';
 import CollabAvatars from '@/components/CollabAvatars.vue';
@@ -202,6 +202,17 @@ function setRowEl(id: string, el: HTMLElement | null) {
   if (el) rowEls.set(id, el);
   else rowEls.delete(id);
 }
+/** The row that Tab goes to: the last one with the focus, unless it was deleted, collapsed or filtered out. */
+const tabRow = computed(() => [focusId.value, props.selectedId].find((id) => rows.value.some((r) => r.note.id === id)) ?? rows.value[0]?.note.id);
+/** The menu of a row, as a click on its button opens it, with the focus on the first entry. */
+async function openMenu(id: string) {
+  const button = rowEls.get(id)?.querySelector<HTMLElement>('.note-menu');
+  if (!button) return;
+  button.click();
+  await nextTick();
+  await new Promise(requestAnimationFrame);
+  document.getElementById(button.getAttribute('aria-owns') ?? '')?.querySelector<HTMLElement>('.v-list-item')?.focus();
+}
 function focusRow(id: string | undefined) {
   if (!id) return;
   focusId.value = id;
@@ -234,6 +245,10 @@ function moveBy(id: string, dir: 'up' | 'down' | 'indent' | 'outdent') {
 }
 
 function onKey(e: KeyboardEvent, row: Row) {
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    e.preventDefault();
+    return void openMenu(row.note.id);
+  }
   const idx = rows.value.findIndex((r) => r.note.id === row.note.id);
   if (e.altKey && canMove(row.note.id)) {
     const dir = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'indent', ArrowLeft: 'outdent' } as const)[e.key as 'ArrowUp'];

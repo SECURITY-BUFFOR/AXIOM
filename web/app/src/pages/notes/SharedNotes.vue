@@ -36,12 +36,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, ApiError } from '@/api/client';
 import type { ShareInfoPublic } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { sharedNotesCollab } from '@/collab/session';
+import { useSessionGuard } from '@/composables/unsaved';
 import AxiomMark from '@/components/shell/AxiomMark.vue';
 import NotesWorkspace from '@/components/notes/NotesWorkspace.vue';
 
@@ -54,6 +55,7 @@ const error = ref('');
 const password = ref('');
 const passwordError = ref('');
 const busy = ref(false);
+const GONE = 'This link is invalid, expired or was revoked.';
 
 function open() {
   sharedNotesCollab.connect(shareId.value, {
@@ -68,23 +70,27 @@ async function load() {
     info.value = await api<ShareInfoPublic>('GET', `/api/public/shareinfos/${shareId.value}/`);
     if (info.value.password_verified) open();
   } catch (e) {
-    error.value = e instanceof ApiError && e.status === 404 ? 'This link is invalid, expired or was revoked.' : 'Could not load the shared notes.';
+    error.value = e instanceof ApiError && e.status === 404 ? GONE : 'Could not load the shared notes.';
   }
 }
 async function submit() {
+  // Each wrong password counts, and too many of them end the link.
+  if (busy.value || !password.value) return;
   busy.value = true;
   passwordError.value = '';
   try {
     info.value = await api<ShareInfoPublic>('POST', `/api/public/shareinfos/${shareId.value}/auth/`, { password: password.value });
     open();
   } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return void (error.value = GONE);
     passwordError.value = e instanceof ApiError && e.status === 400 ? 'Wrong password' : 'Could not check the password';
   } finally {
     busy.value = false;
   }
 }
 watch(shareId, load, { immediate: true });
-onBeforeUnmount(() => sharedNotesCollab.disconnect());
+useSessionGuard(sharedNotesCollab, 'shareId');
+onUnmounted(() => sharedNotesCollab.disconnect());
 </script>
 
 <style scoped>

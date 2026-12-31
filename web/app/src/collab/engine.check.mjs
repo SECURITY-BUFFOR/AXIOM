@@ -421,7 +421,7 @@ const failing = (promise) => {
 
 await check('a comment that was on its way when the connection was lost is not waited for', async () => {
   const s = await connected();
-  const comment = failing(s.createComment(F, null, 'Really?'));
+  const comment = failing(s.createComment(F, () => null, 'Really?'));
   await settled();
   assert.equal(sockets[0].changes('create').length, 1);
   sockets[0].end();
@@ -435,7 +435,7 @@ await check('the same without websockets', async () => {
   serve({ GET: init(1, report()) });
   s.connect('p1', { base: '/ws', websockets: false });
   await wait(100);
-  const comment = failing(s.createComment(F, null, 'Really?'));
+  const comment = failing(s.createComment(F, () => null, 'Really?'));
   await wait(100);
   assert.equal(posted('create').length, 1);
   assert.ok(comment.error);
@@ -446,6 +446,17 @@ await check('a change of something unknown does not invent it but loads everythi
   sockets[0].tell(value('findings.f9.data.title', 2, 'Moved here'));
   assert.equal(s.state.data?.findings.f9, undefined);
   assert.equal(sockets.length, 2);
+});
+
+await check('comments follow the entries of a list, and stay with the list when their entry is removed', async () => {
+  const s = await connected();
+  const comment = (path) => ({ path: `${F}.list.${path}`, text_range: { from: 1, to: 2 }, created: '' });
+  s.state.data.comments = { c1: comment('[0]'), c2: comment('[1].name') };
+  sockets[0].tell(value('comments.c1.path', 2, `${F}.list`), value('comments.c2.path', 3, `${F}.list.[0].name`));
+  assert.deepEqual(s.state.data.comments, {
+    c1: { path: `${F}.list`, text_range: null, created: '' },
+    c2: { path: `${F}.list.[0].name`, text_range: { from: 1, to: 2 }, created: '' },
+  });
 });
 
 if (failures) {

@@ -14,7 +14,7 @@
         prepend-inner-icon="mdi-account-outline"
         density="compact"
         hide-details
-        clearable
+        :clearable="!readonly"
         return-object
         :readonly="readonly"
         class="meta-field"
@@ -32,9 +32,10 @@
       </v-btn-group>
     </template>
 
+    <!-- New fields for each section: an editor that stays could undo what was typed in the one before. -->
     <dynamic-field
       v-for="f in fields"
-      :key="f.id"
+      :key="`${sectionId}-${f.id}`"
       :spec="f"
       :model-value="section.data[f.id]"
       :readonly="readonly"
@@ -51,8 +52,7 @@
         :as-of-url="(d) => `/api/v1/pentestprojects/${projectId}/history/${d}/sections/${sectionId}/`"
         :fields="fields"
         :current="section.data"
-        :can-restore="!readonly"
-        @restore="restoreVersion"
+        :restore="readonly ? undefined : restoreVersion"
         @close="panel = null"
       />
       <comments-panel v-else :project-id="projectId" :comments="comments" :fields="fields" :readonly="readonly" @close="panel = null" />
@@ -65,6 +65,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { api } from '@/api/client';
 import type { Section } from '@/api/types';
 import { useProjectStore } from '@/stores/project';
 import { reportingCollab as collab } from '@/collab/reporting';
@@ -75,7 +76,6 @@ import CollabAvatars from '@/components/CollabAvatars.vue';
 import CommentsPanel from '@/components/CommentsPanel.vue';
 import HistoryPanel from '@/components/HistoryPanel.vue';
 import EditorFrame from '@/components/EditorFrame.vue';
-import { api as apiClient } from '@/api/client';
 
 provide(FIELD_COLLAB, reportingFieldCollab());
 const route = useRoute();
@@ -93,8 +93,8 @@ const imageBase = computed(() => `/api/v1/pentestprojects/${projectId.value}`);
 const panel = ref<'comments' | 'history' | null>(null);
 const togglePanel = (p: 'comments' | 'history') => (panel.value = panel.value === p ? null : p);
 async function restoreVersion(data: Record<string, unknown>) {
-  await collab.settle().catch(() => undefined);
-  await apiClient('PATCH', `/api/v1/pentestprojects/${projectId.value}/sections/${sectionId.value}/`, { data });
+  await collab.settle();
+  await api('PATCH', `/api/v1/pentestprojects/${projectId.value}/sections/${sectionId.value}/`, { data });
 }
 const comments = computed(() => collab.commentsFor(prefix.value));
 const openComments = computed(() => comments.value.filter((c) => c.status === 'open').length);

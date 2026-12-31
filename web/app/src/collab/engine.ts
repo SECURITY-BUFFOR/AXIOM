@@ -24,7 +24,8 @@ import type { CollabClientInfo, Comment, SelectionJSON } from '@/api/types';
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'fallback' | 'offline' | 'denied';
 export type ReloadReason = 'permissions' | 'resync' | 'design';
 export type ConnectOptions = { base: string; websockets?: boolean };
-export type UpdateKeyOptions = { sort?: { id: number; order: number }[]; updateAwareness?: boolean };
+/** `sort` says for each entry of a list where it is now (`order`), or that it is gone (null). */
+export type UpdateKeyOptions = { sort?: { id: number; order: number | null }[]; updateAwareness?: boolean };
 
 export type CollabState<T> = {
   connection: ConnectionState;
@@ -907,7 +908,7 @@ export class CollabSession<T extends object> {
     return false;
   }
 
-  private onKey(path: string, value: unknown, mine: boolean) {
+  protected onKey(path: string, value: unknown, mine: boolean) {
     const key = this.keys.get(path);
     if (key) {
       key.stored = value;

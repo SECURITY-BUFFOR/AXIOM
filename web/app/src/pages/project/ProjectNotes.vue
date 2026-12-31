@@ -14,11 +14,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from 'vue';
+import { computed, onUnmounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectStore } from '@/stores/project';
 import { projectNotesCollab } from '@/collab/session';
+import { useSessionGuard } from '@/composables/unsaved';
 import NotesWorkspace from '@/components/notes/NotesWorkspace.vue';
 
 const route = useRoute();
@@ -32,5 +33,6 @@ watch(
   (id) => projectNotesCollab.connect(id, { base: `/api/ws/pentestprojects/${id}/notes`, websockets: auth.settings?.features?.websockets ?? true }),
   { immediate: true },
 );
-onBeforeUnmount(() => projectNotesCollab.disconnect());
+useSessionGuard(projectNotesCollab, 'projectId');
+onUnmounted(() => projectNotesCollab.disconnect());
 </script>

@@ -16,7 +16,7 @@
         prepend-inner-icon="mdi-account-outline"
         density="compact"
         hide-details
-        clearable
+        :clearable="!readonly"
         return-object
         :readonly="readonly"
         class="meta-field"
@@ -43,9 +43,10 @@
       </v-menu>
     </template>
 
+    <!-- New fields for each finding: an editor that stays could undo what was typed in the one before. -->
     <dynamic-field
       v-for="f in store.design.finding_fields"
-      :key="f.id"
+      :key="`${findingId}-${f.id}`"
       :spec="f"
       :model-value="finding.data[f.id]"
       :readonly="readonly"
@@ -62,8 +63,7 @@
         :as-of-url="(d) => `/api/v1/pentestprojects/${projectId}/history/${d}/findings/${findingId}/`"
         :fields="store.design.finding_fields"
         :current="finding.data"
-        :can-restore="!readonly"
-        @restore="restoreVersion"
+        :restore="readonly ? undefined : restoreVersion"
         @close="panel = null"
       />
       <comments-panel v-else :project-id="projectId" :comments="comments" :fields="store.design.finding_fields" :readonly="readonly" @close="panel = null" />
@@ -90,7 +90,6 @@ import CommentsPanel from '@/components/CommentsPanel.vue';
 import HistoryPanel from '@/components/HistoryPanel.vue';
 import EditorFrame from '@/components/EditorFrame.vue';
 import { findingRisk } from '@/util/cvss';
-import { api as apiClient } from '@/api/client';
 
 provide(FIELD_COLLAB, reportingFieldCollab());
 const route = useRoute();
@@ -110,8 +109,8 @@ const panel = ref<'comments' | 'history' | null>(null);
 const togglePanel = (p: 'comments' | 'history') => (panel.value = panel.value === p ? null : p);
 const risk = computed(() => findingRisk(finding.value?.data ?? {}));
 async function restoreVersion(data: Record<string, unknown>) {
-  await collab.settle().catch(() => undefined);
-  await apiClient('PATCH', `/api/v1/pentestprojects/${projectId.value}/findings/${findingId.value}/`, { data });
+  await collab.settle();
+  await api('PATCH', `/api/v1/pentestprojects/${projectId.value}/findings/${findingId.value}/`, { data });
 }
 const comments = computed(() => collab.commentsFor(prefix.value));
 const openComments = computed(() => comments.value.filter((c) => c.status === 'open').length);

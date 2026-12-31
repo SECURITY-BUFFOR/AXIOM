@@ -146,7 +146,8 @@ const sections = computed<Section[]>(() => {
   return all.sort((a, b) => pos(a.id) - pos(b.id));
 });
 const findings = computed<Finding[]>(() => Object.values(state.data?.findings ?? {}) as Finding[]);
-const overrideOrder = computed(() => !!store.project?.override_finding_order);
+// The session has what somebody else switched meanwhile.
+const overrideOrder = computed(() => state.data?.project?.override_finding_order ?? !!store.project?.override_finding_order);
 const manual = computed(() => isManualOrder(design.value, overrideOrder.value));
 const memberName = (id: string) => store.project?.members.find((m) => m.id === id)?.name;
 const groups = computed(() => groupFindings(findings.value, design.value, overrideOrder.value, memberName));
@@ -180,7 +181,7 @@ async function setManual(on: boolean) {
       const ordered = groups.value.flatMap((g) => g.findings);
       await api('POST', `/api/v1/pentestprojects/${projectId.value}/findings/sort/`, ordered.map((f, i) => ({ id: f.id, order: i + 1 })));
     }
-    await store.updateProject({ override_finding_order: on });
+    await store.updateProject(projectId.value, { override_finding_order: on });
   } catch (e) {
     toast.error(e);
   }

@@ -10,14 +10,15 @@ import { useAuthStore } from '@/stores/auth';
 // local undo history, and shows other people's cursors and comment ranges.
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder as placeholderExt, drawSelection, dropCursor } from '@codemirror/view';
-import { RangeSetBuilder } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView, WidgetType, keymap, placeholder as placeholderExt, drawSelection, dropCursor } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { insertLink, toggleWrap } from '@/util/mdCommands';
+import { todoHighlighter } from '@/util/todoHighlight';
+import { diffText } from '@/collab/engine';
 import { FIELD_COLLAB, type RemoteCursor } from '@/collab/context';
 import type { Comment } from '@/api/types';
 import { textOn } from '@/plugins/vuetify';
@@ -149,29 +150,6 @@ const markdownHighlight = HighlightStyle.define([
   { tag: [t.keyword, t.typeName], color: 'rgb(var(--v-theme-info))' },
 ]);
 
-// TODO markers stand out in red, like in the rendered preview (only the visible part is scanned).
-const todoMark = Decoration.mark({ class: 'cm-todo' });
-const highlightTodos = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      this.decorations = this.build(view);
-    }
-    update(u: ViewUpdate) {
-      if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view);
-    }
-    build(view: EditorView) {
-      const b = new RangeSetBuilder<Decoration>();
-      for (const { from, to } of view.visibleRanges) {
-        const text = view.state.doc.sliceString(from, to);
-        for (const m of text.matchAll(/T[Oo]-?D[Oo]/g)) b.add(from + m.index!, from + m.index! + m[0].length, todoMark);
-      }
-      return b.finish();
-    }
-  },
-  { decorations: (v) => v.decorations },
-);
-
 // Formatting shortcuts (also on the toolbar).
 const formatKeymap = keymap.of([
   { key: 'Mod-b', run: (v) => toggleWrap(v, '**') },
@@ -193,7 +171,7 @@ function extensions(): Extension[] {
     keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
     markdown(),
     syntaxHighlighting(markdownHighlight),
-    highlightTodos,
+    todoHighlighter,
     editorTheme,
     EditorView.lineWrapping,
     // LanguageTool when the server has a spell checker, else the browser's.
@@ -240,12 +218,12 @@ function extensions(): Extension[] {
   ];
 }
 
-/** Replace the whole document when it is not the stored text; not recorded in history. */
+/** Takes over the stored text where the document has another one; not recorded in history. */
 function showStored(value: string | null | undefined) {
   const text = (value ?? '').replace(/\r\n?/g, '\n');
   if (!view || text === view.state.doc.toString()) return;
   view.dispatch({
-    changes: { from: 0, to: view.state.doc.length, insert: text },
+    changes: diffText(view.state.doc.toString(), text),
     annotations: [remote.of(true), Transaction.addToHistory.of(false)],
   });
 }

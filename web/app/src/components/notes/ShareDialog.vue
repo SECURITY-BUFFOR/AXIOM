@@ -19,7 +19,7 @@
             </div>
             <v-text-field :model-value="linkFor(s)" readonly density="compact" hide-details variant="outlined" class="mb-2">
               <template #append-inner>
-                <v-btn icon="mdi-content-copy" size="small" variant="text" title="Copy link" @click="copy(linkFor(s))" />
+                <v-btn icon="mdi-content-copy" size="small" variant="text" title="Copy link" aria-label="Copy link" @click="copy(linkFor(s))" />
               </template>
             </v-text-field>
             <div v-if="s.password" class="text-caption mb-1">Password: <code>{{ s.password }}</code></div>
@@ -32,7 +32,7 @@
           </v-card-text>
           <v-card-actions v-if="!readonly">
             <v-btn size="small" variant="text" @click="update(s, { is_revoked: !s.is_revoked })">{{ s.is_revoked ? 'Reactivate' : 'Revoke' }}</v-btn>
-            <v-btn v-if="!s.is_revoked" size="small" variant="text" @click="update(s, { expire_date: addDays(14) })">Extend 14 days</v-btn>
+            <v-btn v-if="!s.is_revoked" size="small" variant="text" @click="update(s, { expire_date: addDays(14, s.expire_date) })">Extend 14 days</v-btn>
           </v-card-actions>
         </v-card>
 
@@ -61,15 +61,23 @@ import { api } from '@/api/client';
 import type { ShareInfo } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
+import { useCopy } from '@/composables/copy';
 
 const props = defineProps<{ modelValue: boolean; noteApi: string; title?: string; readonly?: boolean }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>();
 const toast = useToastStore();
 const auth = useAuthStore();
+const copy = useCopy('link');
 const shares = ref<ShareInfo[]>([]);
 const loading = ref(false);
 const busy = ref(false);
-const addDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** `n` days after today, or after `from` when that is later. */
+function addDays(n: number, from?: string) {
+  const today = isoDate(new Date());
+  const [y, m, d] = (from && from > today ? from : today).split('-').map(Number);
+  return isoDate(new Date(y, m - 1, d + n));
+}
 const form = reactive({ expire_date: addDays(14), password: '', permissions_write: false, comment: '' });
 const passwordRequired = computed(() => !!auth.settings?.permissions?.sharing_password_required);
 const readonlyRequired = computed(() => !!auth.settings?.permissions?.sharing_readonly_required);
@@ -88,6 +96,7 @@ async function load() {
 watch(() => [props.modelValue, props.noteApi], () => props.modelValue && void load(), { immediate: true });
 
 async function create() {
+  if (busy.value) return;
   busy.value = true;
   try {
     const s = await api<ShareInfo>('POST', `${props.noteApi}/shareinfos/`, {
@@ -120,14 +129,6 @@ async function approve(s: ShareInfo) {
     shares.value = shares.value.map((x) => (x.id === s.id ? res : x));
   } catch (e) {
     toast.error(e);
-  }
-}
-async function copy(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success('Link copied');
-  } catch {
-    // Clipboard blocked (insecure context): the link stays visible in the dialog.
   }
 }
 </script>
