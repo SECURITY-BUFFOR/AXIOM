@@ -6,15 +6,19 @@ use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 use crate::{ApiError, AppContext};
 
+/// Whose name stands on the emails.
+pub fn sender(ctx: &AppContext) -> Result<Mailbox, String> {
+    let from = &ctx.settings.email.from;
+    from.parse()
+        .map_err(|e| format!("DEFAULT_FROM_EMAIL is no email address: {e}"))
+}
+
 pub async fn send(ctx: &AppContext, to: &str, subject: &str, text: &str) -> Result<(), ApiError> {
     let s = &ctx.settings.email;
     let Some(host) = s.host.as_deref() else {
         return Err(ApiError::permission_denied("Email is not configured"));
     };
-    let from: Mailbox = s
-        .from
-        .parse()
-        .map_err(|e| ApiError::internal(format!("invalid EMAIL_FROM: {e}")))?;
+    let from = sender(ctx).map_err(ApiError::internal)?;
     let to: Mailbox = to
         .parse()
         .map_err(|e| ApiError::validation(format!("invalid recipient: {e}")))?;

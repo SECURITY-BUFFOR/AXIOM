@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::audit::{self, Entry, Event};
 use crate::users::User;
-use crate::{ApiError, AppContext};
+use crate::{ApiError, AppContext, sso};
 
 pub const CHANNEL: &str = "axiom:configuration-changed";
 
@@ -110,6 +110,32 @@ async fn announce(ctx: &AppContext, ids: &[&str]) {
     }
 }
 
+/// Refuses changes after which no superuser could sign in any more.
+async fn keep_a_way_in(ctx: &AppContext, changes: &[axiom_config::Change]) -> Result<(), ApiError> {
+    let decides = |c: &&axiom_config::Change| sso::SIGN_IN_SETTINGS.contains(&c.id.as_str());
+    let Some(first) = changes.iter().find(decides) else {
+        return Ok(());
+    };
+    let after = sso::ways_with(|id| match changes.iter().find(|c| c.id == id) {
+        Some(c) => c
+            .value
+            .clone()
+            .unwrap_or_else(|| ctx.config.default_value(id)),
+        None => ctx.config.get(id),
+    });
+    let pool = &ctx.db.pool;
+    if axiom_db::users::superuser_can_sign_in(pool, &after).await?
+        || !axiom_db::users::superuser_can_sign_in(pool, &sso::ways(ctx)).await?
+    {
+        return Ok(());
+    }
+    Err(ApiError::field(
+        &first.id,
+        "No superuser could sign in any more. Link a superuser to a single sign-on \
+         provider first, or keep the sign-in with password.",
+    ))
+}
+
 /// The setting that lists the enabled plugins (changes are logged per plugin).
 const ENABLED_PLUGINS: &str = "ENABLED_PLUGINS";
 
@@ -140,6 +166,7 @@ impl ConfigurationService {
         if changes.is_empty() {
             return Ok(Self::values(ctx));
         }
+        keep_a_way_in(ctx, &changes).await?;
         let ids: Vec<&str> = changes.iter().map(|c| c.id.as_str()).collect();
         let mut sealed = Vec::with_capacity(changes.len());
         for c in &changes {

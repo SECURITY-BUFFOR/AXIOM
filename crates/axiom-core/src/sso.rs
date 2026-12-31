@@ -8,12 +8,13 @@
 //! are checked.
 //! Accounts are found through identities that an administrator linked beforehand.
 
+use axiom_db::users::SignInWays;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Map, Value, json};
 
-use crate::login::Outcome;
+use crate::login::{Outcome, Proof};
 use crate::session::OIDC_LOGIN_KEY;
 use crate::{ApiError, AppContext, SessionData};
 
@@ -21,6 +22,7 @@ use crate::{ApiError, AppContext, SessionData};
 pub const REMOTE_USER: &str = "remoteuser";
 /// Time allowed between starting an OIDC sign-in and the provider's answer.
 const OIDC_PENDING_MINUTES: i64 = 15;
+const CLOCKS_DIFFER_SECONDS: i64 = 30;
 
 /// One configured OIDC provider.
 #[derive(Clone, Debug)]
@@ -33,12 +35,44 @@ pub struct OidcProvider {
     pub scope: String,
     pub identifier_claim: String,
     pub require_email_verified: bool,
-    pub reauth_supported: bool,
+}
+
+/// The settings that decide how people can sign in.
+pub const SIGN_IN_SETTINGS: [&str; 3] = [
+    "LOCAL_USER_AUTH_ENABLED",
+    "OIDC_AUTHLIB_OAUTH_CLIENTS",
+    "REMOTE_USER_AUTH_ENABLED",
+];
+
+/// The ways to sign in with these values of [`SIGN_IN_SETTINGS`].
+pub fn ways_with(value: impl Fn(&str) -> Value) -> SignInWays {
+    let [passwords, clients, remote] = SIGN_IN_SETTINGS.map(value);
+    let clients = match clients {
+        Value::String(s) => serde_json::from_str(&s).ok(),
+        other => Some(other),
+    };
+    let mut providers: Vec<String> = parse_providers(clients).into_iter().map(|p| p.id).collect();
+    if remote == Value::Bool(true) {
+        providers.push(REMOTE_USER.into());
+    }
+    SignInWays {
+        passwords: passwords == Value::Bool(true),
+        providers,
+    }
+}
+
+/// The ways to sign in now.
+pub fn ways(ctx: &AppContext) -> SignInWays {
+    ways_with(|id| ctx.config.get(id))
 }
 
 /// Configured OIDC providers (invalid entries are skipped with a warning).
 pub fn oidc_providers(ctx: &AppContext) -> Vec<OidcProvider> {
-    let Some(Value::Object(all)) = ctx.config.get_json("OIDC_AUTHLIB_OAUTH_CLIENTS") else {
+    parse_providers(ctx.config.get_json("OIDC_AUTHLIB_OAUTH_CLIENTS"))
+}
+
+fn parse_providers(clients: Option<Value>) -> Vec<OidcProvider> {
+    let Some(Value::Object(all)) = clients else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -60,10 +94,6 @@ pub fn oidc_providers(ctx: &AppContext) -> Vec<OidcProvider> {
             identifier_claim: s("user_identifier_claim").unwrap_or_else(|| "email".into()),
             require_email_verified: cfg
                 .get("require_email_verified")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            reauth_supported: cfg
-                .get("reauth_supported")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             id,
@@ -213,6 +243,22 @@ fn check_id_token(
     Ok(())
 }
 
+/// What the provider says about when somebody signed in there. It was asked at `started` to let
+/// them do it again, but the browser carried that question and could leave it out.
+fn proof(claims: &Map<String, Value>, started: DateTime<Utc>) -> Result<Proof, ApiError> {
+    let Some(at) = claims.get("auth_time").and_then(Value::as_f64) else {
+        return Ok(Proof::Unknown);
+    };
+    // The clocks can differ a little.
+    if at as i64 >= started.timestamp() - CLOCKS_DIFFER_SECONDS {
+        return Ok(Proof::Now);
+    }
+    Err(ApiError::permission_denied(
+        "The identity provider did not ask you to sign in again, so nobody knows whether it is \
+         really you now. Try again.",
+    ))
+}
+
 /// Finish an OIDC sign-in with the `code` and `state` the provider sent back.
 pub async fn oidc_complete(
     ctx: &AppContext,
@@ -289,6 +335,11 @@ pub async fn oidc_complete(
         &field("nonce"),
     )
     .map_err(|what| provider_error("id_token", what))?;
+    let proof = if reauth {
+        proof(&claims, started)?
+    } else {
+        Proof::NotAsked
+    };
     // Claims missing from the ID token may come from the userinfo endpoint.
     if let (Some(url), Some(access)) = (
         meta["userinfo_endpoint"].as_str(),
@@ -337,7 +388,7 @@ pub async fn oidc_complete(
             "Confirm your identity with the account you are signed in with.",
         ));
     }
-    crate::login::with_external_identity(ctx, session, user, &p.id).await
+    crate::login::with_external_identity(ctx, session, user, &p.id, proof).await
 }
 
 /// Whether the email address was verified. Some providers say it as a text, and `None` is for those
@@ -368,7 +419,9 @@ pub async fn remote_user_login(
     let user = crate::identities::find_user(ctx, REMOTE_USER, name)
         .await?
         .ok_or_else(|| ApiError::auth_failed("No account is linked to this identity."))?;
-    crate::login::with_external_identity(ctx, session, user, REMOTE_USER).await
+    // The proxy says the same in every request, whoever sits there.
+    let proof = Proof::Unknown;
+    crate::login::with_external_identity(ctx, session, user, REMOTE_USER, proof).await
 }
 
 /// Name of the request header for the remote-user sign-in.

@@ -30,7 +30,7 @@ use super::support::{object, parse_id, path_user};
 use crate::csrf::origin_header_allowed;
 use crate::error::ApiResult;
 use crate::extract::{ApiJson, AuthUser};
-use crate::session::{SESSION_COOKIE, Session, cookie_value, session_still_valid};
+use crate::session::{SESSION_COOKIE, Session, cookie_value, still_signed_in};
 
 /// Largest accepted websocket message (drawings can be large).
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -188,7 +188,7 @@ async fn run(
                 },
                 _ = tick.tick() => {
                     if let Credentials::Cookie { key, user } = &creds
-                        && !session_still_valid(&ctx, key, *user).await
+                        && matches!(still_signed_in(&ctx, key, *user).await, Ok(None))
                     {
                         let out = Outcome {
                             send: Vec::new(),

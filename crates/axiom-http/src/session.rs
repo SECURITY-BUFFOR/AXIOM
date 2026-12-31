@@ -2,17 +2,19 @@
 //!
 //! Cookie `sessionid` carries a random key; the database stores `HMAC(SECRET_KEY, key)` as the
 //! lookup column and the key and JSON payload encrypted. Sessions slide: once half of the age
-//! has elapsed a request extends them. `SESSION_EXPIRE_AT_BROWSER_CLOSE` semantics: no Max-Age.
+//! has elapsed a request extends them. One that ended while a request was still running stays
+//! ended. The cookie has no Max-Age: the browser drops it when it closes.
 
 use std::sync::Arc;
 
-use axiom_core::{AppContext, SessionData};
+use axiom_core::{ApiError, AppContext, SessionData};
+use axiom_db::sessions::Changed;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use chrono::{Duration, Utc};
-use cookie::{Cookie, SameSite};
+use cookie::{Cookie, CookieBuilder, SameSite};
 use tokio::sync::Mutex;
 
 use crate::error::HttpError;
@@ -58,27 +60,52 @@ pub fn key_hash(ctx: &AppContext, key: &str) -> Vec<u8> {
     axiom_core::session::lookup_digest(&ctx.settings.secret_key, key)
 }
 
-async fn load(ctx: &AppContext, key: &str) -> Option<SessionData> {
-    let row = axiom_db::sessions::find(&ctx.db.pool, &key_hash(ctx, key))
-        .await
-        .ok()
-        .flatten()?;
-    let data: serde_json::Map<String, serde_json::Value> =
-        ctx.cipher.dec_json(&row.payload).ok()?;
-    Some(SessionData {
+/// A session as a request finds it.
+#[derive(Default)]
+struct Found {
+    data: SessionData,
+    /// Its payload in the database.
+    stored: Vec<u8>,
+}
+
+/// Nothing is found when it has ended. An error means that nobody knows.
+async fn load(ctx: &AppContext, key: &str) -> Result<Found, ApiError> {
+    let Some(row) = axiom_db::sessions::find(&ctx.db.pool, &key_hash(ctx, key)).await? else {
+        return Ok(Found::default());
+    };
+    let data = match ctx.cipher.dec_json(&row.payload) {
+        Ok(data) => data,
+        // It stays unreadable, and signing in makes a new one.
+        Err(e) => {
+            tracing::warn!("a session cannot be read, so somebody has to sign in again: {e}");
+            return Ok(Found::default());
+        }
+    };
+    let data = SessionData {
         key: Some(key.to_string()),
         data,
         expire_date: Some(row.expires),
         ..Default::default()
+    };
+    Ok(Found {
+        data,
+        stored: row.payload,
     })
 }
 
-/// True while the session `key` still exists, has not expired and belongs to `user_id`.
-pub async fn session_still_valid(ctx: &AppContext, key: &str, user_id: uuid::Uuid) -> bool {
-    match load(ctx, key).await {
-        Some(s) => s.user_id() == Some(user_id) && s.expire_date.is_some_and(|e| e > Utc::now()),
-        None => false,
-    }
+/// What the session `key` of `user_id` allows now: whether its administrator mode is on, or
+/// nothing when it has ended.
+pub async fn still_signed_in(
+    ctx: &AppContext,
+    key: &str,
+    user_id: uuid::Uuid,
+) -> Result<Option<bool>, ApiError> {
+    let session = load(ctx, key).await?.data;
+    Ok((session.user_id() == Some(user_id)).then(|| session.admin_enabled()))
+}
+
+fn lifetime(ctx: &AppContext) -> Duration {
+    Duration::from_std(ctx.settings.session_cookie_age).unwrap_or(Duration::hours(14))
 }
 
 pub async fn session_middleware(
@@ -86,88 +113,110 @@ pub async fn session_middleware(
     mut req: Request,
     next: Next,
 ) -> Response {
-    let presented = cookie_value(req.headers(), SESSION_COOKIE);
-    let mut data = match &presented {
-        Some(key) => load(&ctx, key).await.unwrap_or_default(),
-        None => SessionData::default(),
-    };
-    // Sliding expiry: extend once less than half of the lifetime remains.
-    if let (Some(_), Some(exp)) = (&data.key, data.expire_date) {
-        let age =
-            Duration::from_std(ctx.settings.session_cookie_age).unwrap_or(Duration::hours(14));
-        if exp - Utc::now() < age / 2 {
-            data.modified = true;
-        }
+    // The files of the web interface are the same for everybody.
+    if !req.uri().path().starts_with("/api/") {
+        req.extensions_mut().insert(Session::default());
+        return next.run(req).await;
     }
+    let presented = cookie_value(req.headers(), SESSION_COOKIE);
+    let found = match &presented {
+        Some(key) => load(&ctx, key).await,
+        None => Ok(Found::default()),
+    };
+    let Found { data, stored } = match found {
+        Ok(found) => found,
+        Err(e) => return HttpError(e).into_response(),
+    };
     let session = Session(Arc::new(Mutex::new(data)));
     req.extensions_mut().insert(session.clone());
 
     let mut response = next.run(req).await;
 
     let mut data = session.0.lock().await;
-    let secure = ctx.settings.secure_cookies;
-    if data.destroyed {
-        if let Some(key) = &data.key {
-            let _ = axiom_db::sessions::remove(&ctx.db.pool, &key_hash(&ctx, key)).await;
+    match keep(&ctx, &mut data, &stored).await {
+        Ok(Kept::AsItWas) => {}
+        Ok(Kept::New(key)) => set_cookie(&mut response, cookie(&ctx, key).build()),
+        Ok(Kept::Gone) if presented.is_some() => {
+            let gone = cookie(&ctx, String::new()).max_age(cookie::time::Duration::ZERO);
+            set_cookie(&mut response, gone.build());
         }
-        if presented.is_some() {
-            let c = Cookie::build((SESSION_COOKIE, ""))
-                .path("/")
-                .http_only(true)
-                .same_site(SameSite::Strict)
-                .secure(secure)
-                .max_age(cookie::time::Duration::ZERO);
-            set_cookie(&mut response, c.build());
-        }
-        return response;
+        Ok(Kept::Gone) => {}
+        // What the answer says did not happen.
+        Err(e) => return HttpError(e).into_response(),
     }
+    response
+}
+
+fn cookie(ctx: &AppContext, key: String) -> CookieBuilder<'static> {
+    Cookie::build((SESSION_COOKIE, key))
+        .path("/")
+        .http_only(true)
+        .same_site(SameSite::Strict)
+        .secure(ctx.settings.secure_cookies)
+}
+
+/// What the browser has to know about its session after a request.
+enum Kept {
+    AsItWas,
+    /// It has another key now.
+    New(String),
+    Gone,
+}
+
+/// Stores what a request made of the session. `before` is its payload when the request began.
+async fn keep(ctx: &AppContext, data: &mut SessionData, before: &[u8]) -> Result<Kept, ApiError> {
+    let pool = &ctx.db.pool;
+    let lookup = data.key.as_deref().map(|key| key_hash(ctx, key));
+    if data.destroyed {
+        if let Some(lookup) = &lookup {
+            axiom_db::sessions::remove(pool, lookup).await?;
+        }
+        return Ok(Kept::Gone);
+    }
+    let now = Utc::now();
+    let expires = now + lifetime(ctx);
     if !data.modified {
-        return response;
+        // Sliding expiry: extend once less than half of the lifetime remains.
+        if let (Some(lookup), Some(until)) = (&lookup, data.expire_date)
+            && until - now < lifetime(ctx) / 2
+            && let Err(e) = axiom_db::sessions::extend(pool, lookup, expires).await
+        {
+            // The request itself is done, and the next one tries again.
+            tracing::warn!("a session could not be extended: {e}");
+        }
+        return Ok(Kept::AsItWas);
     }
     // Empty anonymous sessions are not persisted.
-    if data.data.is_empty() && data.key.is_none() {
-        return response;
+    if data.data.is_empty() && lookup.is_none() {
+        return Ok(Kept::AsItWas);
     }
-    let old_key = data.key.clone();
-    if data.cycle || data.key.is_none() {
-        data.key = Some(axiom_crypto::hash::random_hex(32));
-        if let Some(old) = &old_key {
-            let _ = axiom_db::sessions::remove(&ctx.db.pool, &key_hash(&ctx, old)).await;
+    let payload = ctx.cipher.enc_json(&data.data)?;
+    if let Some(lookup) = lookup.as_ref().filter(|_| !data.cycle) {
+        let new = Changed {
+            before,
+            payload: &payload,
+            expires,
+            user_id: data.user_id(),
+        };
+        if axiom_db::sessions::change(pool, lookup, new).await? {
+            return Ok(Kept::AsItWas);
         }
+        if axiom_db::sessions::find(pool, lookup).await?.is_none() {
+            // Somebody signed out here, or ended all sessions. It stays like that.
+            return Ok(Kept::Gone);
+        }
+        return Err(ApiError::conflict(
+            "Something else changed your session at the same moment. Try again.",
+        ));
     }
-    let key = data.key.clone().expect("set above");
-    let expire = Utc::now()
-        + Duration::from_std(ctx.settings.session_cookie_age).unwrap_or(Duration::hours(14));
-    data.expire_date = Some(expire);
-    let (Ok(key_enc), Ok(data_enc)) = (ctx.cipher.enc_str(&key), ctx.cipher.enc_json(&data.data))
-    else {
-        tracing::error!("session: encryption failed");
-        return response;
-    };
-    if let Err(e) = axiom_db::sessions::store(
-        &ctx.db.pool,
-        &key_hash(&ctx, &key),
-        &key_enc,
-        &data_enc,
-        expire,
-        data.user_id(),
-    )
-    .await
-    {
-        tracing::error!("session: cannot persist: {e}");
-        return response;
+    if let Some(old) = &lookup {
+        axiom_db::sessions::remove(pool, old).await?;
     }
-    if Some(&key) != presented.as_ref() || data.cycle {
-        let c = Cookie::build((SESSION_COOKIE, key.clone()))
-            .path("/")
-            .http_only(true)
-            .same_site(SameSite::Strict)
-            .secure(secure);
-        set_cookie(&mut response, c.build());
-    }
-    data.modified = false;
-    data.cycle = false;
-    response
+    let key = axiom_crypto::hash::random_hex(32);
+    let hash = key_hash(ctx, &key);
+    let user = data.user_id();
+    axiom_db::sessions::insert(pool, &hash, &payload, expires, user).await?;
+    Ok(Kept::New(key))
 }
 
 pub fn set_cookie(response: &mut Response, cookie: Cookie<'_>) {

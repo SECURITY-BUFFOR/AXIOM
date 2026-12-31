@@ -9,7 +9,8 @@
 //! only once [`AUTH_USER_KEY`] is set, so a half-finished sign-in never authenticates.
 //! Signing in again with the account that is already signed in is a *re-authentication*: it
 //! refreshes the time used by sensitive operations ([`require_recent_auth`]) and keeps the
-//! session. Single sign-on (OIDC, remote user) skips the local second factor.
+//! session. Single sign-on (OIDC, remote user) skips the local second factor when somebody signs
+//! in. It confirms an identity only as far as the provider asked for it ([`Proof`]).
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,7 @@ use uuid::Uuid;
 use crate::audit::{self, Event, Subject};
 use crate::session::{ADMIN_ENABLED_KEY, AUTH_USER_KEY, AUTHENTICATION_INFO_KEY, LOGIN_STATE_KEY};
 use crate::throttle;
-use crate::users::{User, UserService};
+use crate::users::{MAX_USERNAME, PasswordChange, User, UserService, check_username};
 use crate::{ApiError, AppContext, SessionData};
 
 /// Where a sign-in stands.
@@ -44,6 +45,15 @@ pub struct Pending {
     /// FIDO2 authentication state (between begin and complete).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fido2: Option<Value>,
+    /// Stands for the password with which this began ([`password_mark`]).
+    password: String,
+}
+
+/// Something that changes with the password of `user` and does not tell it.
+fn password_mark(ctx: &AppContext, user: &User) -> String {
+    let hash = user.password_hash.as_deref().unwrap_or_default();
+    let text = format!("sign-in\0{}\0{hash}", user.id);
+    axiom_crypto::hash::hmac_sha3_256_hex(ctx.settings.secret_key.as_bytes(), text.as_bytes())
 }
 
 /// Answer of each sign-in step.
@@ -69,10 +79,17 @@ impl Outcome {
     }
 }
 
+/// Provider id of the sign-in with a password.
+const LOCAL: &str = "local";
+
 const BAD_CREDENTIALS: &str = "Invalid username or password";
 
 fn invalid_credentials() -> ApiError {
     ApiError::validation(BAD_CREDENTIALS)
+}
+
+fn not_in_progress() -> ApiError {
+    ApiError::bad_request("No sign-in is in progress.")
 }
 
 fn pending(session: &SessionData) -> Option<Pending> {
@@ -91,7 +108,7 @@ fn store_pending(session: &mut SessionData, p: &Pending) {
 
 /// The pending sign-in, if it is still within the time allowed for it.
 fn active_pending(ctx: &AppContext, session: &mut SessionData) -> Result<Pending, ApiError> {
-    let p = pending(session).ok_or_else(|| ApiError::bad_request("No sign-in is in progress."))?;
+    let p = pending(session).ok_or_else(not_in_progress)?;
     let limit = Duration::from_std(ctx.settings.mfa_login_timeout).unwrap_or(Duration::minutes(5));
     if Utc::now() - p.started > limit {
         session.remove(LOGIN_STATE_KEY);
@@ -103,7 +120,7 @@ fn active_pending(ctx: &AppContext, session: &mut SessionData) -> Result<Pending
 }
 
 fn throttle_subjects(username: &str, client: &str) -> (String, String) {
-    let u = username.trim().to_lowercase();
+    let u = username.to_lowercase();
     (format!("{u}\u{0}{client}"), u)
 }
 
@@ -120,40 +137,71 @@ pub async fn with_password(
             "Signing in with a password is disabled on this instance.",
         ));
     }
-    let (per_client, per_account) = throttle_subjects(username, client);
+    let username = username.trim();
+    let user = if check_username(username).is_ok() {
+        UserService::by_username(ctx, username).await?
+    } else {
+        None
+    };
+    // The database can find an account by more than one spelling. All of them count together.
+    let name = user.as_ref().map_or(username, |u| &u.username);
+    let network = throttle::client(client);
+    let (per_client, per_account) = throttle_subjects(name, &network);
+    throttle::attempt(ctx, &throttle::LOGIN_CLIENT, &network).await?;
     throttle::attempt(ctx, &throttle::LOGIN, &per_client).await?;
     throttle::attempt(ctx, &throttle::LOGIN_ACCOUNT, &per_account).await?;
 
-    let user = if username.trim().is_empty() {
-        None
-    } else {
-        UserService::by_username(ctx, username).await?
-    };
     let stored = user
         .as_ref()
         .filter(|u| u.is_active && u.can_login_local)
         .and_then(|u| u.password_hash.clone());
     let check = crate::password::verify_async(password.to_string(), stored.clone()).await?;
-    let user = match user {
+    let mut user = match user {
         Some(u) if stored.is_some() && check.valid => u,
         other => {
+            // Anybody can type anything here, and the log is kept.
+            let typed: String = username.chars().take(MAX_USERNAME).collect();
             audit::record(
                 ctx,
                 Event::SignInFailed,
                 None,
                 other.as_ref().map(Subject::user),
-                json!({"username": username.trim(), "client": client, "step": "password"}),
+                json!({"username": typed, "client": client, "step": "password"}),
             )
             .await;
             return Err(invalid_credentials());
         }
     };
     throttle::clear(ctx, &throttle::LOGIN, &per_client).await;
+    throttle::give_back(ctx, &throttle::LOGIN_CLIENT, &network).await;
     if check.needs_rehash {
-        let new_hash = crate::password::hash_async(password.to_string()).await?;
-        axiom_db::users::replace_hash(&ctx.db.pool, user.id, &new_hash).await?;
+        let old = stored.as_deref().unwrap_or_default();
+        let new = crate::password::hash_async(password.to_string()).await?;
+        if !axiom_db::users::replace_hash(&ctx.db.pool, user.id, old, &new).await? {
+            // Somebody chose another password a moment ago.
+            return Err(invalid_credentials());
+        }
+        user.password_hash = Some(new);
     }
-    begin_after_first_factor(ctx, session, user, "local", true).await
+    begin_after_first_factor(ctx, session, user, LOCAL, Proof::Now).await
+}
+
+/// What a sign-in says about who sits there now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Proof {
+    /// They showed a moment ago who they are.
+    Now,
+    /// They should have, and nobody says whether they did.
+    Unknown,
+    /// Nobody asked them. The provider remembers them from before.
+    NotAsked,
+}
+
+/// Whether the account has a password that it can sign in with.
+fn has_password(ctx: &AppContext, user: &User) -> bool {
+    ctx.config.get_bool("LOCAL_USER_AUTH_ENABLED")
+        && user.can_login_local
+        && user.password_hash.is_some()
 }
 
 /// After the first factor: start the second-factor step, the password step or finish.
@@ -162,8 +210,9 @@ async fn begin_after_first_factor(
     session: &mut SessionData,
     user: User,
     provider: &str,
-    local: bool,
+    proof: Proof,
 ) -> Result<Outcome, ApiError> {
+    let local = provider == LOCAL;
     let reauth = session.user_id() == Some(user.id);
     if !reauth {
         // Another account (or none) was signed in to this session: start over.
@@ -171,7 +220,9 @@ async fn begin_after_first_factor(
     } else {
         session.remove(LOGIN_STATE_KEY);
     }
-    if local && user.is_mfa_enabled {
+    // Single sign-on asks for its own second factor when somebody signs in. Whoever confirms who
+    // they are has to show the one that is known here.
+    if (local || reauth) && user.is_mfa_enabled {
         let methods = crate::mfa::methods_json(ctx, user.id).await?;
         store_pending(
             session,
@@ -182,11 +233,22 @@ async fn begin_after_first_factor(
                 reauth,
                 provider: provider.to_string(),
                 fido2: None,
+                password: password_mark(ctx, &user),
             },
         );
         return Ok(Outcome::SecondFactorNeeded(methods));
     }
-    after_second_factor(ctx, session, user, provider, reauth, local).await
+    if reauth && proof == Proof::NotAsked {
+        // They stay signed in, and that is all.
+        return Ok(Outcome::Done { first_login: None });
+    }
+    // Without a password, nothing better can be asked for here.
+    if reauth && proof == Proof::Unknown && has_password(ctx, &user) {
+        return Err(ApiError::permission_denied(
+            "Single sign-on does not say whether it is really you now. Enter your password.",
+        ));
+    }
+    after_second_factor(ctx, session, user, provider, reauth).await
 }
 
 async fn after_second_factor(
@@ -195,9 +257,8 @@ async fn after_second_factor(
     user: User,
     provider: &str,
     reauth: bool,
-    local: bool,
 ) -> Result<Outcome, ApiError> {
-    if local && !reauth && user.must_change_password {
+    if provider == LOCAL && !reauth && user.must_change_password {
         store_pending(
             session,
             &Pending {
@@ -207,6 +268,7 @@ async fn after_second_factor(
                 reauth,
                 provider: provider.to_string(),
                 fido2: None,
+                password: password_mark(ctx, &user),
             },
         );
         return Ok(Outcome::NewPasswordNeeded);
@@ -232,13 +294,18 @@ async fn finish(
         axiom_db::users::clear_mfa_failures(&ctx.db.pool, user.id).await?;
         return Ok(Outcome::Done { first_login: None });
     }
+    let password = user.password_hash.as_deref();
+    let Some(previous) = axiom_db::users::record_login(&ctx.db.pool, user.id, password).await?
+    else {
+        // Somebody chose another password a moment ago.
+        return Err(not_in_progress());
+    };
     session.flush();
     session.set(AUTH_USER_KEY, json!(user.id.to_string()));
     session.set(
         AUTHENTICATION_INFO_KEY,
         json!({"login_time": now, "provider": provider}),
     );
-    let previous = axiom_db::users::record_login(&ctx.db.pool, user.id).await?;
     audit::record(
         ctx,
         Event::SignInSucceeded,
@@ -255,8 +322,8 @@ async fn finish(
 async fn pending_user(ctx: &AppContext, p: &Pending) -> Result<User, ApiError> {
     UserService::get(ctx, p.user)
         .await?
-        .filter(|u| u.is_active)
-        .ok_or_else(|| ApiError::bad_request("No sign-in is in progress."))
+        .filter(|u| u.is_active && p.password == password_mark(ctx, u))
+        .ok_or_else(not_in_progress)
 }
 
 fn mfa_locked() -> ApiError {
@@ -306,7 +373,7 @@ pub async fn with_code(
         return Err(ApiError::field("code", "The code is not valid."));
     }
     axiom_db::users::clear_mfa_failures(&ctx.db.pool, user.id).await?;
-    after_second_factor(ctx, session, user, &p.provider, p.reauth, true).await
+    after_second_factor(ctx, session, user, &p.provider, p.reauth).await
 }
 
 /// Step 2 with a security key, part 1: the challenge for the browser.
@@ -346,7 +413,7 @@ pub async fn fido2_complete(
         ));
     }
     axiom_db::users::clear_mfa_failures(&ctx.db.pool, user.id).await?;
-    after_second_factor(ctx, session, user, &p.provider, p.reauth, true).await
+    after_second_factor(ctx, session, user, &p.provider, p.reauth).await
 }
 
 /// Step 3: the new password of an account that must change it.
@@ -368,7 +435,11 @@ pub async fn with_new_password(
             "Choose a password different from the current one.",
         ));
     }
-    UserService::set_password(ctx, &user, password, false, None, Some(&user)).await?;
+    let new = PasswordChange {
+        actor: Some(&user),
+        ..PasswordChange::to(password)
+    };
+    UserService::set_password(ctx, &user, new).await?;
     let user = UserService::get(ctx, user.id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -381,11 +452,12 @@ pub async fn with_external_identity(
     session: &mut SessionData,
     user: User,
     provider: &str,
+    proof: Proof,
 ) -> Result<Outcome, ApiError> {
     if !user.is_active {
         return Err(ApiError::auth_failed("The account is disabled."));
     }
-    begin_after_first_factor(ctx, session, user, provider, false).await
+    begin_after_first_factor(ctx, session, user, provider, proof).await
 }
 
 /// End the session.

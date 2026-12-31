@@ -1,16 +1,16 @@
 //! Password reset by email ("forgot password").
 //!
 //! A reset token is `<expiry>-<signature>`: the expiry as a Unix time in base 36 and a keyed
-//! SHA3 HMAC (key derived from `SECRET_KEY`) over the purpose, the account id, the expiry
-//! and the account's current password hash. Nothing is stored: a token stops working when
-//! it expires or as soon as the password changes, so it can be used once.
+//! SHA3 HMAC (key derived from `SECRET_KEY`) over the purpose, the account id, the expiry, the
+//! email address and the current password hash. Nothing is stored: a token stops working when it
+//! expires or as soon as the password or the address changes, so it can be used once.
 
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::audit::{self, Event, Subject};
-use crate::users::{User, UserService};
+use crate::users::{PasswordChange, User, UserService};
 use crate::{ApiError, AppContext, throttle};
 
 /// How long a reset link stays valid.
@@ -38,12 +38,9 @@ fn to_base36(mut n: u64) -> String {
 }
 
 fn signature(ctx: &AppContext, user: &User, expires: u64) -> String {
-    let msg = format!(
-        "reset\u{0}{}\u{0}{}\u{0}{}",
-        user.id,
-        expires,
-        user.password_hash.as_deref().unwrap_or("")
-    );
+    let email = user.email.as_deref().unwrap_or("").to_lowercase();
+    let password = user.password_hash.as_deref().unwrap_or("");
+    let msg = format!("reset\0{}\0{expires}\0{email}\0{password}", user.id);
     axiom_crypto::hash::hmac_sha3_256_hex(&signing_key(ctx), msg.as_bytes())
 }
 
@@ -76,6 +73,9 @@ fn invalid_link() -> ApiError {
 
 /// The account a token belongs to, if the token is valid.
 pub async fn check(ctx: &AppContext, user_id: &str, token: &str) -> Result<User, ApiError> {
+    if !enabled(ctx) {
+        return Err(invalid_link());
+    }
     let id = Uuid::parse_str(user_id.trim()).map_err(|_| invalid_link())?;
     let user = UserService::get(ctx, id)
         .await?
@@ -100,16 +100,20 @@ pub async fn reset(
     password: &str,
 ) -> Result<(), ApiError> {
     let user = check(ctx, user_id, token).await?;
-    UserService::set_password(ctx, &user, password, false, None, None).await?;
-    Ok(())
+    // Whoever reads the emails of somebody gets no new tries for their second factor.
+    UserService::set_password(ctx, &user, PasswordChange::to(password)).await
 }
 
-/// Whether the forgot-password flow can work: enabled, password sign-in on, a mail server
-/// and a real host name for the link.
+fn enabled(ctx: &AppContext) -> bool {
+    ctx.config.get_bool("FORGOT_PASSWORD_ENABLED") && ctx.config.get_bool("LOCAL_USER_AUTH_ENABLED")
+}
+
+/// Whether the forgot-password flow can work: enabled, password sign-in on, a mail server with
+/// a sender, and a real host name for the link.
 pub fn available(ctx: &AppContext) -> bool {
-    ctx.config.get_bool("FORGOT_PASSWORD_ENABLED")
-        && ctx.config.get_bool("LOCAL_USER_AUTH_ENABLED")
+    enabled(ctx)
         && ctx.settings.email.host.is_some()
+        && crate::mail::sender(ctx).is_ok()
         && public_host(ctx).is_some()
 }
 
@@ -130,8 +134,8 @@ pub fn public_host(ctx: &AppContext) -> Option<String> {
 }
 
 /// Handle a forgot-password request. Always answers the same way whether or not an account
-/// exists; mails are sent in the background.
-pub async fn request(ctx: &AppContext, email: &str) -> Result<(), ApiError> {
+/// exists; mails are sent in the background. `client` is the address of whoever asks.
+pub async fn request(ctx: &AppContext, email: &str, client: &str) -> Result<(), ApiError> {
     if !ctx.config.get_bool("FORGOT_PASSWORD_ENABLED") {
         return Err(ApiError::permission_denied(
             "Password reset by email is disabled on this instance.",
@@ -141,6 +145,7 @@ pub async fn request(ctx: &AppContext, email: &str) -> Result<(), ApiError> {
     if email.is_empty() || !email.contains('@') {
         return Err(ApiError::field("email", "Enter a valid email address."));
     }
+    throttle::attempt(ctx, &throttle::RESET_CLIENT, &throttle::client(client)).await?;
     throttle::attempt(ctx, &throttle::RESET_EMAIL, email).await?;
     if !available(ctx) {
         tracing::warn!(

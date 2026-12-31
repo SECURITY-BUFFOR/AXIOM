@@ -193,6 +193,40 @@ pub async fn create_user(ctx: &AppContext, superuser: bool) -> (String, String) 
     (username, password)
 }
 
+/// A request whose body has not arrived yet, although the server works on it already.
+pub struct Held {
+    rest: tokio::sync::oneshot::Sender<axum::body::Bytes>,
+    answer: tokio::task::JoinHandle<http::Response<Body>>,
+}
+
+impl Held {
+    pub async fn send(ctx: &AppContext, client: &Client, method: Method, path: &str) -> Self {
+        let (begins, begun) = tokio::sync::oneshot::channel();
+        let (rest, comes) = tokio::sync::oneshot::channel();
+        let body = Body::from_stream(futures_util::stream::once(async move {
+            // Whoever reads it has looked at the session before.
+            let _ = begins.send(());
+            comes.await.map_err(std::io::Error::other)
+        }));
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, cookie_header(&client.cookies))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .unwrap();
+        let router = axiom_http::build_router(ctx.clone());
+        let answer = tokio::spawn(async move { router.oneshot(request).await.unwrap() });
+        begun.await.unwrap();
+        Self { rest, answer }
+    }
+
+    pub async fn finish(self, body: Value) -> http::Response<Body> {
+        self.rest.send(body.to_string().into()).unwrap();
+        self.answer.await.unwrap()
+    }
+}
+
 // ---- websocket helpers ----
 
 use std::net::SocketAddr;
@@ -289,6 +323,25 @@ pub async fn login(ctx: &AppContext, username: &str, password: &str) -> Client {
             json!({"username": username, "password": password}),
         )
         .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    c
+}
+
+/// Signed in and confirmed the identity a moment ago (a second sign-in in the session).
+pub async fn confirmed(ctx: &AppContext, username: &str, password: &str) -> Client {
+    let mut c = login(ctx, username, password).await;
+    let account = json!({"username": username, "password": password});
+    let (status, body) = c.post("/api/v1/auth/login/", account).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    c
+}
+
+/// A new administrator with admin mode on.
+pub async fn admin_mode(ctx: &AppContext) -> Client {
+    let (name, password) = create_user(ctx, true).await;
+    let mut c = confirmed(ctx, &name, &password).await;
+    let enable = "/api/v1/pentestusers/self/admin/enable/";
+    let (status, body) = c.post(enable, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     c
 }

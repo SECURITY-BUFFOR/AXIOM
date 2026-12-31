@@ -4,7 +4,7 @@ use axiom_core::AppContext;
 use axiom_core::pagination::PageRequest;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, HeaderName, header};
 
 use crate::error::HttpError;
 
@@ -48,20 +48,18 @@ impl<S: Send + Sync> FromRequestParts<S> for QueryParams {
     }
 }
 
+/// Under which name, and which port, this request reached the server. A reverse proxy says it in a
+/// header of its own if the operator said so.
+pub fn host<'a>(ctx: &AppContext, headers: &'a HeaderMap) -> Option<&'a str> {
+    let text = |name: HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
+    let forwarded = HeaderName::from_static("x-forwarded-host");
+    let forwarded = ctx.settings.use_x_forwarded_host.then(|| text(forwarded));
+    forwarded.flatten().or_else(|| text(header::HOST))
+}
+
 /// `scheme://host` of the current request, honouring the reverse-proxy headers the operator enabled.
 pub fn base_url(ctx: &AppContext, headers: &HeaderMap) -> String {
-    let forwarded_host = ctx
-        .settings
-        .use_x_forwarded_host
-        .then(|| {
-            headers
-                .get("x-forwarded-host")
-                .and_then(|v| v.to_str().ok())
-        })
-        .flatten();
-    let host = forwarded_host
-        .or_else(|| headers.get(header::HOST).and_then(|v| v.to_str().ok()))
-        .unwrap_or("localhost");
+    let host = host(ctx, headers).unwrap_or("localhost");
     let proto = headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
@@ -78,18 +76,4 @@ pub fn base_url(ctx: &AppContext, headers: &HeaderMap) -> String {
         }
     };
     format!("{scheme}://{host}")
-}
-
-/// Absolute URL of the current request (for pagination links).
-pub fn request_url(ctx: &AppContext, headers: &HeaderMap, uri: &axum::http::Uri) -> String {
-    let mut out = base_url(ctx, headers);
-    out.push_str(uri.path());
-    if !out.ends_with('/') {
-        out.push('/');
-    }
-    if let Some(q) = uri.query() {
-        out.push('?');
-        out.push_str(q);
-    }
-    out
 }

@@ -2,7 +2,7 @@
 
 use axiom_core::AppContext;
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
 use base64::Engine;
@@ -23,7 +23,8 @@ pub async fn security_headers_middleware(
     req.extensions_mut().insert(CspNonce(nonce.clone()));
     let path = req.uri().path().to_string();
     let mut res = next.run(req).await;
-    let success = res.status().is_success();
+    // What a browser hears about a file that did not change replaces what it knew before.
+    let success = res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED;
     let h = res.headers_mut();
 
     let csp = format!(

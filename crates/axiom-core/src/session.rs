@@ -73,11 +73,6 @@ impl SessionData {
         v
     }
 
-    pub fn cycle_key(&mut self) {
-        self.cycle = true;
-        self.modified = true;
-    }
-
     /// Drop all data and start a fresh key (Django `flush`).
     pub fn flush(&mut self) {
         self.data.clear();
@@ -98,14 +93,6 @@ impl SessionData {
 
     pub fn admin_enabled(&self) -> bool {
         self.get_bool(ADMIN_ENABLED_KEY)
-    }
-
-    pub fn login_time(&self) -> Option<DateTime<Utc>> {
-        self.get_object(AUTHENTICATION_INFO_KEY)
-            .get("login_time")
-            .and_then(Value::as_str)
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|d| d.with_timezone(&Utc))
     }
 
     pub fn reauth_time(&self) -> Option<DateTime<Utc>> {

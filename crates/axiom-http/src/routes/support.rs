@@ -9,7 +9,6 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::error::ApiResult;
 use crate::extract::AuthUser;
 use crate::session::Session;
 
@@ -41,10 +40,18 @@ pub fn object(body: Value) -> Result<serde_json::Map<String, Value>, ApiError> {
     }
 }
 
+/// The database can store every character but this one.
+fn text(key: &str, s: &str) -> Result<String, ApiError> {
+    if s.contains('\0') {
+        return Err(ApiError::field(key, "Null characters are not allowed."));
+    }
+    Ok(s.to_string())
+}
+
 /// A required text field.
 pub fn required_str(body: &Value, key: &str) -> Result<String, ApiError> {
     match body.get(key) {
-        Some(Value::String(s)) => Ok(s.clone()),
+        Some(Value::String(s)) => text(key, s),
         None | Some(Value::Null) => Err(ApiError::field(key, "This field is required.")),
         Some(_) => Err(ApiError::field(key, "Not a valid string.")),
     }
@@ -53,7 +60,7 @@ pub fn required_str(body: &Value, key: &str) -> Result<String, ApiError> {
 /// An optional text field.
 pub fn optional_str(body: &Value, key: &str) -> Result<Option<String>, ApiError> {
     match body.get(key) {
-        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(Value::String(s)) => text(key, s).map(Some),
         None | Some(Value::Null) => Ok(None),
         Some(_) => Err(ApiError::field(key, "Not a valid string.")),
     }
@@ -74,10 +81,6 @@ pub fn created(v: Value) -> Response {
 
 pub fn no_content() -> Response {
     StatusCode::NO_CONTENT.into_response()
-}
-
-pub fn ok(v: Value) -> ApiResult<Json<Value>> {
-    Ok(Json(v))
 }
 
 /// `{next, previous, results}` with absolute URLs for the neighbouring pages.
@@ -119,15 +122,6 @@ pub fn paginated(
 /// Absolute-URL builder for the current request.
 pub fn links(ctx: &AppContext, headers: &HeaderMap) -> axiom_core::domain::Links {
     axiom_core::domain::Links::new(crate::query::base_url(ctx, headers))
-}
-
-/// `501 Not Implemented` for endpoints that come with a later part of the rewrite.
-pub fn not_available() -> Response {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({"detail": "Not available in this build yet.", "code": "not_implemented"})),
-    )
-        .into_response()
 }
 
 /// For changes to how the caller signs in: they need the browser session (not an API token) and

@@ -1,5 +1,8 @@
 //! Request extractors: authenticated user (session or bearer token) and JSON bodies with API-style errors.
 
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Once;
+
 use axiom_core::users::{User, UserService};
 use axiom_core::{ApiError, AppContext};
 use axiom_db::api_tokens::ApiTokenRow;
@@ -157,12 +160,12 @@ impl FromRequestParts<AppContext> for ClientAddr {
                     .flat_map(|v| v.split(','))
                     .map(str::trim)
                     .rfind(|v| !v.is_empty())
-                    .and_then(|v| v.parse::<std::net::IpAddr>().ok())
+                    .and_then(forwarded_for)
             })
             .flatten();
         let peer = parts
             .extensions
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .get::<axum::extract::ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip());
         Ok(ClientAddr(
             forwarded
@@ -171,6 +174,24 @@ impl FromRequestParts<AppContext> for ClientAddr {
                 .unwrap_or_else(|| "unknown".into()),
         ))
     }
+}
+
+/// The address in an entry of `X-Forwarded-For`. Some proxies add the port, or brackets.
+fn forwarded_for(entry: &str) -> Option<IpAddr> {
+    static UNKNOWN: Once = Once::new();
+    let bare = entry.trim_start_matches('[').trim_end_matches(']');
+    let address = bare.parse().ok();
+    let address = address.or_else(|| Some(entry.parse::<SocketAddr>().ok()?.ip()));
+    if address.is_none() {
+        // The proxy would say the same in every request.
+        UNKNOWN.call_once(|| {
+            tracing::warn!(
+                "X-Forwarded-For has “{entry}”, which is no address: everybody behind the proxy \
+                 counts as one"
+            );
+        });
+    }
+    address
 }
 
 /// JSON body extractor that reports malformed input with the API error envelope.

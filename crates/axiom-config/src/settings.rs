@@ -424,7 +424,10 @@ impl Settings {
 
     /// Host header allowed? Supports exact names and leading-dot wildcards (`.example.com`).
     pub fn host_allowed(&self, host: &str) -> bool {
-        let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+        // The address of IPv6 has colons of its own: `[::1]:8000`.
+        let end = host.find(']').map_or(0, |at| at + 1);
+        let end = host[end..].find(':').map_or(host.len(), |at| end + at);
+        let host = host[..end].to_ascii_lowercase();
         self.allowed_hosts.iter().any(|h| {
             let h = h.to_ascii_lowercase();
             h == "*" || h == host || (h.starts_with('.') && (host.ends_with(&h) || host == h[1..]))

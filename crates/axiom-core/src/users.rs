@@ -243,32 +243,6 @@ impl User {
         v
     }
 
-    fn profile(&self) -> Profile {
-        Profile {
-            username: self.username.clone(),
-            email: self.email.clone(),
-            title_before: self.title_before.clone(),
-            first_name: self.first_name.clone(),
-            middle_name: self.middle_name.clone(),
-            last_name: self.last_name.clone(),
-            title_after: self.title_after.clone(),
-            phone: self.phone.clone(),
-            mobile: self.mobile.clone(),
-            color: self.color.clone(),
-            is_active: self.is_active,
-            is_superuser: self.is_superuser,
-            is_project_admin: self.is_project_admin,
-            is_user_manager: self.is_user_manager,
-            is_designer: self.is_designer,
-            is_template_editor: self.is_template_editor,
-            is_guest: self.is_guest,
-            is_system_user: self.is_system_user,
-            is_global_archiver: self.is_global_archiver,
-            must_change_password: self.must_change_password,
-            local_login_allowed: self.can_login_local,
-        }
-    }
-
     /// Values a new password must not resemble.
     pub fn password_context(&self) -> Vec<&str> {
         let mut v = vec![self.username.as_str()];
@@ -413,12 +387,14 @@ fn clean_opt(v: Option<String>) -> Option<String> {
     v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-fn check_username(name: &str) -> Result<String, ApiError> {
+pub(crate) const MAX_USERNAME: usize = 150;
+
+pub(crate) fn check_username(name: &str) -> Result<String, ApiError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(ApiError::field("username", "This field may not be blank."));
     }
-    if name.chars().count() > 150 {
+    if name.chars().count() > MAX_USERNAME {
         return Err(ApiError::field(
             "username",
             "Usernames can have at most 150 characters.",
@@ -464,8 +440,35 @@ fn check_email(e: Option<String>) -> Result<Option<String>, ApiError> {
 #[derive(Clone, Debug, Default)]
 pub struct ListQuery {
     pub search: Option<String>,
+    /// Only for those who may see the email addresses.
+    pub search_email: bool,
     pub ordering: Option<String>,
     pub is_active: Option<bool>,
+}
+
+/// A new password for an account.
+#[derive(Clone, Copy, Debug)]
+pub struct PasswordChange<'a> {
+    pub password: &'a str,
+    /// Another one must be chosen at the next sign-in.
+    pub must_change: bool,
+    /// Gives new tries for the second factor to an account that is locked.
+    pub unlock: bool,
+    /// Lookup digest of the session that made the change. It goes on.
+    pub keep_session: Option<&'a [u8]>,
+    pub actor: Option<&'a User>,
+}
+
+impl<'a> PasswordChange<'a> {
+    pub fn to(password: &'a str) -> Self {
+        Self {
+            password,
+            must_change: false,
+            unlock: false,
+            keep_session: None,
+            actor: None,
+        }
+    }
 }
 
 pub struct UserService;
@@ -554,56 +557,49 @@ impl UserService {
 
     /// Apply a patch. Permission checks are the caller's job; this validates values.
     pub async fn update(ctx: &AppContext, user: &User, patch: UserPatch) -> Result<User, ApiError> {
-        let mut p = user.profile();
-        if let Some(u) = patch.username {
-            let u = check_username(&u)?;
-            if !u.eq_ignore_ascii_case(&user.username)
-                && axiom_db::users::username_taken(&ctx.db.pool, &u, Some(user.id)).await?
-            {
-                return Err(ApiError::field(
-                    "username",
-                    "A user with that username already exists.",
-                ));
-            }
-            p.username = u;
+        let username = patch.username.as_deref().map(check_username).transpose()?;
+        if let Some(u) = &username
+            && !u.eq_ignore_ascii_case(&user.username)
+            && axiom_db::users::username_taken(&ctx.db.pool, u, Some(user.id)).await?
+        {
+            return Err(ApiError::field(
+                "username",
+                "A user with that username already exists.",
+            ));
         }
-        if let Some(e) = patch.email {
-            p.email = check_email(e)?;
-        }
-        let set = |field: &mut Option<String>, v: Option<Option<String>>| {
-            if let Some(v) = v {
-                *field = clean_opt(v);
+        let email = patch.email.map(check_email).transpose()?;
+        let color = patch.color.as_deref().map(check_color).transpose()?;
+        // `user` may be out of date by now, so only what the patch names is written.
+        let apply = |p: &mut Profile| {
+            fn set<T>(field: &mut T, value: Option<T>) {
+                if let Some(value) = value {
+                    *field = value;
+                }
             }
+            set(&mut p.username, username);
+            set(&mut p.email, email);
+            set(&mut p.color, color);
+            set(&mut p.title_before, patch.title_before.map(clean_opt));
+            set(&mut p.first_name, patch.first_name.map(clean_opt));
+            set(&mut p.middle_name, patch.middle_name.map(clean_opt));
+            set(&mut p.last_name, patch.last_name.map(clean_opt));
+            set(&mut p.title_after, patch.title_after.map(clean_opt));
+            set(&mut p.phone, patch.phone.map(clean_opt));
+            set(&mut p.mobile, patch.mobile.map(clean_opt));
+            set(&mut p.is_active, patch.is_active);
+            set(&mut p.is_superuser, patch.is_superuser);
+            set(&mut p.is_project_admin, patch.is_project_admin);
+            set(&mut p.is_user_manager, patch.is_user_manager);
+            set(&mut p.is_designer, patch.is_designer);
+            set(&mut p.is_template_editor, patch.is_template_editor);
+            set(&mut p.is_guest, patch.is_guest);
+            set(&mut p.is_system_user, patch.is_system_user);
+            set(&mut p.is_global_archiver, patch.is_global_archiver);
+            set(&mut p.must_change_password, patch.must_change_password);
+            set(&mut p.local_login_allowed, patch.can_login_local);
         };
-        set(&mut p.title_before, patch.title_before);
-        set(&mut p.first_name, patch.first_name);
-        set(&mut p.middle_name, patch.middle_name);
-        set(&mut p.last_name, patch.last_name);
-        set(&mut p.title_after, patch.title_after);
-        set(&mut p.phone, patch.phone);
-        set(&mut p.mobile, patch.mobile);
-        if let Some(c) = patch.color {
-            p.color = check_color(&c)?;
-        }
-        let flags = [
-            (&mut p.is_active, patch.is_active),
-            (&mut p.is_superuser, patch.is_superuser),
-            (&mut p.is_project_admin, patch.is_project_admin),
-            (&mut p.is_user_manager, patch.is_user_manager),
-            (&mut p.is_designer, patch.is_designer),
-            (&mut p.is_template_editor, patch.is_template_editor),
-            (&mut p.is_guest, patch.is_guest),
-            (&mut p.is_system_user, patch.is_system_user),
-            (&mut p.is_global_archiver, patch.is_global_archiver),
-            (&mut p.must_change_password, patch.must_change_password),
-            (&mut p.local_login_allowed, patch.can_login_local),
-        ];
-        for (field, v) in flags {
-            if let Some(v) = v {
-                *field = v;
-            }
-        }
-        let row = axiom_db::users::save(&ctx.db.pool, user.id, &p)
+        let ways = crate::sso::ways(ctx);
+        let row = axiom_db::users::change(&ctx.db.pool, user.id, &ways, apply)
             .await
             .map_err(|e| {
                 if e.is_unique_violation() {
@@ -616,24 +612,25 @@ impl UserService {
         Ok(User::from(row))
     }
 
-    /// Set a new password after checking the password rules. Ends every session of the user
-    /// except `keep_session` (lookup digest of the session that made the change).
+    /// Set a new password after checking the password rules. Ends every other session of the user.
     pub async fn set_password(
         ctx: &AppContext,
         user: &User,
-        password: &str,
-        must_change: bool,
-        keep_session: Option<&[u8]>,
-        actor: Option<&User>,
+        new: PasswordChange<'_>,
     ) -> Result<(), ApiError> {
-        crate::password::validate(password, &user.password_context(), "password")?;
-        let hash = crate::password::hash_async(password.to_string()).await?;
-        axiom_db::users::set_password(&ctx.db.pool, user.id, Some(&hash), must_change).await?;
-        axiom_db::sessions::remove_for_user(&ctx.db.pool, user.id, keep_session).await?;
+        crate::password::validate(new.password, &user.password_context(), "password")?;
+        let hash = crate::password::hash_async(new.password.to_string()).await?;
+        let stored = axiom_db::users::NewPassword {
+            hash: &hash,
+            must_change: new.must_change,
+            unlock: new.unlock,
+            keep_session: new.keep_session,
+        };
+        axiom_db::users::set_password(&ctx.db.pool, user.id, stored).await?;
         audit::record(
             ctx,
             Event::PasswordChanged,
-            actor,
+            new.actor,
             Some(Subject::user(user)),
             json!({}),
         )
@@ -661,9 +658,9 @@ impl UserService {
         };
         let filter = axiom_db::users::Filter {
             search: query.search.clone(),
+            search_email: query.search_email,
             only,
             is_active: query.is_active,
-            include_system_users: true,
             order,
         };
         let rows = axiom_db::users::list(&ctx.db.pool, &filter, page.offset, page.limit).await?;
@@ -680,26 +677,18 @@ impl UserService {
             .contains(&target.id))
     }
 
-    /// Delete an account. Refused for the acting user itself, for the last active superuser
-    /// and for holders of archive key parts.
+    /// Delete an account. Refused for the acting user itself, for the last superuser who can sign
+    /// in and for holders of archive key parts.
     pub async fn delete(ctx: &AppContext, target: &User, actor: &User) -> Result<(), ApiError> {
         if target.id == actor.id {
             return Err(ApiError::bad_request("You cannot delete your own account."));
-        }
-        if target.is_superuser
-            && target.is_active
-            && axiom_db::users::other_active_superusers(&ctx.db.pool, target.id).await? == 0
-        {
-            return Err(ApiError::bad_request(
-                "The last active superuser cannot be deleted.",
-            ));
         }
         if axiom_db::users::holds_archive_key_parts(&ctx.db.pool, target.id).await? {
             return Err(ApiError::bad_request(
                 "This user holds key parts of archived projects and cannot be deleted. Restore or delete those archives first.",
             ));
         }
-        match axiom_db::users::delete(&ctx.db.pool, target.id).await {
+        match axiom_db::users::delete(&ctx.db.pool, target.id, &crate::sso::ways(ctx)).await {
             Ok(true) => {}
             Ok(false) => return Err(ApiError::not_found()),
             Err(e) if e.is_foreign_key_violation() => {
@@ -880,7 +869,13 @@ impl UserService {
         if !actor.can_manage(target, admin_enabled) {
             return Err(ApiError::denied());
         }
-        Self::set_password(ctx, target, password, must_change, None, Some(actor)).await?;
+        let new = PasswordChange {
+            must_change,
+            unlock: true,
+            actor: Some(actor),
+            ..PasswordChange::to(password)
+        };
+        Self::set_password(ctx, target, new).await?;
         Self::get(ctx, target.id)
             .await?
             .ok_or_else(ApiError::not_found)

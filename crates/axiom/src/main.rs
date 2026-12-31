@@ -3,7 +3,7 @@
 use anyhow::{Context, bail};
 use axiom_config::Settings;
 use axiom_core::AppContext;
-use axiom_core::users::{CreateUserInput, UserService};
+use axiom_core::users::{CreateUserInput, PasswordChange, UserService};
 use base64::Engine;
 use clap::{Parser, Subcommand};
 
@@ -266,10 +266,13 @@ async fn main() -> anyhow::Result<()> {
                         .map_err(|e| anyhow::anyhow!("{}", e.body))?
                         .context("user not found")?;
                     let password = read_password(password)?;
-                    UserService::set_password(&ctx, &user, &password, false, None, None)
+                    let new = PasswordChange {
+                        unlock: true,
+                        ..PasswordChange::to(&password)
+                    };
+                    UserService::set_password(&ctx, &user, new)
                         .await
                         .map_err(|e| anyhow::anyhow!("{}", e.body))?;
-                    // A new password also unlocks an account locked by wrong second-factor codes.
                     println!("password updated for {}", user.username);
                     Ok(())
                 }

@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use cookie::{Cookie, SameSite};
 
 use crate::error::HttpError;
+use crate::query::host;
 use crate::session::{cookie_value, set_cookie};
 
 pub const CSRF_COOKIE: &str = "csrftoken";
@@ -57,10 +58,6 @@ fn needs_check(req: &Request) -> bool {
     ) && *req.method() == Method::POST
 }
 
-fn origin_allowed(ctx: &AppContext, req: &Request) -> bool {
-    origin_header_allowed(ctx, req.headers())
-}
-
 /// Same-origin check on the `Origin` header (absent header passes; browsers always send it on
 /// cross-origin requests and websocket handshakes).
 pub fn origin_header_allowed(ctx: &AppContext, headers: &http::HeaderMap) -> bool {
@@ -70,27 +67,20 @@ pub fn origin_header_allowed(ctx: &AppContext, headers: &http::HeaderMap) -> boo
     if origin == "null" {
         return false;
     }
+    let Some((_, from)) = origin.split_once("://") else {
+        return false;
+    };
     if ctx.settings.allowed_hosts_wildcard() {
-        // Same-origin check against the Host header.
-        let host = headers
-            .get(header::HOST)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        return origin
-            .split("://")
-            .nth(1)
-            .is_some_and(|h| h.eq_ignore_ascii_case(host));
+        // Then it must be the name under which this request came.
+        return host(ctx, headers).is_some_and(|host| from.eq_ignore_ascii_case(host));
     }
-    origin
-        .split("://")
-        .nth(1)
-        .is_some_and(|h| ctx.settings.host_allowed(h))
+    ctx.settings.host_allowed(from)
 }
 
 pub async fn csrf_middleware(State(ctx): State<AppContext>, req: Request, next: Next) -> Response {
     let cookie = cookie_value(req.headers(), CSRF_COOKIE);
     if needs_check(&req) {
-        if !origin_allowed(&ctx, &req) {
+        if !origin_header_allowed(&ctx, req.headers()) {
             return HttpError(ApiError::permission_denied(
                 "CSRF Failed: Origin checking failed.",
             ))

@@ -97,7 +97,7 @@ pub async fn delete(
     let row = axiom_db::identities::get(&ctx.db.pool, owner.id, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    axiom_db::identities::delete(&ctx.db.pool, owner.id, id).await?;
+    axiom_db::identities::delete(&ctx.db.pool, owner.id, id, &crate::sso::ways(ctx)).await?;
     audit::record(
         ctx,
         Event::IdentityUnlinked,

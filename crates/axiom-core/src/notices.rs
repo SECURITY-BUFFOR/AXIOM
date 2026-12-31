@@ -185,7 +185,6 @@ async fn active_users(ctx: &AppContext) -> Result<Vec<User>, ApiError> {
         &ctx.db.pool,
         &axiom_db::users::Filter {
             is_active: Some(true),
-            include_system_users: true,
             ..Default::default()
         },
         0,

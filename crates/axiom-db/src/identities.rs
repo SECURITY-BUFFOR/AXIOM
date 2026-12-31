@@ -5,6 +5,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::DbResult;
+use crate::users::{Guarded, SignInWays};
 
 #[derive(Clone, Debug, FromRow)]
 pub struct IdentityRow {
@@ -41,13 +42,16 @@ pub async fn find(
     provider: &str,
     identifier: &str,
 ) -> DbResult<Option<IdentityRow>> {
-    Ok(sqlx::query_as(
+    let found: Option<IdentityRow> = sqlx::query_as(
         "SELECT * FROM auth_identities WHERE provider = $1 AND lower(identifier) = lower($2)",
     )
     .bind(provider)
     .bind(identifier)
     .fetch_optional(pool)
-    .await?)
+    .await?;
+    // The database can take two letters for the same that are not.
+    let same = |r: &IdentityRow| r.identifier.to_lowercase() == identifier.to_lowercase();
+    Ok(found.filter(same))
 }
 
 /// Insert; a duplicate (provider, identifier) is reported as a unique violation.
@@ -68,14 +72,17 @@ pub async fn insert(
     .await?)
 }
 
-pub async fn delete(pool: &PgPool, user_id: Uuid, id: Uuid) -> DbResult<bool> {
-    Ok(
-        sqlx::query("DELETE FROM auth_identities WHERE user_id = $1 AND id = $2")
-            .bind(user_id)
-            .bind(id)
-            .execute(pool)
-            .await?
-            .rows_affected()
-            > 0,
-    )
+/// Refused with [`crate::DbError::LastSuperuser`] when no superuser could sign in
+/// afterwards.
+pub async fn delete(pool: &PgPool, user_id: Uuid, id: Uuid, ways: &SignInWays) -> DbResult<bool> {
+    let mut change = Guarded::begin(pool, ways).await?;
+    let deleted = sqlx::query("DELETE FROM auth_identities WHERE user_id = $1 AND id = $2")
+        .bind(user_id)
+        .bind(id)
+        .execute(&mut *change.tx)
+        .await?
+        .rows_affected()
+        > 0;
+    change.commit().await?;
+    Ok(deleted)
 }

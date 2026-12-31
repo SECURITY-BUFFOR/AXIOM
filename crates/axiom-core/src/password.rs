@@ -6,12 +6,14 @@
 //! migrated from other installations) are accepted and replaced by an Argon2id hash after the
 //! next successful sign-in ([`Check::needs_rehash`]).
 
+use std::num::NonZero;
 use std::sync::LazyLock;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine;
 use sha2::Sha256;
+use tokio::sync::Semaphore;
 
 use crate::ApiError;
 
@@ -133,16 +135,36 @@ pub fn verify_dummy(password: &str) {
     let _ = verify(password, &DUMMY);
 }
 
-/// [`hash`] on the blocking thread pool.
-pub async fn hash_async(password: String) -> Result<String, ApiError> {
-    tokio::task::spawn_blocking(move || hash(&password))
+/// Each check needs a processor and [`MEMORY_KIB`], and anybody can ask for one without signing
+/// in. More at once would not be faster.
+static AT_ONCE: LazyLock<Semaphore> = LazyLock::new(|| {
+    let processors = std::thread::available_parallelism().map_or(1, NonZero::get);
+    Semaphore::new(processors)
+});
+
+/// Works on a password on the blocking thread pool when it is its turn.
+async fn in_turn<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    let turn = AT_ONCE.acquire().await.map_err(ApiError::internal)?;
+    // The turn is over when the work is, also if nobody waits for it any more.
+    let work = move || {
+        let _turn = turn;
+        work()
+    };
+    tokio::task::spawn_blocking(work)
         .await
         .map_err(ApiError::internal)
 }
 
+/// [`hash`] on the blocking thread pool.
+pub async fn hash_async(password: String) -> Result<String, ApiError> {
+    in_turn(move || hash(&password)).await
+}
+
 /// [`verify`] on the blocking thread pool; `None` as stored hash runs a dummy check.
 pub async fn verify_async(password: String, stored: Option<String>) -> Result<Check, ApiError> {
-    tokio::task::spawn_blocking(move || match stored {
+    in_turn(move || match stored {
         Some(s) => verify(&password, &s),
         None => {
             verify_dummy(&password);
@@ -150,7 +172,6 @@ pub async fn verify_async(password: String, stored: Option<String>) -> Result<Ch
         }
     })
     .await
-    .map_err(ApiError::internal)
 }
 
 /// Very common passwords that are refused outright.
@@ -281,6 +302,33 @@ mod tests {
         assert!(!verify("other", &stored).valid);
         assert!(!verify("legacy-pass", "pbkdf2_sha256$x$y$z").valid);
         assert!(!verify("legacy-pass", "!unusable").valid);
+    }
+
+    /// Each check takes 19 MiB, and everything that reads a file waits for the same threads.
+    #[test]
+    fn many_checks_leave_room_for_other_work() {
+        let processors = std::thread::available_parallelism().map_or(1, usize::from);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .max_blocking_threads(processors + 2)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            const ALL: usize = 300;
+            let mut checks = tokio::task::JoinSet::new();
+            for _ in 0..ALL {
+                checks.spawn(verify_async("wrong".into(), None));
+            }
+            // All of them have begun to wait.
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
+            let mut done = 0;
+            while checks.try_join_next().is_some() {
+                done += 1;
+            }
+            assert!(done < ALL / 2, "{done}");
+            checks.join_all().await;
+        });
     }
 
     #[test]

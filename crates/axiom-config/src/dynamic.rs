@@ -447,6 +447,12 @@ impl Configuration {
         }
     }
 
+    /// The value when nothing is set.
+    pub fn default_value(&self, id: &str) -> Value {
+        let state = self.read();
+        state.get(id).map_or(Value::Null, |s| s.default_value())
+    }
+
     /// A `json` setting as a JSON value: text is parsed, other values are returned as they
     /// are. `None` when unset, empty or not valid JSON.
     pub fn get_json(&self, id: &str) -> Option<Value> {

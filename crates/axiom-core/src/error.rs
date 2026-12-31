@@ -113,6 +113,9 @@ impl From<axiom_db::DbError> for ApiError {
                 tracing::error!("stored data cannot be decrypted: {c}");
                 Self::new(500, c.to_string(), "crypto")
             }
+            axiom_db::DbError::LastSuperuser => Self::bad_request(
+                "This is the last superuser who can sign in. Make someone else a superuser first.",
+            ),
             other => Self::internal(other),
         }
     }

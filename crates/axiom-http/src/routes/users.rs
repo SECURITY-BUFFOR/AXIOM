@@ -1,7 +1,7 @@
 //! Accounts: the signed-in user (`/pentestusers/self/…`) and user administration
 //! (`/pentestusers/`, `/pentestusers/{id}/…`).
 
-use axiom_core::users::{ListQuery, UserPatch, UserService};
+use axiom_core::users::{ListQuery, PasswordChange, UserPatch, UserService};
 use axiom_core::{ApiError, AppContext, login};
 use axum::Json;
 use axum::extract::{Path, State};
@@ -51,15 +51,12 @@ pub async fn change_password(
     login::require_recent_auth(&ctx, &s)?;
     let keep = s.key.as_deref().map(|k| key_hash(&ctx, k));
     drop(s);
-    UserService::set_password(
-        &ctx,
-        &auth.user,
-        &password,
-        false,
-        keep.as_deref(),
-        Some(&auth.user),
-    )
-    .await?;
+    let new = PasswordChange {
+        keep_session: keep.as_deref(),
+        actor: Some(&auth.user),
+        ..PasswordChange::to(&password)
+    };
+    UserService::set_password(&ctx, &auth.user, new).await?;
     let user = UserService::get(&ctx, auth.user.id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -95,13 +92,14 @@ pub async fn list(
     headers: HeaderMap,
     uri: Uri,
 ) -> ApiResult<Json<Value>> {
+    let full = auth.user.can_manage_users(auth.admin_enabled);
     let query = ListQuery {
         search: q.get("search").map(str::to_string),
+        search_email: full,
         ordering: q.get("ordering").map(str::to_string),
         is_active: q.get_bool("is_active"),
     };
     let page = UserService::list(&ctx, &auth.user, &query, q.page()).await?;
-    let full = auth.user.can_manage_users(auth.admin_enabled);
     let page = page.map(|u| {
         if full || u.id == auth.user.id {
             u.json(false)
@@ -152,7 +150,7 @@ pub async fn update(
     if target.id == auth.user.id && patch.changes_sign_in(&target) {
         require_confirmed_identity(&ctx, &auth, &session).await?;
     }
-    let user = if target.id == auth.user.id && !auth.user.can_manage_users(auth.admin_enabled) {
+    let user = if target.id == auth.user.id && !auth.user.can_manage(&target, auth.admin_enabled) {
         UserService::update_self(&ctx, &target, patch).await?
     } else {
         UserService::admin_update(&ctx, &auth.user, auth.admin_enabled, &target, patch).await?
@@ -180,8 +178,10 @@ pub async fn reset_password(
 ) -> ApiResult<Json<Value>> {
     let target = path_user(&ctx, &auth, &id).await?;
     let password = required_str(&body, "password")?;
-    let must_change = optional_bool(&body, "must_change_password")?.unwrap_or(false);
-    if target.id == auth.user.id {
+    let own = target.id == auth.user.id;
+    // Otherwise two people would know it.
+    let must_change = optional_bool(&body, "must_change_password")?.unwrap_or(!own);
+    if own {
         // The same rule as for `change-password`.
         require_confirmed_identity(&ctx, &auth, &session).await?;
     }

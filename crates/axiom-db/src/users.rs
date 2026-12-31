@@ -1,10 +1,10 @@
 //! `users`: accounts, roles and sign-in bookkeeping.
 
 use chrono::{DateTime, Utc};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use crate::DbResult;
+use crate::{DbError, DbResult};
 
 /// One account, plus two facts derived from other tables (`has_mfa`, `has_identity`).
 #[derive(Clone, Debug, FromRow)]
@@ -191,9 +191,83 @@ pub async fn insert(
     Ok(get(pool, id).await?.expect("row just inserted"))
 }
 
-/// Write the profile columns of an existing account.
-pub async fn save(pool: &PgPool, id: Uuid, p: &Profile) -> DbResult<Option<UserRow>> {
-    let n = sqlx::query(
+/// `pg_advisory_xact_lock` number of [`Guarded`].
+const SUPERUSERS_LOCK: i64 = 0x4158_494F_4D00_0002;
+
+/// The ways to sign in that are switched on.
+#[derive(Clone, Debug, Default)]
+pub struct SignInWays {
+    pub passwords: bool,
+    /// Ids of the single sign-on providers.
+    pub providers: Vec<String>,
+}
+
+/// True when an active superuser can sign in by one of these ways.
+pub async fn superuser_can_sign_in(exec: impl PgExecutor<'_>, ways: &SignInWays) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.is_superuser AND u.is_active AND ( \
+           ($1 AND u.local_login_allowed AND u.password_hash IS NOT NULL) \
+           OR EXISTS (SELECT 1 FROM auth_identities i \
+                      WHERE i.user_id = u.id AND i.provider = ANY($2))))",
+    )
+    .bind(ways.passwords)
+    .bind(&ways.providers)
+    .fetch_one(exec)
+    .await?)
+}
+
+/// A change that could lock all superusers out. Such changes wait for each other, and
+/// [`Guarded::commit`] refuses one after which no superuser can sign in.
+pub(crate) struct Guarded<'a> {
+    pub tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    ways: &'a SignInWays,
+    /// Nothing is refused when nobody could sign in before either.
+    possible_before: bool,
+}
+
+impl<'a> Guarded<'a> {
+    pub async fn begin(pool: &PgPool, ways: &'a SignInWays) -> DbResult<Self> {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(SUPERUSERS_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        let possible_before = superuser_can_sign_in(&mut *tx, ways).await?;
+        Ok(Self {
+            tx,
+            ways,
+            possible_before,
+        })
+    }
+
+    pub async fn commit(mut self) -> DbResult<()> {
+        if self.possible_before && !superuser_can_sign_in(&mut *self.tx, self.ways).await? {
+            return Err(DbError::LastSuperuser);
+        }
+        Ok(self.tx.commit().await?)
+    }
+}
+
+/// Changes the profile columns of an existing account as it is now: what `apply` leaves alone
+/// keeps its value, also when it was changed a moment ago. Refused with
+/// [`DbError::LastSuperuser`] when no superuser could sign in afterwards.
+pub async fn change(
+    pool: &PgPool,
+    id: Uuid,
+    ways: &SignInWays,
+    apply: impl FnOnce(&mut Profile),
+) -> DbResult<Option<UserRow>> {
+    let mut change = Guarded::begin(pool, ways).await?;
+    let row: Option<UserRow> = sqlx::query_as(&format!("{SELECT} WHERE u.id = $1 FOR UPDATE OF u"))
+        .bind(id)
+        .fetch_optional(&mut *change.tx)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let mut p = Profile::from(&row);
+    apply(&mut p);
+    sqlx::query(
         "UPDATE users SET updated = now(), username = $2, email = $3, title_before = $4, \
            first_name = $5, middle_name = $6, last_name = $7, title_after = $8, phone = $9, \
            mobile = $10, color = $11, is_active = $12, is_superuser = $13, \
@@ -224,56 +298,72 @@ pub async fn save(pool: &PgPool, id: Uuid, p: &Profile) -> DbResult<Option<UserR
     .bind(p.is_global_archiver)
     .bind(p.must_change_password)
     .bind(p.local_login_allowed)
-    .execute(pool)
-    .await?
-    .rows_affected();
-    if n == 0 {
-        return Ok(None);
-    }
+    .execute(&mut *change.tx)
+    .await?;
+    change.commit().await?;
     get(pool, id).await
 }
 
-/// Replace the password (hash in hasher notation, `None` removes it) and set the flag that
-/// forces a change at the next sign-in. Also clears the second-factor failure counter.
-pub async fn set_password(
+/// A new password (hash in hasher notation).
+#[derive(Clone, Copy, Debug)]
+pub struct NewPassword<'a> {
+    pub hash: &'a str,
+    /// Another one must be chosen at the next sign-in.
+    pub must_change: bool,
+    /// Gives new tries for the second factor to an account that is locked.
+    pub unlock: bool,
+    /// Lookup digest of the only session that goes on.
+    pub keep_session: Option<&'a [u8]>,
+}
+
+/// Replaces the password and ends the sessions of the account.
+pub async fn set_password(pool: &PgPool, id: Uuid, new: NewPassword<'_>) -> DbResult<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE users SET password_hash = $2, must_change_password = $3, \
+           password_changed = now(), updated = now(), \
+           mfa_failures = CASE WHEN $4 THEN 0 ELSE mfa_failures END WHERE id = $1",
+    )
+    .bind(id)
+    .bind(new.hash)
+    .bind(new.must_change)
+    .bind(new.unlock)
+    .execute(&mut *tx)
+    .await?;
+    crate::sessions::remove_for_user(&mut *tx, id, new.keep_session).await?;
+    Ok(tx.commit().await?)
+}
+
+/// Store a re-hashed password without touching anything else (hash upgrades on sign-in). `false`
+/// when `old` is not the password any more.
+pub async fn replace_hash(pool: &PgPool, id: Uuid, old: &str, new: &str) -> DbResult<bool> {
+    let done =
+        sqlx::query("UPDATE users SET password_hash = $3 WHERE id = $1 AND password_hash = $2")
+            .bind(id)
+            .bind(old)
+            .bind(new)
+            .execute(pool)
+            .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Record a completed sign-in. Returns the previous `last_login`, or nothing when the password is
+/// not `password_hash` any more.
+pub async fn record_login(
     pool: &PgPool,
     id: Uuid,
     password_hash: Option<&str>,
-    must_change_password: bool,
-) -> DbResult<()> {
-    sqlx::query(
-        "UPDATE users SET password_hash = $2, must_change_password = $3, \
-           password_changed = now(), updated = now(), mfa_failures = 0 WHERE id = $1",
-    )
-    .bind(id)
-    .bind(password_hash)
-    .bind(must_change_password)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-/// Store a re-hashed password without touching anything else (hash upgrades on sign-in).
-pub async fn replace_hash(pool: &PgPool, id: Uuid, password_hash: &str) -> DbResult<()> {
-    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
-        .bind(id)
-        .bind(password_hash)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Record a completed sign-in. Returns the previous `last_login`.
-pub async fn record_login(pool: &PgPool, id: Uuid) -> DbResult<Option<DateTime<Utc>>> {
-    let prev: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+) -> DbResult<Option<Option<DateTime<Utc>>>> {
+    Ok(sqlx::query_scalar(
         "UPDATE users u SET last_login = now(), mfa_failures = 0 \
-         FROM (SELECT id, last_login FROM users WHERE id = $1 FOR UPDATE) old \
+         FROM (SELECT id, last_login FROM users \
+               WHERE id = $1 AND password_hash IS NOT DISTINCT FROM $2 FOR UPDATE) old \
          WHERE u.id = old.id RETURNING old.last_login",
     )
     .bind(id)
+    .bind(password_hash)
     .fetch_optional(pool)
-    .await?;
-    Ok(prev.flatten())
+    .await?)
 }
 
 /// Take one of the `max` tries for a second factor, in one step with the check that one is
@@ -298,23 +388,17 @@ pub async fn clear_mfa_failures(pool: &PgPool, id: Uuid) -> DbResult<()> {
     Ok(())
 }
 
-pub async fn delete(pool: &PgPool, id: Uuid) -> DbResult<bool> {
-    Ok(sqlx::query("DELETE FROM users WHERE id = $1")
+/// Refused with [`DbError::LastSuperuser`] when no superuser could sign in afterwards.
+pub async fn delete(pool: &PgPool, id: Uuid, ways: &SignInWays) -> DbResult<bool> {
+    let mut change = Guarded::begin(pool, ways).await?;
+    let deleted = sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *change.tx)
         .await?
         .rows_affected()
-        > 0)
-}
-
-/// Active superusers other than `except`.
-pub async fn other_active_superusers(pool: &PgPool, except: Uuid) -> DbResult<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM users WHERE is_superuser AND is_active AND id <> $1",
-    )
-    .bind(except)
-    .fetch_one(pool)
-    .await?)
+        > 0;
+    change.commit().await?;
+    Ok(deleted)
 }
 
 /// True when the user holds a part of an archive key (such users cannot be deleted).
@@ -388,12 +472,13 @@ impl Order {
 /// List filter.
 #[derive(Clone, Debug, Default)]
 pub struct Filter {
-    /// Words matched against username, names and email (all words must match).
+    /// Words matched against username and names (all words must match).
     pub search: Option<String>,
+    /// Also look for the words in the email addresses.
+    pub search_email: bool,
     /// Restrict to these ids.
     pub only: Option<Vec<Uuid>>,
     pub is_active: Option<bool>,
-    pub include_system_users: bool,
     pub order: Order,
 }
 
@@ -417,9 +502,8 @@ pub async fn list(pool: &PgPool, f: &Filter, offset: i64, limit: i64) -> DbResul
     let sql = format!(
         "{SELECT} WHERE ($1::uuid[] IS NULL OR u.id = ANY($1)) \
            AND ($2::boolean IS NULL OR u.is_active = $2) \
-           AND ($3 OR NOT u.is_system_user) \
            AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) w WHERE NOT ( \
-             lower(u.username) LIKE w OR lower(coalesce(u.email, '')) LIKE w \
+             lower(u.username) LIKE w OR ($3 AND lower(coalesce(u.email, '')) LIKE w) \
              OR lower(concat_ws(' ', u.title_before, u.first_name, u.middle_name, u.last_name, u.title_after)) LIKE w)) \
          ORDER BY {} OFFSET $5 LIMIT $6",
         f.order.sql()
@@ -427,7 +511,7 @@ pub async fn list(pool: &PgPool, f: &Filter, offset: i64, limit: i64) -> DbResul
     Ok(sqlx::query_as(&sql)
         .bind(f.only.as_deref())
         .bind(f.is_active)
-        .bind(f.include_system_users)
+        .bind(f.search_email)
         .bind(&words)
         .bind(offset)
         .bind(limit + 1)

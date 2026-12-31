@@ -88,6 +88,12 @@ pub async fn login_oidc_begin(
     headers: HeaderMap,
     q: QueryParams,
 ) -> ApiResult<Response> {
+    // From a link on another website, the browser leaves the session out. A new one would take its
+    // place and sign them out. The web interface knows whether they still have to sign in.
+    let from = headers.get("sec-fetch-site");
+    if from.is_some_and(|from| from == "cross-site") {
+        return Ok(Redirect::to("/").into_response());
+    }
     let base = crate::query::base_url(&ctx, &headers);
     let reauth = q.get_bool("reauth").unwrap_or(false);
     let mut s = session.0.lock().await;
@@ -130,10 +136,11 @@ pub async fn logout(
 
 pub async fn forgot_password(
     State(ctx): State<AppContext>,
+    ClientAddr(client): ClientAddr,
     ApiJson(body): ApiJson<Value>,
 ) -> ApiResult<Json<Value>> {
     let email = required_str(&body, "email")?;
-    reset::request(&ctx, &email).await?;
+    reset::request(&ctx, &email, &client).await?;
     Ok(Json(json!({})))
 }
 

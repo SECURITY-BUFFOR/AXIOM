@@ -35,7 +35,7 @@ migrations.
 | Table | Columns (sealed in *italics*) | Notes |
 |---|---|---|
 | `users` | username, password_hash, password_changed, email, title_before, first/middle/last_name, title_after, phone, mobile, color, is_active, role flags (is_superuser, is_project_admin, is_user_manager, is_designer, is_template_editor, is_guest, is_system_user, is_global_archiver), must_change_password, local_login_allowed, last_login, mfa_failures | `password_hash` in Django hasher notation (`argon2$argon2id$…`, `pbkdf2_sha256$…` accepted); `NULL` = no password. Unique `lower(username)`. |
-| `sessions` | lookup (HMAC of the cookie value), *sealed_key*, *payload* (session JSON), user_id, expires | Deleted with the user. |
+| `sessions` | lookup (HMAC of the cookie value), *payload* (session JSON), user_id, expires | Deleted with the user. |
 | `mfa_methods` | user_id, kind (`totp`/`backup`/`fido2`), name, is_primary, *secrets* | At most one primary per user (partial unique index). |
 | `api_tokens` | user_id, name, token_hash (`sha3_256$$<hex>`), expire_date, last_used, admin_permissions_enabled | Token format: `axiom_<base64(id:secret)>`. |
 | `auth_identities` | user_id, provider (OIDC id or `remoteuser`), identifier | Unique `(provider, lower(identifier))`. |

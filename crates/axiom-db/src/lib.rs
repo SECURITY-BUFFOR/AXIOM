@@ -64,6 +64,9 @@ pub enum DbError {
     Json(#[from] serde_json::Error),
     #[error("stored text is not valid UTF-8")]
     Utf8,
+    /// The change would have left nobody who can administer the installation.
+    #[error("this is the last active superuser")]
+    LastSuperuser,
 }
 
 impl DbError {

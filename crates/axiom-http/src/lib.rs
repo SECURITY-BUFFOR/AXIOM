@@ -11,13 +11,17 @@ pub mod session;
 
 use std::net::SocketAddr;
 
-use axiom_core::AppContext;
+use axiom_core::{ApiError, AppContext};
 use axum::Router;
 use axum::extract::Request;
-use axum::middleware;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use tower::Layer;
 use tower_http::normalize_path::NormalizePathLayer;
 use tower_http::trace::TraceLayer;
+use tracing::Instrument as _;
+
+use error::HttpError;
 
 pub type AppState = AppContext;
 
@@ -42,8 +46,19 @@ pub fn build_router_with(ctx: AppContext, extra: Router<AppContext>) -> Router {
             ctx.clone(),
             headers::security_headers_middleware,
         ))
+        .layer(middleware::from_fn(finish_changes))
         .layer(TraceLayer::new_for_http())
         .with_state(ctx)
+}
+
+/// Goes on with a change when the caller hangs up, so that nothing stays half done.
+async fn finish_changes(request: Request, next: Next) -> Response {
+    if request.method().is_safe() {
+        return next.run(request).await;
+    }
+    let work = tokio::spawn(next.run(request).in_current_span());
+    work.await
+        .unwrap_or_else(|e| HttpError::from(ApiError::internal(e)).into_response())
 }
 
 /// Run the server until SIGINT/SIGTERM.
