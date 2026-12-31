@@ -1,5 +1,5 @@
 <template>
-  <v-dialog :model-value="modelValue" fullscreen :scrim="false" transition="fade-transition" @update:model-value="emit('update:modelValue', $event)">
+  <v-dialog :model-value="modelValue" fullscreen :scrim="false" transition="fade-transition" @update:model-value="close">
     <div class="img-editor" tabindex="-1" @keydown="onKey">
       <header class="img-bar">
         <span class="ax-h3 mr-2 text-truncate" style="max-width: 220px">{{ name || 'Image' }}</span>
@@ -32,7 +32,7 @@
         <v-spacer />
         <v-btn icon="mdi-undo" size="small" variant="text" :disabled="index === 0" aria-label="Undo" title="Undo (Ctrl+Z)" @click="undo" />
         <v-btn icon="mdi-redo" size="small" variant="text" :disabled="index >= history.length - 1" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" @click="redo" />
-        <v-btn variant="text" class="ml-2" @click="emit('update:modelValue', false)">Cancel</v-btn>
+        <v-btn variant="text" class="ml-2" @click="close">Cancel</v-btn>
         <v-btn color="primary" variant="flat" class="ml-1" :loading="saving" :disabled="index === 0 || !!error" @click="save">Save image</v-btn>
       </header>
       <div ref="stage" class="img-stage">
@@ -124,10 +124,19 @@ const dispW = computed(() => (current.value ? Math.round(current.value.base.widt
 const dispH = computed(() => (current.value ? Math.round(current.value.base.height * scale.value) : 0));
 const hint = computed(() => TOOLS.find((t) => t.id === tool.value)?.hint ?? '');
 
+/** Also with Escape, which is easily pressed to get rid of a text field. */
+function close() {
+  if (index.value && !window.confirm('Close without saving what you drew?')) return;
+  emit('update:modelValue', false);
+}
+
 // ---- loading ----
+let turn = 0;
 watch(
   () => [props.modelValue, props.src] as const,
   async ([open, src]) => {
+    // A picture that was asked for before and comes late is not the one that is saved here.
+    const mine = ++turn;
     if (!open) return;
     loaded.value = false;
     error.value = '';
@@ -135,6 +144,7 @@ watch(
       const res = await fetch(src, { credentials: 'same-origin' });
       if (!res.ok) throw new Error(`The image could not be loaded (HTTP ${res.status}).`);
       const bitmap = await createImageBitmap(await res.blob());
+      if (mine !== turn) return;
       const base = makeCanvas(bitmap.width, bitmap.height);
       base.getContext('2d')!.drawImage(bitmap, 0, 0);
       history.value = [{ base, shapes: [] }];
@@ -144,7 +154,7 @@ watch(
       fit();
       render();
     } catch (e) {
-      error.value = (e as Error).message || 'The image could not be loaded.';
+      if (mine === turn) error.value = (e as Error).message || 'The image could not be loaded.';
     }
   },
   { immediate: true },
@@ -164,8 +174,13 @@ function fit() {
   scale.value = Math.min(2, (r.width - 48) / current.value.base.width, (r.height - 48) / current.value.base.height);
 }
 const onResize = () => (fit(), render());
+// Cropping, rotating, and taking either back give the picture another size.
+watch(() => current.value && [current.value.base.width, current.value.base.height].join(), () => nextTick(fit));
 window.addEventListener('resize', onResize);
-onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize);
+  cancelAnimationFrame(frame);
+});
 
 // ---- drawing ----
 function norm(b: Box): Box {
@@ -209,11 +224,23 @@ function drawShape(ctx: CanvasRenderingContext2D, s: Shape, base: HTMLCanvasElem
     case 'pixelate': {
       const b = norm(s);
       if (b.w < 1 || b.h < 1) break;
-      const block = Math.max(6, Math.round(Math.min(b.w, b.h) / 12));
-      const small = makeCanvas(Math.max(1, Math.ceil(b.w / block)), Math.max(1, Math.ceil(b.h / block)));
-      small.getContext('2d')!.drawImage(base, b.x, b.y, b.w, b.h, 0, 0, small.width, small.height);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(small, 0, 0, small.width, small.height, b.x, b.y, b.w, b.h);
+      // Text can be computed back from blocks that have the colours of the picture, so only one
+      // colour for the whole area comes from there; the pattern is the same for every picture.
+      const colour = makeCanvas(1, 1).getContext('2d')!;
+      colour.imageSmoothingQuality = 'high';
+      colour.drawImage(base, b.x, b.y, b.w, b.h, 0, 0, 1, 1);
+      const [red, green, blue] = colour.getImageData(0, 0, 1, 1).data;
+      const block = Math.max(6, Math.round(Math.min(b.w, b.h) / 8));
+      ctx.beginPath();
+      ctx.rect(b.x, b.y, b.w, b.h);
+      ctx.clip();
+      for (let row = 0; row * block < b.h; row++) {
+        for (let col = 0; col * block < b.w; col++) {
+          const shade = ((row * 7 + col * 13 + row * col * 5) % 11) * 8 - 40;
+          ctx.fillStyle = `rgb(${red + shade}, ${green + shade}, ${blue + shade})`;
+          ctx.fillRect(b.x + col * block, b.y + row * block, block, block);
+        }
+      }
       break;
     }
     case 'arrow': {
@@ -269,7 +296,15 @@ function flatten(state: State): HTMLCanvasElement {
   return out;
 }
 
+let frame = 0;
+/** Draws the picture once for each frame of the screen, however often the mouse moves meanwhile. */
 function render() {
+  frame ||= requestAnimationFrame(() => {
+    frame = 0;
+    draw();
+  });
+}
+function draw() {
   const c = canvas.value;
   const st = current.value;
   if (!c || !st) return;
@@ -373,7 +408,6 @@ function up() {
       const base = makeCanvas(b.w, b.h);
       base.getContext('2d')!.drawImage(flat, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
       push({ base, shapes: [] });
-      void nextTick(fit);
     }
     render();
     return;
@@ -396,7 +430,6 @@ function rotate() {
   ctx.rotate(Math.PI / 2);
   ctx.drawImage(flat, 0, 0);
   push({ base, shapes: [] });
-  void nextTick(fit);
 }
 
 function onKey(e: KeyboardEvent) {
