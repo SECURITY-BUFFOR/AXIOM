@@ -191,3 +191,25 @@ fn serde_round_trip() {
     assert_eq!(d.to_json(), json!([1, -1, 2, 3, 1, -1]));
     assert_eq!(d.inverted().to_json(), json!([1, -1, 3, 2, 1, -1]));
 }
+
+/// No document is that long, and adding such lengths up goes wrong.
+#[test]
+fn lengths_beyond_every_document_are_refused() {
+    let huge = 1_u64 << 61;
+    for changes in [
+        json!([huge, [huge.wrapping_neg() + 5]]),
+        json!([1_u64 << 63, 1_u64 << 63, 5]),
+        json!([u64::from(u32::MAX), 1]),
+    ] {
+        let parsed = std::panic::catch_unwind(|| ChangeSet::from_json(&changes).map(|c| c.len()));
+        let parsed = parsed.expect("no panic");
+        assert!(matches!(parsed, Err(OtError::InvalidJson(_))), "{changes}");
+    }
+    for changes in [
+        json!([huge, huge, huge, -1]),
+        json!([1, u64::from(u32::MAX), 1, 1]),
+    ] {
+        let parsed = ChangeDesc::from_json(&changes);
+        assert!(matches!(parsed, Err(OtError::InvalidJson(_))), "{changes}");
+    }
+}

@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use axiom_ot::ChangeSet;
+use axiom_ot::{ChangeSet, Selection};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -44,6 +44,13 @@ pub const CLOSE_FORBIDDEN: u16 = 4443;
 const AWARENESS: &str = "collab.awareness";
 const CONNECT: &str = "collab.connect";
 const DISCONNECT: &str = "collab.disconnect";
+
+/// The editor sends its changes as one update. A few more do no harm.
+const MAX_UPDATES: usize = 100;
+/// Parts of all updates in a message.
+const MAX_PARTS: usize = 20_000;
+/// Cursors and selected passages of one person.
+const MAX_RANGES: usize = 100;
 
 /// Keys of notes that public share links never see.
 const PRIVATE_NOTE_KEYS: [&str; 3] = ["assignee", "is_shared", "has_pending_share_files"];
@@ -320,22 +327,59 @@ fn str_field<'a>(msg: &'a Value, key: &str) -> Result<&'a str, ApiError> {
         .ok_or_else(|| ApiError::bad_request(format!("{key} is required.")))
 }
 
-/// Rebases client change sets (made one after the other) over server change sets that were
-/// applied before them. Server insertions at the same position come first.
-pub fn rebase(
-    mut ours: Vec<ChangeSet>,
-    server: &[ChangeSet],
-) -> Result<Vec<ChangeSet>, axiom_ot::OtError> {
-    for s in server {
-        let mut s_cur = s.clone();
-        for u in ours.iter_mut() {
-            let u_new = u.map(&s_cur, false)?;
-            let s_new = s_cur.map(u, true)?;
-            *u = u_new;
-            s_cur = s_new;
+/// The changes of a client as one, and where its cursors are afterwards.
+struct ClientUpdate {
+    changes: ChangeSet,
+    selection: Option<Selection>,
+}
+
+impl ClientUpdate {
+    /// Reads `updates` of a message (made one after the other).
+    fn read(updates: &[Value]) -> Result<Self, ApiError> {
+        let parts = |u: &Value| u["changes"].as_array().map_or(0, Vec::len);
+        if updates.len() > MAX_UPDATES || updates.iter().map(parts).sum::<usize>() > MAX_PARTS {
+            return Err(ApiError::bad_request("Too many changes at once."));
         }
+        let invalid = |e| ApiError::bad_request(format!("Invalid changes: {e}"));
+        let mut changes: Option<ChangeSet> = None;
+        for u in updates {
+            let next = ChangeSet::from_json(&u["changes"]).map_err(invalid)?;
+            changes = Some(match changes {
+                Some(before) => before.compose(&next).map_err(invalid)?,
+                None => next,
+            });
+        }
+        let last = updates.last().map_or(&Value::Null, |u| &u["selection"]);
+        Ok(ClientUpdate {
+            changes: changes.ok_or_else(|| ApiError::bad_request("updates are required."))?,
+            selection: read_selection(last)?,
+        })
     }
-    Ok(ours)
+
+    /// Moves the changes behind `server`, which was applied before them. Its insertions at the
+    /// same position come first.
+    fn rebase(&mut self, server: &ChangeSet) -> Result<(), axiom_ot::OtError> {
+        let ours = self.changes.map(server, false)?;
+        let theirs = server.map(&self.changes, true)?;
+        self.changes = ours;
+        self.selection = self.selection.take().and_then(|s| s.map(&theirs, -1).ok());
+        Ok(())
+    }
+}
+
+/// Where somebody's cursors are; nothing for `null`.
+fn read_selection(v: &Value) -> Result<Option<Selection>, ApiError> {
+    if v.is_null() {
+        return Ok(None);
+    }
+    let invalid = || ApiError::bad_request("Invalid selection.");
+    if v["ranges"].as_array().is_none_or(|r| r.len() > MAX_RANGES) {
+        return Err(invalid());
+    }
+    let read: Selection = serde_json::from_value(v.clone()).map_err(|_| invalid())?;
+    Selection::new(read.ranges, read.main)
+        .map(Some)
+        .map_err(|_| invalid())
 }
 
 /// The object a path points into.
@@ -364,7 +408,7 @@ pub struct Session {
     /// Newest stream version the client has (events up to it were sent or are in the init).
     pub version: i64,
     path: Option<String>,
-    selection: Option<Value>,
+    selection: Option<Selection>,
     /// Share links: parent of every note of the notebook (to know the shared subtree).
     tree: HashMap<Uuid, Option<Uuid>>,
 }
@@ -589,12 +633,12 @@ impl Session {
                 return Outcome::msgs(vec![json!({"type": "ping"})]);
             }
             AWARENESS => {
-                self.set_awareness(
-                    ctx,
-                    path.map(str::to_string),
-                    msg.get("selection").cloned().filter(|v| !v.is_null()),
-                )
-                .await;
+                let selection = match read_selection(&msg["selection"]) {
+                    Ok(s) => s,
+                    Err(e) => return Outcome::msgs(vec![error_message(&e, path)]),
+                };
+                self.set_awareness(ctx, path.map(str::to_string), selection)
+                    .await;
                 return Outcome::default();
             }
             UPDATE_TEXT => self.update_text(ctx, msg).await,
@@ -619,7 +663,12 @@ impl Session {
         }
     }
 
-    async fn set_awareness(&mut self, ctx: &AppContext, path: Option<String>, sel: Option<Value>) {
+    async fn set_awareness(
+        &mut self,
+        ctx: &AppContext,
+        path: Option<String>,
+        sel: Option<Selection>,
+    ) {
         self.path = path;
         self.selection = sel;
         self.announce(ctx).await;
@@ -801,11 +850,10 @@ impl Session {
             .and_then(Value::as_array)
             .filter(|u| !u.is_empty())
             .ok_or_else(|| ApiError::bad_request("updates are required."))?;
-        let sets: Vec<ChangeSet> = updates
-            .iter()
-            .map(|u| ChangeSet::from_json(&u["changes"]))
-            .collect::<Result<_, _>>()
-            .map_err(|e| ApiError::bad_request(format!("Invalid changes: {e}")))?;
+        let mut ours = ClientUpdate::read(updates)?;
+        if let Some(selection) = read_selection(&msg["selection"])? {
+            ours.selection = Some(selection);
+        }
         let loc = self.locate(path)?;
         let text_path = match (&loc.target, loc.rest.first().map(String::as_str)) {
             (Target::Finding(_) | Target::Section(_), Some("data")) => loc.rest.len() >= 2,
@@ -836,7 +884,6 @@ impl Session {
             h.update(Value::Array(updates.clone()).to_string().as_bytes());
             axiom_crypto::hash::hex(&h.finalize())
         };
-        let mut server = Vec::new();
         for e in &events {
             if e.path == path && e.kind == UPDATE_TEXT {
                 let body: Value = ctx.cipher.dec_json(&e.data)?;
@@ -847,14 +894,14 @@ impl Session {
                     return Ok(());
                 }
                 for u in body["updates"].as_array().into_iter().flatten() {
-                    server.push(ChangeSet::from_json(&u["changes"]).map_err(|_| resync())?);
+                    let server = ChangeSet::from_json(&u["changes"]).map_err(|_| resync())?;
+                    ours.rebase(&server).map_err(|_| resync())?;
                 }
             } else if (e.kind == UPDATE_KEY || e.kind == DELETE) && paths::covers(&e.path, path) {
                 // The text was replaced or removed since the client's version.
                 return Err(resync());
             }
         }
-        let ours = rebase(sets, &server).map_err(|_| resync())?;
 
         let current_obj = self.load(ctx, &loc.target).await?;
         let rest: Vec<&str> = loc.rest.iter().map(String::as_str).collect();
@@ -863,10 +910,8 @@ impl Session {
             Some(Value::Null) => String::new(),
             _ => return Err(invalid_path(path)),
         };
-        let mut doc: Vec<u16> = current.encode_utf16().collect();
-        for s in &ours {
-            doc = s.apply_utf16(&doc).map_err(|_| resync())?;
-        }
+        let doc: Vec<u16> = current.encode_utf16().collect();
+        let doc = ours.changes.apply_utf16(&doc).map_err(|_| resync())?;
         let new_text = String::from_utf16(&doc).map_err(|_| {
             ApiError::bad_request("The change would leave an incomplete character in the text.")
         })?;
@@ -878,29 +923,20 @@ impl Session {
         .await;
         written?;
 
-        let mut out = Vec::with_capacity(ours.len());
-        for (s, u) in ours.iter().zip(updates) {
-            let mut o = json!({ "changes": s.to_json().map_err(|_| resync())? });
-            if let Some(sel) = u.get("selection").filter(|v| !v.is_null()) {
-                o["selection"] = sel.clone();
-            }
-            out.push(o);
+        let selection = ours.selection.filter(|s| s.fits(doc.len()));
+        let mut update = json!({"changes": ours.changes.to_json().map_err(|_| resync())?});
+        if let Some(s) = &selection {
+            update["selection"] = json!(s);
         }
         let mut c = Change::new(
             UPDATE_TEXT,
             path,
-            json!({ "updates": out, "_ref": fingerprint }),
+            json!({ "updates": [update], "_ref": fingerprint }),
         );
         c.client_id = Some(self.client_id.clone());
         batch.push(c);
         batch.commit(ctx).await?;
 
-        let selection = msg
-            .get("selection")
-            .filter(|v| !v.is_null())
-            .or_else(|| updates.last().and_then(|u| u.get("selection")))
-            .filter(|v| !v.is_null())
-            .cloned();
         if selection.is_some() {
             self.set_awareness(ctx, Some(path.to_string()), selection)
                 .await;
@@ -939,17 +975,17 @@ impl Session {
     }
 
     /// List items moved (`sort: [{id: old index, order: new index}]`): comments on the items
-    /// move with them.
+    /// move with them. Without `order` an item was removed, and its comments go to the list.
     async fn move_comments(
         &self,
         ctx: &AppContext,
         list_path: &str,
         sort: &[Value],
     ) -> Result<Vec<Change>, ApiError> {
-        let moves: HashMap<u64, u64> = sort
+        let moves: HashMap<u64, Option<u64>> = sort
             .iter()
-            .filter_map(|m| Some((m["id"].as_u64()?, m["order"].as_u64()?)))
-            .filter(|(a, b)| a != b)
+            .filter_map(|m| Some((m["id"].as_u64()?, m["order"].as_u64())))
+            .filter(|(a, b)| Some(*a) != *b)
             .collect();
         if moves.is_empty() {
             return Ok(Vec::new());
@@ -966,8 +1002,14 @@ impl Session {
             let Some(new) = idx.parse::<u64>().ok().and_then(|i| moves.get(&i)) else {
                 continue;
             };
-            let new_path = format!("{prefix}{new}]{after}");
+            let new_path = match new {
+                Some(new) => format!("{prefix}{new}]{after}"),
+                None => list_path.to_string(),
+            };
             axiom_db::collab::move_comment(&ctx.db.pool, r.id, &new_path).await?;
+            if new.is_none() {
+                axiom_db::comments::set_text_range(&ctx.db.pool, r.id, None).await?;
+            }
             out.push(Change::key(
                 format!("comments.{}.path", r.id),
                 json!(new_path),
@@ -1128,6 +1170,7 @@ impl Session {
                 };
             }
             self.version = v;
+            self.move_selection(&env.message);
             if let Some(m) = self.filter(env.message.clone()) {
                 out.push(m);
             }
@@ -1180,6 +1223,7 @@ impl Session {
                 body.as_object().unwrap_or(&Map::new()),
             );
             self.version = r.version;
+            self.move_selection(&msg);
             if let Some(m) = self.filter(msg) {
                 out.push(m);
             }
@@ -1190,6 +1234,29 @@ impl Session {
     /// Fallback clients: the events since their version, as the websocket would have sent them.
     pub async fn poll(&mut self, ctx: &AppContext) -> Result<Vec<Value>, ApiError> {
         self.catch_up(ctx, None).await
+    }
+
+    /// Keeps the cursors of this client in place when somebody else changed the text they are in.
+    /// They are told to everybody who connects later.
+    fn move_selection(&mut self, event: &Value) {
+        let (Some(changed), Some(path)) = (event["path"].as_str(), self.path.as_deref()) else {
+            return;
+        };
+        if self.selection.is_none()
+            || event["client_id"].as_str() == Some(self.client_id.as_str())
+            || !paths::covers(changed, path)
+        {
+            return;
+        }
+        let mut selection = self
+            .selection
+            .take()
+            .filter(|_| event["type"] == UPDATE_TEXT);
+        for u in event["updates"].as_array().into_iter().flatten() {
+            let changes = ChangeSet::from_json(&u["changes"]).ok();
+            selection = selection.zip(changes).and_then(|(s, c)| s.map(&c, -1).ok());
+        }
+        self.selection = selection;
     }
 
     /// Whether a stored event concerns this channel; share links get the public view.
@@ -1291,6 +1358,15 @@ impl Session {
     }
 
     // ---- housekeeping ----
+
+    /// Admin mode was switched on or off in the session of the browser, or the token has it.
+    pub async fn admin_mode(&mut self, ctx: &AppContext, on: bool) -> Option<Outcome> {
+        match &mut self.principal {
+            Principal::User(caller) if caller.admin_enabled != on => caller.admin_enabled = on,
+            _ => return None,
+        }
+        self.recheck(ctx).await
+    }
 
     /// Checks the access again. `Some` with a close when it is gone.
     pub async fn recheck(&mut self, ctx: &AppContext) -> Option<Outcome> {
@@ -1450,34 +1526,32 @@ mod tests {
         ChangeSet::from_json(&v).unwrap()
     }
 
+    /// What a client sent, moved behind what the server applied before.
+    fn rebased(updates: Value, server: &ChangeSet) -> ClientUpdate {
+        let mut ours = ClientUpdate::read(updates.as_array().unwrap()).unwrap();
+        ours.rebase(server).unwrap();
+        ours
+    }
+
     #[test]
     fn concurrent_inserts_converge() {
         // "hello": the server applied ">> " at 0, the client appended " world" at 5.
         let server = cs(json!([[0, ">> "], 5]));
-        let ours = rebase(
-            vec![cs(json!([5, [0, " world"]]))],
-            std::slice::from_ref(&server),
-        )
-        .unwrap();
-        let doc = ours[0]
-            .apply_str(&server.apply_str("hello").unwrap())
-            .unwrap();
-        assert_eq!(doc, ">> hello world");
+        let cursor = json!({"ranges": [{"anchor": 11, "head": 11}], "main": 0});
+        let sent = json!([{"changes": [5, [0, " world"]], "selection": cursor}]);
+        let ours = rebased(sent, &server);
+        let doc = server.apply_str("hello").unwrap();
+        assert_eq!(ours.changes.apply_str(&doc).unwrap(), ">> hello world");
+        assert_eq!(ours.selection.unwrap().main_range().head, 14);
     }
 
     #[test]
     fn rebase_a_sequence_of_client_updates() {
         // Client typed "a" then "b" at the end of "xy"; the server inserted "Q" at 1.
         let server = cs(json!([1, [0, "Q"], 1]));
-        let ours = rebase(
-            vec![cs(json!([2, [0, "a"]])), cs(json!([3, [0, "b"]]))],
-            std::slice::from_ref(&server),
-        )
-        .unwrap();
-        let mut doc = server.apply_str("xy").unwrap();
-        for u in &ours {
-            doc = u.apply_str(&doc).unwrap();
-        }
+        let sent = json!([{"changes": [2, [0, "a"]]}, {"changes": [3, [0, "b"]]}]);
+        let doc = server.apply_str("xy").unwrap();
+        let doc = rebased(sent, &server).changes.apply_str(&doc).unwrap();
         assert_eq!(doc, "xQyab");
         // The same edits seen from the client: its own changes first, the server's rebased.
         let mine = cs(json!([2, [0, "a"]]))
@@ -1491,12 +1565,9 @@ mod tests {
     #[test]
     fn same_position_puts_the_server_first() {
         let server = cs(json!([2, [0, "S"]]));
-        let ours = rebase(
-            vec![cs(json!([2, [0, "C"]]))],
-            std::slice::from_ref(&server),
-        )
-        .unwrap();
-        let doc = ours[0].apply_str(&server.apply_str("ab").unwrap()).unwrap();
+        let ours = rebased(json!([{"changes": [2, [0, "C"]]}]), &server);
+        let doc = server.apply_str("ab").unwrap();
+        let doc = ours.changes.apply_str(&doc).unwrap();
         assert_eq!(doc, "abSC");
     }
 

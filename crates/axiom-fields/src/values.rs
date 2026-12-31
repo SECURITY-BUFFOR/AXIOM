@@ -58,6 +58,8 @@ type CvssCheck<'a> = &'a dyn Fn(&str) -> bool;
 #[derive(Clone, Copy)]
 pub struct ValueChecker<'a> {
     strict: bool,
+    /// Dates also when it is not strict.
+    dates: bool,
     users: Option<UserCheck<'a>>,
     cvss: Option<CvssCheck<'a>>,
     patterns: bool,
@@ -65,10 +67,19 @@ pub struct ValueChecker<'a> {
 }
 
 impl<'a> ValueChecker<'a> {
-    /// Shape checks only (saving).
+    /// What can be saved: the shape of every value, and dates.
+    pub fn saving() -> Self {
+        ValueChecker {
+            dates: true,
+            ..Self::lenient()
+        }
+    }
+
+    /// Shape checks only.
     pub fn lenient() -> Self {
         ValueChecker {
             strict: false,
+            dates: false,
             users: None,
             cvss: None,
             patterns: true,
@@ -80,7 +91,7 @@ impl<'a> ValueChecker<'a> {
     pub fn strict() -> Self {
         ValueChecker {
             strict: true,
-            ..Self::lenient()
+            ..Self::saving()
         }
     }
 
@@ -89,6 +100,7 @@ impl<'a> ValueChecker<'a> {
     pub(crate) fn for_defaults() -> Self {
         ValueChecker {
             strict: true,
+            dates: true,
             users: None,
             cvss: None,
             patterns: false,
@@ -152,6 +164,13 @@ impl<'a> ValueChecker<'a> {
                 out.push(issue(path, IssueKind::WrongType, "expected text"));
                 return;
             };
+            if self.dates && t == FieldType::Date && !s.is_empty() && !is_date(s) {
+                out.push(issue(
+                    path,
+                    IssueKind::InvalidDate,
+                    "expected a date as YYYY-MM-DD",
+                ));
+            }
             if self.strict {
                 self.text_rules(f, s, path, out);
             }
@@ -292,15 +311,6 @@ impl<'a> ValueChecker<'a> {
                     ));
                 }
             }
-            FieldType::Date => {
-                if !s.is_empty() && !is_date(s) {
-                    out.push(issue(
-                        path,
-                        IssueKind::InvalidDate,
-                        "expected a date as YYYY-MM-DD",
-                    ));
-                }
-            }
             FieldType::Enum => {
                 if !f.choice_values().any(|c| c == s) {
                     out.push(issue(
@@ -352,7 +362,7 @@ impl<'a> ValueChecker<'a> {
         let Some(schema) = f.schema.as_ref().filter(|s| !s.is_null()) else {
             return;
         };
-        match jsonschema::validator_for(schema) {
+        match crate::schema::validator(schema) {
             Ok(validator) => {
                 if let Some(e) = validator.iter_errors(value).next() {
                     out.push(issue(

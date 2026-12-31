@@ -355,8 +355,10 @@ async fn store_and_publish(
             },
         )
         .await?;
-        if c.kind == UPDATE_TEXT {
-            map_comment_ranges(&mut held.tx, related, c).await?;
+        match c.kind {
+            UPDATE_TEXT => map_comment_ranges(&mut held.tx, related, c).await?,
+            UPDATE_KEY => drop_comment_ranges(&mut held.tx, related, c).await?,
+            _ => {}
         }
         messages.push((
             version,
@@ -436,6 +438,34 @@ fn diff_value(path: &str, old: &Value, new: &Value, out: &mut Vec<Change>) {
         (Value::Null, Value::String(b)) => out.extend(Change::text(path, "", b)),
         _ => out.push(Change::key(path, new.clone())),
     }
+}
+
+/// After a value was replaced: a passage somebody commented on that ends behind the new text is
+/// not there any more. The comment stays.
+async fn drop_comment_ranges(
+    tx: &mut Transaction<'static, Postgres>,
+    project_id: Uuid,
+    c: &Change,
+) -> Result<(), ApiError> {
+    if !(c.path.starts_with("findings.") || c.path.starts_with("sections.")) {
+        return Ok(());
+    }
+    let rows = axiom_db::comments::list(&mut **tx, project_id, Some(&c.path), None).await?;
+    for row in rows
+        .iter()
+        .filter(|r| paths::covers(&c.path, &r.field_path))
+    {
+        let Some(end) = row.text_range.as_ref().and_then(|r| r["to"].as_u64()) else {
+            continue;
+        };
+        let inside = row.field_path[c.path.len()..].trim_start_matches('.');
+        let inside: Vec<&str> = inside.split('.').filter(|s| !s.is_empty()).collect();
+        let text = paths::get(&c.body["value"], &inside).and_then(Value::as_str);
+        if text.map_or(0, |t| t.encode_utf16().count() as u64) < end {
+            axiom_db::comments::set_text_range(&mut **tx, row.id, None).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Moves the text ranges of comments on `c.path` through the change sets of `c`, one update

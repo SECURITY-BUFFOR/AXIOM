@@ -253,7 +253,7 @@ fn check_field(f: &Field, path: &str, entry: Option<&Field>, errors: &mut Vec<De
         }
         FieldType::Json => {
             if let Some(schema) = f.schema.as_ref().filter(|s| !s.is_null())
-                && let Err(e) = jsonschema::validator_for(schema)
+                && let Err(e) = crate::schema::validator(schema)
             {
                 errors.push(err("schema", format!("not a valid JSON schema: {e}")));
             }

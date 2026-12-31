@@ -25,6 +25,16 @@ pub struct ShareRow {
     pub failed_passwords: i32,
 }
 
+/// Columns of a share to change. What is not named keeps its value.
+#[derive(Default)]
+pub struct ShareChange<'a> {
+    pub expire_date: Option<NaiveDate>,
+    pub password: Option<Option<&'a [u8]>>,
+    pub comment: Option<Option<&'a [u8]>>,
+    pub writable: Option<bool>,
+    pub revoked: Option<bool>,
+}
+
 /// Settable columns of a share.
 pub struct ShareWrite<'a> {
     pub expire_date: NaiveDate,
@@ -64,22 +74,25 @@ pub async fn insert<'e>(
 pub async fn update<'e>(
     exec: impl PgExecutor<'e>,
     id: Uuid,
-    w: &ShareWrite<'_>,
+    c: &ShareChange<'_>,
 ) -> DbResult<Option<ShareRow>> {
     Ok(sqlx::query_as(
-        "UPDATE note_shares SET expire_date = $2, password = $3, comment = $4, writable = $5, \
-           comments_allowed = $6, revoked = $7, \
-           failed_passwords = CASE WHEN revoked AND NOT $7 THEN 0 ELSE failed_passwords END, \
+        "UPDATE note_shares SET expire_date = coalesce($2, expire_date), \
+           password = CASE WHEN $3 THEN $4 ELSE password END, \
+           comment = CASE WHEN $5 THEN $6 ELSE comment END, \
+           writable = coalesce($7, writable), revoked = coalesce($8, revoked), \
+           failed_passwords = CASE WHEN revoked AND NOT $8 THEN 0 ELSE failed_passwords END, \
            updated = now() \
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
-    .bind(w.expire_date)
-    .bind(w.password)
-    .bind(w.comment)
-    .bind(w.writable)
-    .bind(w.comments_allowed)
-    .bind(w.revoked)
+    .bind(c.expire_date)
+    .bind(c.password.is_some())
+    .bind(c.password.flatten())
+    .bind(c.comment.is_some())
+    .bind(c.comment.flatten())
+    .bind(c.writable)
+    .bind(c.revoked)
     .fetch_optional(exec)
     .await?)
 }

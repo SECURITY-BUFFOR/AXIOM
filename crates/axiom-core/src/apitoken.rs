@@ -64,7 +64,7 @@ pub async fn authenticate(ctx: &AppContext, bearer: &str) -> Result<(User, ApiTo
     if !user.is_active {
         return Err(ApiError::auth_failed(INACTIVE_OWNER));
     }
-    if row.expire_date.is_some_and(|d| d < Utc::now().date_naive()) {
+    if has_expired(&row) {
         return Err(ApiError::auth_failed("The API token has expired."));
     }
     if row
@@ -74,6 +74,18 @@ pub async fn authenticate(ctx: &AppContext, bearer: &str) -> Result<(User, ApiTo
         let _ = axiom_db::api_tokens::touch_last_used(&ctx.db.pool, row.id).await;
     }
     Ok((user, row))
+}
+
+/// Whether a token has administrator rights now; nothing when it was removed or has expired.
+pub async fn still_allows(ctx: &AppContext, id: Uuid) -> Result<Option<bool>, ApiError> {
+    let row = axiom_db::api_tokens::find_by_id(&ctx.db.pool, id).await?;
+    Ok(row
+        .filter(|r| !has_expired(r))
+        .map(|r| r.admin_permissions_enabled))
+}
+
+fn has_expired(row: &ApiTokenRow) -> bool {
+    row.expire_date.is_some_and(|d| d < Utc::now().date_naive())
 }
 
 pub struct CreatedToken {

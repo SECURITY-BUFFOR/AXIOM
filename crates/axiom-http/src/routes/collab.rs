@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axiom_core::collab::Envelope;
 use axiom_core::collab::session::{
@@ -36,27 +36,58 @@ use crate::session::{SESSION_COOKIE, Session, cookie_value, still_signed_in};
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// Housekeeping interval of a connected socket (keep-alive in the client list, access check).
 const TICK: Duration = Duration::from_secs(30);
+/// Messages are answered this long without looking at the credentials again.
+const TRUSTED: Duration = Duration::from_secs(1);
 /// Session key of share-link password proofs (see `routes::shares`).
 const SHARE_PROOFS: &str = "shared_notes";
 
 type Query_ = Query<HashMap<String, String>>;
 
-/// How a websocket's own credentials are re-checked while it is open.
-#[derive(Clone)]
+/// What a websocket was opened with. It is checked again while the socket is open.
 enum Credentials {
     /// Session cookie of a signed-in user.
     Cookie { key: String, user: Uuid },
-    /// API token or public link (checked by the session's access checks).
-    Other,
+    /// An API token.
+    Token(Uuid),
+    /// A public link. The session checks it itself.
+    Link,
 }
 
 fn credentials(headers: &HeaderMap, auth: &AuthUser) -> Credentials {
-    match (auth.via_token(), cookie_value(headers, SESSION_COOKIE)) {
-        (false, Some(key)) => Credentials::Cookie {
-            key,
+    match &auth.token {
+        Some(token) => Credentials::Token(token.id),
+        None => Credentials::Cookie {
+            key: cookie_value(headers, SESSION_COOKIE).unwrap_or_default(),
             user: auth.user.id,
         },
-        _ => Credentials::Other,
+    }
+}
+
+impl Credentials {
+    /// Whether they give administrator rights now; nothing when they ended.
+    async fn check(&self, ctx: &AppContext) -> Result<Option<bool>, ApiError> {
+        match self {
+            Credentials::Cookie { key, user } => still_signed_in(ctx, key, *user).await,
+            Credentials::Token(id) => axiom_core::apitoken::still_allows(ctx, *id).await,
+            Credentials::Link => Ok(Some(false)),
+        }
+    }
+}
+
+/// Ends the session, or changes what it may do, when that has changed for its credentials.
+async fn check_credentials(
+    ctx: &AppContext,
+    session: &mut CollabSession,
+    creds: &Credentials,
+) -> Option<Outcome> {
+    match creds.check(ctx).await {
+        Ok(Some(admin)) => session.admin_mode(ctx, admin).await,
+        Ok(None) => Some(Outcome {
+            send: Vec::new(),
+            close: Some((CLOSE_FORBIDDEN, "Signed out".into())),
+        }),
+        // Nobody knows. The next check will tell.
+        Err(_) => None,
     }
 }
 
@@ -143,10 +174,19 @@ async fn run(
     if send_json(&mut sink, &init).await {
         let mut tick = tokio::time::interval(TICK);
         tick.tick().await;
+        let mut checked = Instant::now();
         loop {
             tokio::select! {
                 incoming = stream.next() => match incoming {
                     Some(Ok(Message::Text(text))) => {
+                        if checked.elapsed() > TRUSTED {
+                            checked = Instant::now();
+                            if let Some(out) = check_credentials(&ctx, &mut session, &creds).await
+                                && !deliver(&mut sink, out).await
+                            {
+                                break;
+                            }
+                        }
                         let out = match serde_json::from_str::<Value>(&text) {
                             Ok(msg) => session.handle(&ctx, &msg).await,
                             Err(_) => Outcome {
@@ -187,14 +227,10 @@ async fn run(
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
                 _ = tick.tick() => {
-                    if let Credentials::Cookie { key, user } = &creds
-                        && matches!(still_signed_in(&ctx, key, *user).await, Ok(None))
+                    checked = Instant::now();
+                    if let Some(out) = check_credentials(&ctx, &mut session, &creds).await
+                        && !deliver(&mut sink, out).await
                     {
-                        let out = Outcome {
-                            send: Vec::new(),
-                            close: Some((CLOSE_FORBIDDEN, "Signed out".into())),
-                        };
-                        deliver(&mut sink, out).await;
                         break;
                     }
                     let out = session.tick(&ctx).await;
@@ -481,7 +517,7 @@ pub async fn shared_notes_ws(
         Channel::SharedNotes(sid),
         principal,
         q.get("client_id").map(String::as_str),
-        Credentials::Other,
+        Credentials::Link,
     )
     .await
 }
@@ -525,7 +561,7 @@ pub async fn shared_drawing_ws(
         Channel::SharedDrawing(sid, parse_id(&nid)?),
         principal,
         q.get("client_id").map(String::as_str),
-        Credentials::Other,
+        Credentials::Link,
     )
     .await
 }

@@ -24,6 +24,13 @@ pub struct Selection {
     pub main: usize,
 }
 
+impl Selection {
+    /// True when no range ends behind a document of this length.
+    pub fn fits(&self, len: usize) -> bool {
+        self.ranges.iter().all(|r| r.to() <= len)
+    }
+}
+
 impl SelectionRange {
     /// A range from `anchor` to `head`.
     pub fn new(anchor: usize, head: usize) -> Self {

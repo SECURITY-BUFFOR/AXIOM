@@ -14,13 +14,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axiom_db::shares::{ShareRow, ShareWrite};
+use axiom_db::shares::{ShareChange, ShareRow, ShareWrite};
 use chrono::{NaiveDate, Utc};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::access::Caller;
 use crate::audit::{self, Event, Subject};
+use crate::collab;
 use crate::files::{self, FileKind, StoredFile};
 use crate::notes::{Actor, JsonContext, Note, NoteService, Notebook, Subtree, subtree_ids};
 use crate::users::{GuestRule, UserService};
@@ -461,20 +462,22 @@ impl ShareService {
             Self::settings(ctx, input, Some(&s), old_password, old_comment)?;
         let password = password.map(|p| ctx.cipher.enc_str(&p)).transpose()?;
         let comment = comment.map(|c| ctx.cipher.enc_str(&c)).transpose()?;
+        let sent = |key: &str| input.contains_key(key);
         let row = axiom_db::shares::update(
             &ctx.db.pool,
             id,
-            &ShareWrite {
-                expire_date: expire,
-                password: password.as_deref(),
-                comment: comment.as_deref(),
-                writable,
-                comments_allowed: s.comments_allowed,
-                revoked,
+            &ShareChange {
+                expire_date: sent("expire_date").then_some(expire),
+                password: sent("password").then_some(password.as_deref()),
+                comment: sent("comment").then_some(comment.as_deref()),
+                writable: sent("permissions_write").then_some(writable),
+                revoked: sent("is_revoked").then_some(revoked),
             },
         )
         .await?
         .ok_or_else(ApiError::not_found)?;
+        // Whoever reads there now may have lost the access.
+        collab::signal_recheck(ctx, nb.stream()).await;
         let mut changed: Vec<&str> = Vec::new();
         if row.expire_date != s.expire_date {
             changed.push("expire_date");
@@ -616,6 +619,10 @@ impl ShareService {
             let failures = axiom_db::shares::add_failure(&ctx.db.pool, s.id).await?;
             if failures >= MAX_PASSWORD_FAILURES {
                 axiom_db::shares::revoke(&ctx.db.pool, s.id).await?;
+                if let Some(root) = axiom_db::notes::find(&ctx.db.pool, s.note_id).await? {
+                    let notebook = root.project_id.or(root.owner_id).unwrap_or_default();
+                    collab::signal_recheck(ctx, notebook).await;
+                }
                 tracing::warn!(
                     "share link {} revoked after {failures} wrong passwords",
                     s.id

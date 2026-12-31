@@ -296,3 +296,141 @@ async fn two_clients_edit_concurrently() {
     let dc = recv_until(&mut wa, "B disconnect", |v| is_type(v, "collab.disconnect")).await;
     assert_eq!(dc["client_id"], b_client);
 }
+
+/// A comment belongs to a passage of a text, and to the entry of a list the text is in.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn comments_stay_with_their_text() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let addr = spawn_server(ctx.clone()).await;
+    let mut a = admin_mode(&ctx).await;
+    let design = json!({"name": "Design", "scope": "global"});
+    let (_, design) = a.post("/api/v1/projecttypes/", design).await;
+    let project = json!({"name": "Project", "project_type": design["id"], "members": []});
+    let (s, project) = a.post("/api/v1/pentestprojects/", project).await;
+    assert_eq!(s, StatusCode::CREATED, "{project}");
+    let pid = project["id"].as_str().unwrap().to_string();
+    let base = format!("/api/v1/pentestprojects/{pid}");
+    let list = json!(["first entry", "the second entry", "third"]);
+    let finding = json!({"data": {"title": "Finding", "references": list}});
+    let (s, finding) = a.post(&format!("{base}/findings/"), finding).await;
+    assert_eq!(s, StatusCode::CREATED, "{finding}");
+    let finding = finding["id"].as_str().unwrap().to_string();
+    let field = format!("findings.{finding}.data.references");
+
+    // A passage that is not there (any more) when the comment arrives.
+    let mut ids = Vec::new();
+    for (entry, range) in [(0, [0, 5]), (1, [4, 10]), (2, [0, 5]), (2, [0, 50])] {
+        let range = json!({"from": range[0], "to": range[1]});
+        let c = json!({"path": format!("{field}.[{entry}]"), "text": "?", "text_range": range});
+        let (s, c) = a.post(&format!("{base}/comments/"), c).await;
+        assert_eq!(s, StatusCode::CREATED, "{c}");
+        ids.push(c["id"].as_str().unwrap().to_string());
+    }
+    let places = async |a: &mut Client| {
+        let mut out = Vec::new();
+        for id in &ids {
+            let (_, c) = a.get(&format!("{base}/comments/{id}/")).await;
+            let place = c["path"].as_str().unwrap().strip_prefix(&field).unwrap();
+            let end = c["text_range"]["to"].as_u64();
+            out.push((place.to_string(), end));
+        }
+        out
+    };
+    let at = |place: &str, end: Option<u64>| (place.to_string(), end);
+    assert_eq!(
+        places(&mut a).await,
+        [
+            at(".[0]", Some(5)),
+            at(".[1]", Some(10)),
+            at(".[2]", Some(5)),
+            at(".[2]", None)
+        ]
+    );
+
+    // The first entry is removed, as in the web app.
+    let path = format!("/api/ws/pentestprojects/{pid}/reporting/");
+    let origin = format!("http://{addr}");
+    let mut ws = ws_connect_path(addr, &path, &a.cookies, &origin).await;
+    recv_until(&mut ws, "init", |v| is_type(v, "collab.init")).await;
+    let sort = json!([{"id": 0, "order": null}, {"id": 1, "order": 0}, {"id": 2, "order": 1}]);
+    let rest = json!(["the second entry", "third"]);
+    let remove = json!({"type": "collab.update_key", "path": field, "value": rest, "sort": sort});
+    send(&mut ws, remove).await;
+    recv_until(&mut ws, "removed", |v| is_type(v, "collab.update_key")).await;
+    assert_eq!(
+        places(&mut a).await,
+        [
+            at("", None),
+            at(".[0]", Some(10)),
+            at(".[1]", Some(5)),
+            at(".[1]", None)
+        ]
+    );
+
+    // Another program writes shorter texts.
+    let shorter = json!({"data": {"references": ["the", "third"]}});
+    let (s, v) = a
+        .patch(&format!("{base}/findings/{finding}/"), shorter)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        places(&mut a).await,
+        [
+            at("", None),
+            at(".[0]", None),
+            at(".[1]", Some(5)),
+            at(".[1]", None)
+        ]
+    );
+}
+
+/// Whoever connects later hears where everybody's cursors are. Old places would be behind the end
+/// of a text that others made shorter.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn cursors_move_with_the_text() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let addr = spawn_server(ctx.clone()).await;
+    let origin = format!("http://{addr}");
+    let (name, password) = create_user(&ctx, false).await;
+    let mut a = login(&ctx, &name, &password).await;
+    let notes = "/api/v1/pentestusers/self/notes/";
+    let note = json!({"title": "Note", "text": "hello world"});
+    let (s, note) = a.post(notes, note).await;
+    assert_eq!(s, StatusCode::CREATED, "{note}");
+    let text = format!("notes.{}.text", note["id"].as_str().unwrap());
+    let path = "/api/ws/pentestusers/self/notes/";
+    let connect = async || {
+        let mut ws = ws_connect_path(addr, path, &a.cookies, &origin).await;
+        let init = recv_until(&mut ws, "init", |v| is_type(v, "collab.init")).await;
+        (ws, init)
+    };
+    let at = |pos: u32| json!({"ranges": [{"anchor": pos, "head": pos}], "main": 0});
+    let awareness = |v: &serde_json::Value| is_type(v, "collab.awareness");
+    let (mut reader, _) = connect().await;
+    let (mut writer, init) = connect().await;
+    let mut version = init["version"].clone();
+    let here = json!({"type": "collab.awareness", "path": text, "selection": at(11)});
+    send(&mut reader, here).await;
+    recv_until(&mut writer, "cursor", awareness).await;
+
+    for (changes, place) in [(json!([[6], 5]), Some(5)), (json!([[0, "ab"], 5]), Some(7))] {
+        let update = json!({"type": "collab.update_text", "path": text, "version": version, "updates": [{"changes": changes}]});
+        send(&mut writer, update).await;
+        let changed = |v: &serde_json::Value| is_type(v, "collab.update_text");
+        version = recv_until(&mut writer, "text", changed).await["version"].clone();
+        recv_until(&mut reader, "text", changed).await;
+        let (mut later, _) = connect().await;
+        let heard = recv_until(&mut later, "cursor", awareness).await;
+        assert_eq!(heard["selection"], place.map_or(json!(null), at));
+    }
+    // It is no place in a text.
+    let wrong = json!({"type": "collab.awareness", "path": text, "selection": {"a": 1}});
+    send(&mut reader, wrong).await;
+    recv_until(&mut reader, "refused", |v| is_type(v, "error")).await;
+}

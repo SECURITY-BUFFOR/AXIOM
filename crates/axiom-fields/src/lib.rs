@@ -23,6 +23,7 @@ pub mod field;
 pub mod finding_order;
 pub mod normalize;
 pub mod path;
+mod schema;
 pub mod validate;
 pub mod values;
 

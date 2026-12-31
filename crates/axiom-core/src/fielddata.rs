@@ -1,22 +1,15 @@
 //! Field data of sections, findings and templates: checks when saving, shaping to a definition
 //! and moving data to another definition.
 
-use axiom_fields::{Field, IssueKind, NormalizeOptions, ValueChecker, ValueIssue, normalize};
+use axiom_fields::{Field, NormalizeOptions, ValueChecker, ValueIssue, normalize};
 use serde_json::{Map, Value, json};
 
 use crate::ApiError;
 
-/// Problems that block saving: the JSON shape of every value (lenient check) and malformed
-/// dates. Content rules (CVSS vectors, patterns, …) only produce warnings when publishing.
+/// Problems that block saving. Content rules (CVSS vectors, patterns, …) only produce warnings
+/// when publishing.
 pub fn save_issues(fields: &[Field], data: &Value) -> Vec<ValueIssue> {
-    let mut issues = ValueChecker::lenient().check_data(fields, data, "");
-    issues.extend(
-        ValueChecker::strict()
-            .check_data(fields, data, "")
-            .into_iter()
-            .filter(|i| i.kind == IssueKind::InvalidDate),
-    );
-    issues
+    ValueChecker::saving().check_data(fields, data, "")
 }
 
 /// `{"data": {"<path>": ["<message>"]}}`.

@@ -831,3 +831,43 @@ fn id_rule() {
         assert_eq!(is_valid_id(id), ok, "{id}");
     }
 }
+
+/// Checking a value with such a schema would never end.
+#[test]
+fn json_schemas_that_lead_back_to_themselves_are_refused() {
+    let schema_errors = |schema: &Value| {
+        let mut d = design();
+        let field = json!({"id": "raw", "type": "json", "label": "Raw", "schema": schema});
+        d["finding_fields"].as_array_mut().unwrap().push(field);
+        let errors = errors_of(&d).into_iter();
+        errors.map(|e| e.path).collect::<Vec<_>>()
+    };
+    for schema in [
+        json!({"$ref": "#/$defs/a", "$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"$ref": "#/$defs/a"}}}),
+        json!({"allOf": [{"$ref": "#"}]}),
+        json!({"properties": {"x": {"anyOf": [{"type": "string"}, {"$ref": "#/properties/x"}]}}}),
+        json!({"if": {"$ref": "#"}}),
+        json!({"$id": "https://example.com/s", "not": {"$ref": "https://example.com/s"}}),
+        json!({"$anchor": "top", "oneOf": [{"$ref": "#top"}]}),
+        json!({"$dynamicAnchor": "top", "oneOf": [{"$dynamicRef": "#top"}]}),
+    ] {
+        assert_eq!(
+            schema_errors(&schema),
+            ["finding_fields[5].schema"],
+            "{schema}"
+        );
+        // It can be in a design from before.
+        let field = field_json(json!({"type": "json", "schema": schema}));
+        let field: Field = serde_json::from_value(field).unwrap();
+        let issues = ValueChecker::strict().check_value(&field, &json!({"x": 1}), "f");
+        assert_eq!(issues[0].kind, IssueKind::InvalidSchema, "{schema}");
+    }
+    // A tree is described by a schema that refers to itself for the parts of a value.
+    for schema in [
+        json!({"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#"}}}}),
+        json!({"$defs": {"a": {"type": "string"}}, "allOf": [{"$ref": "#/$defs/a"}, {"$ref": "#/$defs/a"}]}),
+        json!(true),
+    ] {
+        assert!(schema_errors(&schema).is_empty(), "{schema}");
+    }
+}

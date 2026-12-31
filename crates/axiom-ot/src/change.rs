@@ -54,10 +54,25 @@ fn check_len(expected: usize, actual: usize) -> Result<(), OtError> {
     }
 }
 
-fn json_len(v: &Value) -> Result<usize, OtError> {
-    v.as_u64()
-        .and_then(|n| usize::try_from(n).ok())
-        .ok_or_else(|| OtError::InvalidJson(format!("expected a non-negative integer, got {v}")))
+/// Longer than every document.
+const MAX_LEN: u64 = u32::MAX as u64;
+
+/// Reads lengths that belong to one document. Their sum has a limit, so nothing that is
+/// calculated with them later can overflow.
+#[derive(Default)]
+struct Lengths(u64);
+
+impl Lengths {
+    fn read(&mut self, v: &Value) -> Result<usize, OtError> {
+        let len = v.as_u64().ok_or_else(|| {
+            OtError::InvalidJson(format!("expected a non-negative integer, got {v}"))
+        })?;
+        self.0 = self.0.saturating_add(len);
+        if self.0 > MAX_LEN {
+            return Err(OtError::InvalidJson("no document is that long".into()));
+        }
+        Ok(len as usize)
+    }
 }
 
 impl ChangeSet {
@@ -160,17 +175,18 @@ impl ChangeSet {
             .as_array()
             .ok_or_else(|| OtError::InvalidJson("expected an array".into()))?;
         let mut sections = Vec::with_capacity(parts.len());
+        let mut old = Lengths::default();
         for part in parts {
             match part {
                 Value::Number(_) => sections.push(Section {
-                    len: json_len(part)?,
+                    len: old.read(part)?,
                     ins: None,
                 }),
                 Value::Array(items) => {
                     let (first, lines) = items
                         .split_first()
                         .ok_or_else(|| OtError::InvalidJson("empty array in change set".into()))?;
-                    let len = json_len(first)?;
+                    let len = old.read(first)?;
                     let mut text = Vec::new();
                     for (i, line) in lines.iter().enumerate() {
                         let line = line.as_str().ok_or_else(|| {
@@ -385,14 +401,16 @@ impl ChangeDesc {
                 "change description must have an even number of entries".into(),
             ));
         }
+        let (mut old, mut new) = (Lengths::default(), Lengths::default());
         let sections = parts
             .chunks(2)
             .map(|pair| {
-                let len = json_len(&pair[0])?;
+                let len = old.read(&pair[0])?;
                 let ins = if pair[1].as_i64() == Some(-1) {
+                    new.read(&pair[0])?;
                     None
                 } else {
-                    Some(json_len(&pair[1])?)
+                    Some(new.read(&pair[1])?)
                 };
                 Ok(Section { len, ins })
             })

@@ -333,19 +333,17 @@ impl CommentService {
         let text = text_input(input, true)?.unwrap_or_default();
         let range = parse_range(input.get("text_range"))?;
         let (data, assignee, link) = Self::target(ctx, p, &target).await?;
-        let quoted = match (input.get("text_original"), &range) {
-            (Some(Value::String(s)), Some(_)) => Some(s.clone()),
-            (_, Some(r)) => {
-                let (from, to) = (
-                    r["from"].as_u64().unwrap_or(0) as usize,
-                    r["to"].as_u64().unwrap_or(0) as usize,
-                );
-                value_at(&data, &field)
-                    .and_then(Value::as_str)
-                    .and_then(|t| utf16_slice(t, from, to))
-            }
-            _ => None,
+        let passage = range.as_ref().and_then(|r| {
+            let (from, to) = (r["from"].as_u64()?, r["to"].as_u64()?);
+            let text = value_at(&data, &field)?.as_str()?;
+            utf16_slice(text, from.try_into().ok()?, to.try_into().ok()?)
+        });
+        let quoted = match input.get("text_original") {
+            Some(Value::String(s)) if range.is_some() => Some(s.clone()),
+            _ => passage.clone(),
         };
+        // Somebody else can have removed the passage a moment ago. The comment is still wanted.
+        let range = range.filter(|_| passage.is_some());
         let id = match input.get("id") {
             Some(Value::String(s)) => {
                 Uuid::parse_str(s).map_err(|_| ApiError::field("id", "Not a valid id."))?
