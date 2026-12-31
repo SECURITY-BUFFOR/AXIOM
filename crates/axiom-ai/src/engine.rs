@@ -370,19 +370,26 @@ async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, End> {
         let mut asked = false;
         for c in &reply.tool_calls {
             let result = if c.name == QUESTION_TOOL {
-                if c.args["question"]
+                let empty = c.args["question"]
                     .as_str()
-                    .is_some_and(|q| !q.trim().is_empty())
-                {
+                    .is_none_or(|q| q.trim().is_empty());
+                if !empty && !asked {
                     asked = true;
                     continue;
                 }
+                // The user answers one question at a time; a second one would be closed with the
+                // answer to the first.
+                let error = if empty {
+                    "The argument \"question\" is required."
+                } else {
+                    "Only one question can be open at a time. Ask this one after the answer."
+                };
                 ToolResult {
                     tool_call_id: c.id.clone(),
                     name: c.name.clone(),
                     status: "error".into(),
-                    content: "The argument \"question\" is required.".into(),
-                    output: json!({"error": "No question given."}),
+                    content: error.into(),
+                    output: json!({"error": error}),
                 }
             } else {
                 let caller = caller_now(&plan.env(&caller, &budget, cancel)).await?;

@@ -158,7 +158,7 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
     if !o.helper {
         out.push(spec(
             QUESTION_TOOL,
-            "Ask the user a question and wait for the answer (the run pauses). Offer choices when there are obvious ones; the user can also answer freely.",
+            "Ask the user one question and wait for the answer (the run pauses). Ask only one at a time, or put what belongs together into one question. Offer choices when there are obvious ones; the user can also answer freely.",
             json!({"type": "object", "properties": {
                 "question": {"type": "string"},
                 "choices": {"type": "array", "items": {"type": "string"}}

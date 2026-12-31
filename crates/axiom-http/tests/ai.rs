@@ -2216,3 +2216,50 @@ async fn long_texts_are_read_to_the_end_and_not_replaced_as_a_whole() {
     let stored = note["text"].as_str().unwrap();
     assert!(stored.starts_with("line00000") && stored.trim_end().ends_with("the end"));
 }
+
+/// The panel sends the answer to one question. Of several at once, the others would be closed
+/// without anybody having seen what they were for.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn one_question_is_open_at_a_time() {
+    let Some(mut b) = Bench::new("AI questions").await else {
+        return;
+    };
+    let ask = |id: &str, q: &str| call(id, "ask_question", json!({"question": q}));
+    let text = |t: &str| claude(json!([{"type": "text", "text": t}]), "end_turn");
+    b.mock.will_answer([
+        claude(
+            json!([
+                ask("q1", "Language?"),
+                ask("q2", "Severity?"),
+                call("t1", "outline", json!({}))
+            ]),
+            "tool_use",
+        ),
+        claude(json!([ask("q3", "Severity?")]), "tool_use"),
+        text("Thank you."),
+    ]);
+    let t = b
+        .say(json!({"model": "claude", "messages": ["Write it"]}))
+        .await;
+    assert_eq!(t["run_status"], "interrupted", "{t}");
+    let open = |t: &Value| -> Vec<String> {
+        let list = t["interrupts"].as_array().unwrap();
+        list.iter()
+            .map(|q| q["id"].as_str().unwrap().into())
+            .collect()
+    };
+    assert_eq!(open(&t), ["q1"], "{t}");
+    let id = t["id"].clone();
+    let answer = |q: &str, text: &str| json!({"id": id, "resume": {q: text}});
+    let t = b.say(answer("q1", "English")).await;
+    assert_eq!(open(&t), ["q3"], "{t}");
+    let sent = b.mock.seen()[1]["messages"].to_string();
+    assert!(
+        sent.contains("English") && sent.contains("one question"),
+        "{sent}"
+    );
+    assert!(!sent.contains("did not answer"), "{sent}");
+    let t = b.say(answer("q3", "High")).await;
+    assert_eq!(t["run_status"], "completed", "{t}");
+}
