@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::RETRY_DELAYS;
 use crate::manifest::Manifest;
 
 pub struct SidecarPlugin {
@@ -91,6 +92,9 @@ fn sign_v2(secret: &str, timestamp: &str, request_id: &str, r: &Signed) -> Strin
     );
     hex(&mac.finalize().into_bytes())
 }
+
+/// Largest answer that is passed on. It is held in memory.
+const MAX_ANSWER: usize = 200 * 1024 * 1024;
 
 /// Why a request did not get an answer from the sidecar.
 #[derive(Debug, thiserror::Error)]
@@ -212,12 +216,28 @@ impl SidecarPlugin {
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let body = res.bytes().await.map_err(|e| failed(e.to_string()))?;
-        Ok((status, ct, body))
+        let body = http_body_util::Limited::new(reqwest::Body::from(res), MAX_ANSWER);
+        let body = http_body_util::BodyExt::collect(body).await;
+        let body = body.map_err(|e| failed(format!("sidecar answer: {e}")))?;
+        Ok((status, ct, body.to_bytes()))
     }
 
+    /// Sends an event, again after a while when the plugin does not take it: it may be starting.
     pub async fn send_event(&self, ctx: &AppContext, event: &Value) {
         let body = json!({"event": event}).to_string();
+        for wait in RETRY_DELAYS.map(Some).into_iter().chain([None]) {
+            let Err(e) = self.try_event(ctx, body.clone()).await else {
+                return;
+            };
+            let Some(wait) = wait else {
+                tracing::warn!(plugin = %self.id, "event delivery failed: {e}");
+                return;
+            };
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    async fn try_event(&self, ctx: &AppContext, body: String) -> reqwest::Result<()> {
         let headers = self.headers(
             ctx,
             &Signed {
@@ -237,9 +257,7 @@ impl SidecarPlugin {
         for (k, v) in headers {
             req = req.header(k, v);
         }
-        if let Err(e) = req.send().await.and_then(|r| r.error_for_status()) {
-            tracing::warn!(plugin = %self.id, "event delivery failed: {e}");
-        }
+        req.send().await?.error_for_status().map(drop)
     }
 }
 

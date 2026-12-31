@@ -11,6 +11,8 @@ use axiom_core::collab;
 use axiom_core::events::Event;
 use axiom_core::projects::ProjectService;
 use axiom_core::{ApiError, AppContext, events};
+use axiom_db::DbError;
+use axiom_db::sqlx::{self, PgConnection};
 use axiom_fields::FieldType;
 use axiom_http::error::ApiResult;
 use axiom_http::extract::AuthUser;
@@ -33,6 +35,10 @@ const FORMAT: &str = "PLUGIN_NUMBERING_FORMAT";
 const START: &str = "PLUGIN_NUMBERING_START";
 const LEGACY_PREFIX: &str = "PLUGIN_PROJECTNUMBER_PREFIX";
 const DEFAULT_FORMAT: &str = "#{n}";
+/// Without the number, all projects would get the same tag. A blank value means the default.
+const FORMAT_PATTERN: &str = r"\s*|.*\{n(:[^{}]*)?\}.*";
+/// Longest number with its zeros.
+const MAX_WIDTH: usize = 20;
 
 /// The tag for number `n` at time `now`.
 pub fn format_number(format: &str, n: i64, now: chrono::DateTime<chrono::Utc>) -> String {
@@ -51,6 +57,7 @@ pub fn format_number(format: &str, n: i64, now: chrono::DateTime<chrono::Utc>) -
             "n" => {
                 let width: usize = spec.trim_start_matches('0').parse().unwrap_or(0);
                 let width = if spec.starts_with('0') { width } else { 0 };
+                let width = width.min(MAX_WIDTH);
                 out.push_str(&format!("{n:0width$}"));
             }
             "year" => out.push_str(&now.year().to_string()),
@@ -66,7 +73,10 @@ pub fn format_number(format: &str, n: i64, now: chrono::DateTime<chrono::Utc>) -
 }
 
 fn uses_year(format: &str) -> bool {
-    format.contains("{year}") || format.contains("{yy}")
+    let names = format.split('{').skip(1);
+    names
+        .filter_map(|n| n.split([':', '}']).next())
+        .any(|n| n == "year" || n == "yy")
 }
 
 /// The format in effect (the former prefix setting means `<prefix>{n}` while the format is
@@ -90,11 +100,38 @@ fn current_format(ctx: &AppContext) -> String {
 
 /// Numbers a project once; returns its tag (None when it was numbered already or is gone).
 pub async fn assign(ctx: &AppContext, project_id: Uuid) -> Result<Option<String>, ApiError> {
-    let plugin = common::uuid(ID);
-    let key = format!("project:{project_id}");
-    if kv::get(ctx, plugin, &key).await?.is_some() {
+    // Under the project's collaboration lock: a concurrent change by a user either sees the new
+    // tag or is seen here. The counter, the note of the number and the tag are one transaction.
+    let mut batch = collab::begin(ctx, project_id).await?;
+    let Some(db) = batch.conn() else {
         return Ok(None);
-    }
+    };
+    let Some(tag) = number(ctx, db, project_id).await? else {
+        return Ok(None);
+    };
+    batch.commit(ctx).await?;
+    events::emit(
+        ctx,
+        "project.updated",
+        Some(project_id),
+        None,
+        None,
+        json!({"tags_added": [tag]}),
+    );
+    Ok(Some(tag))
+}
+
+async fn number(
+    ctx: &AppContext,
+    db: &mut PgConnection,
+    project_id: Uuid,
+) -> Result<Option<String>, ApiError> {
+    let plugin = common::uuid(ID);
+    let tags = sqlx::query_scalar::<_, Vec<String>>("SELECT tags FROM projects WHERE id = $1");
+    let tags = tags.bind(project_id).fetch_optional(&mut *db).await;
+    let Some(tags) = tags.map_err(DbError::from)? else {
+        return Ok(None);
+    };
     let now = chrono::Utc::now();
     let format = current_format(ctx);
     let start = ctx
@@ -108,48 +145,47 @@ pub async fn assign(ctx: &AppContext, project_id: Uuid) -> Result<Option<String>
     } else {
         "counter".to_string()
     };
-    // Write under the project's collaboration lock: a concurrent settings change by a user
-    // either sees the new tag or is seen by it.
-    let batch = collab::begin(ctx, project_id).await?;
-    let Some(row) = axiom_db::projects::find_by_id(&ctx.db.pool, project_id).await? else {
-        return Ok(None);
-    };
-    let n = kv::next_number(ctx, plugin, &counter, start).await?;
+    let n = kv::next_number(db, plugin, &counter, start).await?;
     let tag = format_number(&format, n, now);
-    if !kv::insert_new(ctx, plugin, &key, &json!({"number": n, "tag": tag})).await? {
+    let key = format!("project:{project_id}");
+    if !kv::insert_new(db, plugin, &key, &json!({"number": n, "tag": tag})).await? {
         return Ok(None);
     }
-    if !row.tags.contains(&tag) {
-        let mut tags = row.tags.clone();
-        tags.push(tag.clone());
-        axiom_db::projects::update(
-            &ctx.db.pool,
-            project_id,
-            &axiom_db::projects::ProjectWrite {
-                name: &row.name,
-                design_id: row.design_id,
-                language: &row.language,
-                tags: &tags,
-                readonly: row.readonly,
-                finished: row.finished,
-                override_finding_order: row.override_finding_order,
-                copy_of_id: row.copy_of_id,
-                extra: row.extra.as_deref(),
-                source: &row.source,
-            },
-        )
-        .await?;
-    }
-    batch.commit(ctx).await?;
-    events::emit(
-        ctx,
-        "project.updated",
-        Some(project_id),
-        None,
-        None,
-        json!({"tags_added": [tag]}),
-    );
+    // A copy brings the number of the project it was made from.
+    sqlx::query(
+        "UPDATE projects SET updated = now(), search_dirty = true, tags = ARRAY(
+             SELECT t FROM unnest($2::text[]) WITH ORDINALITY AS old(t, i) WHERE NOT EXISTS (
+                 SELECT FROM plugin_kv WHERE plugin_id = $3 AND starts_with(key, 'project:') AND value->>'tag' = t)
+             ORDER BY i) || $4::text
+         WHERE id = $1",
+    )
+    .bind(project_id)
+    .bind(tags)
+    .bind(plugin)
+    .bind(&tag)
+    .execute(db)
+    .await
+    .map_err(DbError::from)?;
     Ok(Some(tag))
+}
+
+/// Projects of the last hour without a number: the server stopped before it gave them one.
+async fn missed(ctx: &AppContext) -> Result<Vec<Uuid>, ApiError> {
+    let ids = sqlx::query_scalar(
+        "SELECT id FROM projects WHERE created > now() - interval '1 hour' AND NOT EXISTS (
+             SELECT FROM plugin_kv WHERE plugin_id = $1 AND key = 'project:' || projects.id)
+         ORDER BY created",
+    )
+    .bind(common::uuid(ID))
+    .fetch_all(&ctx.db.pool)
+    .await;
+    Ok(ids.map_err(DbError::from)?)
+}
+
+async fn assign_or_warn(ctx: &AppContext, project_id: Uuid) {
+    if let Err(e) = assign(ctx, project_id).await {
+        tracing::warn!(plugin = NAME, project = %project_id, "numbering failed: {}", e.message());
+    }
 }
 
 /// `GET …/projects/<id>`: the number of a project the caller can see.
@@ -167,18 +203,20 @@ pub struct Numbering;
 
 impl BuiltinPlugin for Numbering {
     fn manifest(&self) -> Manifest {
+        let mut format = common::setting(
+            FORMAT,
+            FieldType::String,
+            "Project number format",
+            json!(DEFAULT_FORMAT),
+            "Tag added to new projects. {n} is the number and must be there ({n:03} pads it to three digits); {year}, {yy} and {month} are the creation date. With the year in the format, numbering restarts every year.",
+        );
+        format.pattern = Some(FORMAT_PATTERN.into());
         common::manifest(
             ID,
             NAME,
             "Gives every new project a sequential number, added to its tags",
             vec![
-                common::setting(
-                    FORMAT,
-                    FieldType::String,
-                    "Project number format",
-                    json!(DEFAULT_FORMAT),
-                    "Tag added to new projects. {n} is the number ({n:03} pads it to three digits); {year}, {yy} and {month} are the creation date. With the year in the format, numbering restarts every year.",
-                ),
+                format,
                 common::setting(
                     START,
                     FieldType::Number,
@@ -201,14 +239,25 @@ impl BuiltinPlugin for Numbering {
         Router::new().route("/projects/{project_id}", get(project_number))
     }
 
+    fn on_start(&self, ctx: AppContext) -> BoxFuture {
+        Box::pin(async move {
+            match missed(&ctx).await {
+                Ok(ids) => {
+                    for id in ids {
+                        assign_or_warn(&ctx, id).await;
+                    }
+                }
+                Err(e) => tracing::warn!(plugin = NAME, "numbering failed: {}", e.message()),
+            }
+        })
+    }
+
     fn on_event(&self, ctx: AppContext, event: Event) -> BoxFuture {
         Box::pin(async move {
-            if event.kind != "project.created" {
-                return;
-            }
-            let Some(pid) = event.project_id else { return };
-            if let Err(e) = assign(&ctx, pid).await {
-                tracing::warn!(plugin = NAME, project = %pid, "numbering failed: {}", e.message());
+            if event.kind == "project.created"
+                && let Some(id) = event.project_id
+            {
+                assign_or_warn(&ctx, id).await;
             }
         })
     }
@@ -229,5 +278,10 @@ mod tests {
         assert_eq!(format_number("P{x}{n}", 1, at), "P{x}1");
         assert_eq!(format_number("open {n", 1, at), "open {n");
         assert!(uses_year("A-{yy}") && !uses_year("#{n}"));
+        // A year is a year also with a width, which only numbers have.
+        assert_eq!(format_number("{year:4}/{n}", 7, at), "2026/7");
+        assert!(uses_year("{year:4}/{n}") && !uses_year("{years}"));
+        let wide = format_number("{n:0999999999}", 7, at);
+        assert_eq!(wide, format!("{:020}", 7));
     }
 }

@@ -14,7 +14,7 @@ use http::StatusCode;
 use serde_json::{Value, json};
 
 async fn scan_admin(ctx: &AppContext) -> Client {
-    let (router, _) = support::app(ctx, &["scanimport"], &[]);
+    let (router, _) = support::app(ctx, &["scanimport"], &[]).await;
     support::admin(ctx, &router).await
 }
 
@@ -72,7 +72,9 @@ fn finding(title: &str) -> Value {
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]
 async fn a_refused_entry_leaves_no_findings() {
-    let Some(ctx) = context().await else { return };
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
     let mut c = scan_admin(&ctx).await;
     let (id, import) = project(&mut c).await;
     let list = json!({"findings": [
@@ -87,7 +89,9 @@ async fn a_refused_entry_leaves_no_findings() {
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]
 async fn line_breaks_are_stored_as_the_editor_counts_them() {
-    let Some(ctx) = context().await else { return };
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
     let mut c = scan_admin(&ctx).await;
     let (id, import) = project(&mut c).await;
     let list = json!({"findings": [{"data": {"title": "x", "description": "a\r\nb"}}]});
@@ -103,7 +107,9 @@ async fn line_breaks_are_stored_as_the_editor_counts_them() {
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]
 async fn an_import_ends_also_when_nobody_waits_for_it() {
-    let Some(ctx) = context().await else { return };
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
     let mut c = scan_admin(&ctx).await;
     let (id, import) = project(&mut c).await;
     let names: Vec<String> = (10..60).map(|n| format!("f{n}")).collect();
