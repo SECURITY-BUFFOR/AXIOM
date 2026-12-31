@@ -82,19 +82,13 @@ fn uses_year(format: &str) -> bool {
 /// The format in effect (the former prefix setting means `<prefix>{n}` while the format is
 /// not set).
 fn current_format(ctx: &AppContext) -> String {
-    let explicit = ctx
-        .config
-        .source(FORMAT)
-        .is_some_and(|s| s != Source::Default);
-    if !explicit
-        && let Some((Value::String(prefix), s)) = ctx.config.get_with_source(LEGACY_PREFIX)
-        && s != Source::Default
-    {
-        return format!("{prefix}{{n}}");
-    }
-    ctx.config
-        .get_str(FORMAT)
+    let set = |id: &str| match ctx.config.get_with_source(id) {
+        Some((Value::String(s), source)) if source != Source::Default => Some(s),
+        _ => None,
+    };
+    set(FORMAT)
         .filter(|f| !f.trim().is_empty())
+        .or_else(|| set(LEGACY_PREFIX).map(|prefix| format!("{prefix}{{n}}")))
         .unwrap_or_else(|| DEFAULT_FORMAT.into())
 }
 

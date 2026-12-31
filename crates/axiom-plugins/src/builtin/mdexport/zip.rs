@@ -1,13 +1,23 @@
 //! A minimal ZIP writer (deflate, no ZIP64): enough for exports of a few hundred files.
 //! Format: PKWARE APPNOTE (local headers, central directory, end record).
 
+use std::borrow::Cow;
 use std::io::Write;
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
+/// How the content of a file is stored (values of the format).
+#[derive(Clone, Copy)]
+pub enum Method {
+    /// As it is, for files that are compressed already.
+    Stored = 0,
+    Deflated = 8,
+}
+
 struct Entry {
     name: String,
+    method: Method,
     crc: u32,
     compressed: u32,
     size: u32,
@@ -42,15 +52,21 @@ impl ZipWriter {
     }
 
     /// Adds a file (`name` with `/` separators, UTF-8).
-    pub fn add(&mut self, name: &str, data: &[u8]) -> std::io::Result<()> {
+    pub fn add(&mut self, name: &str, data: &[u8], method: Method) -> std::io::Result<()> {
         let mut crc = flate2::Crc::new();
         crc.update(data);
-        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-        enc.write_all(data)?;
-        let compressed = enc.finish()?;
-        let too_big = || std::io::Error::other("file too large for this ZIP writer");
+        let compressed = match method {
+            Method::Stored => Cow::Borrowed(data),
+            Method::Deflated => {
+                let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+                enc.write_all(data)?;
+                Cow::Owned(enc.finish()?)
+            }
+        };
+        let name_length = u16::try_from(name.len()).map_err(|_| too_big())?;
         let entry = Entry {
             name: name.to_string(),
+            method,
             crc: crc.sum(),
             compressed: u32::try_from(compressed.len()).map_err(|_| too_big())?,
             size: u32::try_from(data.len()).map_err(|_| too_big())?,
@@ -60,13 +76,13 @@ impl ZipWriter {
         o.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         o.extend_from_slice(&20u16.to_le_bytes()); // version needed
         o.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
-        o.extend_from_slice(&8u16.to_le_bytes()); // deflate
+        o.extend_from_slice(&(method as u16).to_le_bytes());
         o.extend_from_slice(&self.time.to_le_bytes());
         o.extend_from_slice(&self.date.to_le_bytes());
         o.extend_from_slice(&entry.crc.to_le_bytes());
         o.extend_from_slice(&entry.compressed.to_le_bytes());
         o.extend_from_slice(&entry.size.to_le_bytes());
-        o.extend_from_slice(&(entry.name.len() as u16).to_le_bytes());
+        o.extend_from_slice(&name_length.to_le_bytes());
         o.extend_from_slice(&0u16.to_le_bytes());
         o.extend_from_slice(entry.name.as_bytes());
         o.extend_from_slice(&compressed);
@@ -74,15 +90,16 @@ impl ZipWriter {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Vec<u8> {
-        let start = self.out.len() as u32;
+    pub fn finish(mut self) -> std::io::Result<Vec<u8>> {
+        let n = u16::try_from(self.entries.len()).map_err(|_| too_big())?;
+        let start = u32::try_from(self.out.len()).map_err(|_| too_big())?;
         for e in &self.entries {
             let o = &mut self.out;
             o.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
             o.extend_from_slice(&20u16.to_le_bytes()); // made by
             o.extend_from_slice(&20u16.to_le_bytes()); // needed
             o.extend_from_slice(&0x0800u16.to_le_bytes());
-            o.extend_from_slice(&8u16.to_le_bytes());
+            o.extend_from_slice(&(e.method as u16).to_le_bytes());
             o.extend_from_slice(&self.time.to_le_bytes());
             o.extend_from_slice(&self.date.to_le_bytes());
             o.extend_from_slice(&e.crc.to_le_bytes());
@@ -94,8 +111,8 @@ impl ZipWriter {
             o.extend_from_slice(&e.offset.to_le_bytes());
             o.extend_from_slice(e.name.as_bytes());
         }
-        let size = self.out.len() as u32 - start;
-        let n = self.entries.len() as u16;
+        let end = u32::try_from(self.out.len()).map_err(|_| too_big())?;
+        let size = end - start;
         let o = &mut self.out;
         o.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
         o.extend_from_slice(&[0; 4]); // disk numbers
@@ -104,8 +121,13 @@ impl ZipWriter {
         o.extend_from_slice(&size.to_le_bytes());
         o.extend_from_slice(&start.to_le_bytes());
         o.extend_from_slice(&0u16.to_le_bytes());
-        self.out
+        Ok(self.out)
     }
+}
+
+/// More than this format can hold without its extension for large archives.
+fn too_big() -> std::io::Error {
+    std::io::Error::other("too much for one ZIP file")
 }
 
 #[cfg(test)]
@@ -115,19 +137,23 @@ mod tests {
     #[test]
     fn writes_a_readable_archive() {
         let mut z = ZipWriter::new(chrono::Utc::now());
-        z.add("a/readme.md", b"# Hello\n").unwrap();
-        z.add("a/images/x.png", &[0u8; 1000]).unwrap();
-        let data = z.finish();
+        z.add("a/readme.md", b"# Hello\n", Method::Deflated)
+            .unwrap();
+        z.add("a/images/x.png", &[0u8; 1000], Method::Deflated)
+            .unwrap();
+        z.add("a/images/y.png", b"\x89PNG as it is", Method::Stored)
+            .unwrap();
+        let data = z.finish().unwrap();
         // `AXIOM_ZIP_OUT=<file>` keeps the archive for checking with other tools.
         if let Ok(path) = std::env::var("AXIOM_ZIP_OUT") {
             std::fs::write(path, &data).unwrap();
         }
         assert_eq!(&data[..4], b"PK\x03\x04");
-        // End record: two entries.
+        // End record: three entries.
         let end = &data[data.len() - 22..];
         assert_eq!(&end[..4], b"PK\x05\x06");
-        assert_eq!(u16::from_le_bytes([end[10], end[11]]), 2);
-        // Central directory: two 46-byte headers plus names, back to back.
+        assert_eq!(u16::from_le_bytes([end[10], end[11]]), 3);
+        // Central directory: 46-byte headers plus names, back to back.
         let cd = u32::from_le_bytes(end[16..20].try_into().unwrap()) as usize;
         assert_eq!(&data[cd..cd + 4], b"PK\x01\x02");
         let second = cd + 46 + "a/readme.md".len();

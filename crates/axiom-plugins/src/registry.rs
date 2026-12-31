@@ -388,11 +388,13 @@ fn deprecated_settings(ctx: &AppContext, manifest: &Manifest) -> Vec<String> {
 }
 
 /// Value of a plugin setting, falling back to the former setting `legacy` while the current
-/// one is not set (environment or database).
+/// one is not set (environment or database). A blank text is not set: pages send all their fields,
+/// also those that they show empty.
 pub fn setting_with_legacy(ctx: &AppContext, id: &str, legacy: &str) -> Value {
     let current = ctx.config.get_with_source(id);
     if let Some((v, s)) = &current
         && *s != Source::Default
+        && v.as_str().is_none_or(|v| !v.trim().is_empty())
     {
         return v.clone();
     }
