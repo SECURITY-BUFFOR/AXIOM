@@ -11,6 +11,8 @@ LABEL org.opencontainers.image.title="AXIOM PDF service" \
       org.opencontainers.image.source="https://github.com/SECURITY-BUFFOR/AXIOM" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 XDG_CACHE_HOME=/tmp/cache
+# A new value gets the packages anew. Otherwise Docker keeps those of the first build.
+ARG SYSTEM_PACKAGES=
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 libffi8 libjpeg62-turbo libopenjp2-7 \
         fonts-noto fonts-noto-color-emoji fonts-noto-cjk fonts-noto-mono fontconfig \

@@ -11,6 +11,9 @@ pdf_image_for() {
   echo "${image%:*}-pdf:${last##*:}"
 }
 
+# The version that these files came with: the newest one that the changelog describes.
+version_here() { sed -n '/^## \[[0-9]/{s/^## \[\([0-9.]*\)\].*/\1/p;q}' ../CHANGELOG.md; }
+
 set_env() {
   local file="$1" key="$2" value="$3"
   if grep -q "^$key=" "$file" 2>/dev/null; then
@@ -131,17 +134,17 @@ siphon_proxy_on() {
   done
 }
 
-# Wait until the API answers its health check (stdin detached: callers may read user input).
-wait_healthy() {
-  local seconds="${1:-180}"
-  for _ in $(seq 1 $((seconds / 2))); do
-    if docker compose exec -T axiom curl -fsS http://localhost:8000/api/public/utils/healthcheck/ </dev/null >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 2
-  done
-  echo "AXIOM did not become healthy within ${seconds}s; see: docker compose logs axiom" >&2
-  return 1
+# Builds the images from the source here. SYSTEM_PACKAGES is new every week, and so are the packages of
+# Debian in them, such as Chromium. Without it Docker would take those of the first build for ever.
+build_images() { SYSTEM_PACKAGES="$(date +%G-%V)" docker compose build --pull; }
+
+# start <seconds>: starts everything and waits until AXIOM answers.
+start() {
+  if ! docker compose up -d --wait --wait-timeout "$1" < /dev/null; then
+    echo "AXIOM did not answer within $(($1 / 60)) minutes. See what it does: cd deploy && docker compose logs --tail 50 axiom" >&2
+    echo "When it still changes the database, let it finish, then start the rest: docker compose up -d --wait" >&2
+    return 1
+  fi
 }
 
 # Starts the proxy in deploy/proxy anew if it runs, so that it has what an update changed there.
@@ -149,6 +152,7 @@ update_proxy() {
   # deploy/proxy/.env has a project name of its own, which one in the environment would replace.
   in_proxy() { (cd proxy && env -u COMPOSE_PROJECT_NAME docker compose "$@"); }
   [[ -s proxy/.env && -n "$(in_proxy ps -q caddy)" ]] || return 0
+  in_proxy pull --quiet caddy || echo "No newer proxy could be fetched (see above), so it stays as it is." >&2
   echo "Starting the proxy anew…"
   if ! in_proxy up -d --force-recreate --wait --wait-timeout 180; then
     echo "AXIOM was updated, but the proxy in front of it does not answer. See what it says:" >&2

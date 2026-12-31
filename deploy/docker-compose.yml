@@ -7,16 +7,17 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-axiom}
+      POSTGRES_USER: axiom
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
-      POSTGRES_DB: ${POSTGRES_DB:-axiom}
+      POSTGRES_DB: axiom
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-axiom}"]
+      test: ["CMD-SHELL", "pg_isready -U axiom"]
       interval: 2s
       timeout: 5s
       retries: 30
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   redis:
@@ -29,16 +30,22 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   axiom:
     image: ${AXIOM_IMAGE:-axiom:dev}
-    build: ..
+    build:
+      context: ..
+      args:
+        SYSTEM_PACKAGES: ${SYSTEM_PACKAGES:-}
     command: ["serve", "--migrate"]
     env_file: app.env
     environment:
       # Maintenance runs in axiom-worker.
       DISABLE_PERIODIC_TASKS: "true"
+      # For the command in the message about a new version.
+      AXIOM_IMAGE: ${AXIOM_IMAGE:-}
     volumes:
       - app-data:/data
       # Plugins, switched on with ENABLED_PLUGINS in app.env.
@@ -58,7 +65,11 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 15s
+      # A new version may change the database for minutes before it answers. The first answer ends this time.
+      start_period: 10m
+      start_interval: 2s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   # Periodic maintenance (sessions, collaboration events, history, search index, files) and
@@ -76,6 +87,8 @@ services:
         condition: service_healthy
       axiom:
         condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   # HTML -> PDF with WeasyPrint. Reachable only by axiom on an internal network: no access to
@@ -85,6 +98,12 @@ services:
     build:
       context: ..
       dockerfile: pdf-sidecar/Dockerfile
+      args:
+        SYSTEM_PACKAGES: ${SYSTEM_PACKAGES:-}
+    # From deploy/.env: the secrets in app.env are not for this service.
+    environment:
+      PDF_SIDECAR_WORKERS: ${PDF_SIDECAR_WORKERS:-3}
+      PDF_SIDECAR_MAX_REQUEST_MB: ${PDF_SIDECAR_MAX_REQUEST_MB:-256}
     init: true
     networks: [rendering]
     read_only: true

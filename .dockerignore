@@ -10,8 +10,8 @@ plugins/*
 !plugins/demoplugin
 plugins/*/backend/target
 data
-deploy/.env
-deploy/app.env
+deploy/.env*
+deploy/app.env*
 deploy/backups
 deploy/proxy/.env
 deploy/proxy/certs

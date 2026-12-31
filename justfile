@@ -1,32 +1,34 @@
 # Developer entry points. Install `just` (cargo install just) or run the commands directly.
 
-set dotenv-load := true
-
 default:
     @just --list
 
 # Start Postgres and Redis for local development
 dev-infra:
-    docker compose -f deploy/docker-compose.dev.yml up -d
+    docker compose -p axiom-dev -f deploy/docker-compose.dev.yml up -d
 
 dev-infra-down:
-    docker compose -f deploy/docker-compose.dev.yml down
+    docker compose -p axiom-dev -f deploy/docker-compose.dev.yml down
 
-# Apply migrations against DATABASE_URL
+# Everything for development, with the settings in deploy/dev.env
+dev:
+    scripts/dev.sh
+
+# Bring the development database up to date
 migrate:
-    cargo run -p axiom -- migrate
+    scripts/dev.sh axiom migrate
 
-# Run the API server with debug logging
+# Run only the server
 serve:
-    RUST_LOG=info,axiom=debug cargo run -p axiom -- serve
+    scripts/dev.sh axiom serve
 
-# Run the background worker
+# Run only the background worker
 worker:
-    RUST_LOG=info,axiom=debug cargo run -p axiom -- worker
+    scripts/dev.sh axiom worker
 
 # Create the first superuser interactively
 user-create username:
-    cargo run -p axiom -- user create --username {{username}} --superuser
+    scripts/dev.sh axiom user create --username {{username}} --superuser
 
 fmt:
     cargo fmt --all
@@ -37,8 +39,8 @@ lint:
 test:
     cargo test --workspace
 
-# Unit + integration tests (integration tests need DATABASE_URL and REDIS_URL)
+# All tests, with a throwaway PostgreSQL, Redis and PDF service in Docker
 test-all:
-    cargo test --workspace -- --include-ignored
+    scripts/test.sh
 
 check: fmt lint test
