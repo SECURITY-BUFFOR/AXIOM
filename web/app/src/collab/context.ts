@@ -16,8 +16,8 @@ export interface FieldCollab {
   updateKey(path: string, value: unknown, opts?: UpdateKeyOptions): void;
   /** Replace a text (plain inputs); sent as a minimal change. */
   setText(path: string, text: string): void;
-  /** A change made in an editor. */
-  updateText(path: string, changes: ChangeSet, selection?: EditorSelection | null): void;
+  /** A change made in an editor. False when it is not taken: the editor has to show the stored text again. */
+  updateText(path: string, changes: ChangeSet, selection?: EditorSelection | null): boolean;
   setAwareness(path: string | null, selection?: EditorSelection | null): void;
   remoteCursors(path: string): RemoteCursor[];
   comments(path: string): Comment[];

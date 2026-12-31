@@ -4,16 +4,16 @@
 import type { Note } from '@/api/types';
 import { CollabSession } from './engine';
 
-export { CollabSession, diffText, applyText } from './engine';
+export { CollabSession } from './engine';
 export type { CollabState, ConnectionState, ConnectOptions, ReloadReason, RemoteCursor, UpdateKeyOptions } from './engine';
-export { reportingCollab, ReportingSession } from './reporting';
+export { reportingCollab } from './reporting';
 
 /** Data of a notes channel: every note by id (tree via `parent` and `order`). */
 export type NotesData = { notes: Record<string, Note> };
 
 /** Notes of the open project. */
-export const projectNotesCollab = new CollabSession<NotesData>('project-notes');
+export const projectNotesCollab = new CollabSession<NotesData>();
 /** Personal notes of the signed-in user. */
-export const userNotesCollab = new CollabSession<NotesData>('user-notes');
+export const userNotesCollab = new CollabSession<NotesData>();
 /** Notes behind a public share link. */
-export const sharedNotesCollab = new CollabSession<NotesData>('shared-notes');
+export const sharedNotesCollab = new CollabSession<NotesData>();

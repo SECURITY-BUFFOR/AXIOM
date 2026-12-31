@@ -225,7 +225,8 @@ function extensions(): Extension[] {
     EditorView.updateListener.of((u) => {
       if (u.docChanged && !u.transactions.some((t) => t.annotation(remote))) {
         if (live.value) {
-          for (const tr of u.transactions) if (tr.docChanged) collab!.updateText(props.collabPath!, tr.changes, tr.state.selection);
+          const taken = u.transactions.every((tr) => !tr.docChanged || collab!.updateText(props.collabPath!, tr.changes, tr.state.selection));
+          if (!taken) queueMicrotask(() => showStored(props.modelValue));
         } else {
           emit('update:modelValue', u.state.doc.toString());
         }
@@ -239,11 +240,12 @@ function extensions(): Extension[] {
   ];
 }
 
-/** Replace the whole document (external value change); not recorded in history. */
-function resetDoc(value: string) {
-  if (!view) return;
+/** Replace the whole document when it is not the stored text; not recorded in history. */
+function showStored(value: string | null | undefined) {
+  const text = (value ?? '').replace(/\r\n?/g, '\n');
+  if (!view || text === view.state.doc.toString()) return;
   view.dispatch({
-    changes: { from: 0, to: view.state.doc.length, insert: value },
+    changes: { from: 0, to: view.state.doc.length, insert: text },
     annotations: [remote.of(true), Transaction.addToHistory.of(false)],
   });
 }
@@ -277,12 +279,7 @@ onBeforeUnmount(() => {
   view = null;
 });
 
-watch(
-  () => props.modelValue,
-  (v) => {
-    if (view && (v ?? '') !== view.state.doc.toString()) resetDoc(v ?? '');
-  },
-);
+watch(() => props.modelValue, showStored);
 watch(() => props.collabPath, subscribe);
 watch(
   () => props.readonly,

@@ -4,10 +4,6 @@ import type { Comment, ReportingData, TextRange } from '@/api/types';
 import { CollabSession, within } from './engine';
 
 export class ReportingSession extends CollabSession<ReportingData> {
-  constructor() {
-    super('reporting');
-  }
-
   /** Comments on `path` or anything below it, oldest first. */
   commentsFor(path: string): Comment[] {
     const all = Object.values(this.state.data?.comments ?? {}) as Comment[];
