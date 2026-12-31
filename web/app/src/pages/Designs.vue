@@ -12,7 +12,7 @@
         <thead><tr><th>Name</th><th class="d-none d-sm-table-cell">Language</th><th class="d-none d-sm-table-cell">Status</th><th>Scope</th><th class="d-none d-sm-table-cell">Tags</th><th class="d-none d-sm-table-cell">Used by</th><th class="d-none d-sm-table-cell">Updated</th></tr></thead>
         <tbody>
           <tr v-for="d in items as DesignShort[]" :key="d.id" class="list-row" @click="router.push({ name: 'design', params: { designId: d.id } })">
-            <td>{{ d.name }}</td>
+            <td><router-link :to="{ name: 'design', params: { designId: d.id } }" class="row-link" @click.stop>{{ d.name }}</router-link></td>
             <td class="d-none d-sm-table-cell">{{ d.language }}</td>
             <td class="d-none d-sm-table-cell">{{ d.status }}</td>
             <td>{{ d.scope }}</td>
@@ -66,9 +66,11 @@ const scopeChoices = computed(() => {
   return out;
 });
 const scope = ref(scopeChoices.value[0] || 'global');
-const importScope = computed(() => scope.value);
+/** What is imported is for everybody only when the list shows nothing else, or there is no other choice. */
+const importScope = computed(() => scopeChoices.value.find((s) => s === 'private' && scopes.value.includes(s)) ?? scopeChoices.value[0]);
 
 async function create() {
+  if (busy.value) return;
   busy.value = true;
   try {
     const d = await api<Design>('POST', '/api/v1/projecttypes/', { name: name.value, scope: scope.value });

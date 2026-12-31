@@ -4,7 +4,7 @@
       <h1 class="ax-h1">Background tasks</h1>
       <v-spacer />
       <span class="ax-meta">Updated {{ updatedLabel }}</span>
-      <v-btn icon="mdi-refresh" variant="text" :loading="loading" aria-label="Refresh" @click="load" />
+      <v-btn icon="mdi-refresh" variant="text" :loading="loading" aria-label="Refresh" @click="load()" />
     </div>
     <p class="ax-meta mb-6" style="max-width: 72ch">
       Maintenance that runs on a schedule: expired sessions, history thinning, the search index, unreferenced files, a check for a new version and more. Run one now to apply a change immediately.
@@ -61,7 +61,8 @@ const label = (id: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 const checked = () => tasks.value.find((t) => t.id === 'check_updates')?.last_success;
-async function load() {
+/** `quiet`: nobody asked for it, so an error is not shown every 15 seconds. */
+async function load(quiet = false) {
   loading.value = true;
   try {
     const before = checked();
@@ -70,7 +71,7 @@ async function load() {
     if (before !== undefined && before !== checked()) void auth.fetchSettings();
     updated.value = new Date();
   } catch (e) {
-    toast.error(e);
+    if (!quiet) toast.error(e);
   } finally {
     loading.value = false;
   }
@@ -90,7 +91,7 @@ async function run(id: string) {
 void load();
 const timer = window.setInterval(() => {
   tick.value++;
-  if (document.visibilityState === 'visible') void load();
+  if (document.visibilityState === 'visible') void load(true);
 }, 15_000);
 onBeforeUnmount(() => window.clearInterval(timer));
 </script>

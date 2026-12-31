@@ -8,7 +8,7 @@
         <v-btn size="small" :to="{ name: 'projects-archived' }">Archived</v-btn>
       </v-btn-toggle>
       <v-spacer />
-      <v-text-field v-model="search" density="compact" hide-details placeholder="Search" prepend-inner-icon="mdi-magnify" style="max-width: 260px" @update:model-value="load" />
+      <v-text-field v-model="search" density="compact" hide-details placeholder="Search" prepend-inner-icon="mdi-magnify" style="max-width: 260px" @update:model-value="debouncedReload" />
     </div>
     <v-card v-for="a in archives" :key="a.id" variant="outlined" class="mb-3">
       <v-card-text>
@@ -33,7 +33,13 @@
         </div>
       </v-card-text>
     </v-card>
-    <div v-if="!archives.length" class="text-caption muted">No archived projects you hold a key share for.</div>
+    <div v-if="!loading && !archives.length" class="text-caption muted">
+      <template v-if="failed">The archived projects could not be loaded. <v-btn variant="text" size="small" @click="reload">Try again</v-btn></template>
+      <template v-else>{{ search ? `Nothing matches “${search}”.` : 'No archived projects you hold a key share for.' }}</template>
+    </div>
+    <div v-if="next" class="text-center mt-4">
+      <v-btn variant="outlined" :loading="loadingMore" @click="loadMore">Load more</v-btn>
+    </div>
 
     <v-dialog v-model="dialog" max-width="720" scrollable>
       <v-card title="Release your key share">
@@ -59,10 +65,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { debounce } from 'lodash-es';
 import { api } from '@/api/client';
 import type { UserShort } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
+import { useCopy } from '@/composables/copy';
+import { usePages } from '@/composables/pages';
 
 type Part = { id: string; user: UserShort | null; is_decrypted: boolean };
 type Archive = { id: string; created: string; name: string; tags: string[]; threshold: number; delete_date: string | null; key_parts: Part[]; reencrypt_key_parts_after_inactivity_date: string | null };
@@ -70,21 +79,19 @@ type Encrypted = { id: string; public_key: { name: string }; encrypted_data: str
 const auth = useAuthStore();
 const router = useRouter();
 const toast = useToastStore();
-const archives = ref<Archive[]>([]);
-const search = ref('');
+const search = ref<string | null>('');
+const { items: archives, next, loading, loadingMore, failed, reload, loadMore } = usePages<Archive>(() => '/api/v1/archivedprojects/', () => ({ search: search.value || undefined }));
+const debouncedReload = debounce(reload, 300);
 const dialog = ref(false);
 const messages = ref<Encrypted[]>([]);
 const decrypted = ref('');
 const busy = ref(false);
+const copy = useCopy('message');
 const current = ref<{ archive: string; part: string } | null>(null);
 
 const released = (a: Archive) => a.key_parts.filter((k) => k.is_decrypted).length;
 const ownPart = (a: Archive) => a.key_parts.find((k) => k.user?.id === auth.user?.id);
 
-async function load() {
-  const q = search.value ? `?search=${encodeURIComponent(search.value)}` : '';
-  archives.value = (await api<{ results: Archive[] }>('GET', `/api/v1/archivedprojects/${q}`).catch(() => ({ results: [] }))).results;
-}
 async function startRelease(a: Archive) {
   const part = ownPart(a)!;
   try {
@@ -97,7 +104,7 @@ async function startRelease(a: Archive) {
   }
 }
 async function submit() {
-  if (!current.value) return;
+  if (!current.value || busy.value) return;
   busy.value = true;
   try {
     const res = await api<{ status: string; project_id: string | null }>('POST', `/api/v1/archivedprojects/${current.value.archive}/keyparts/${current.value.part}/decrypt/`, { data: decrypted.value });
@@ -107,7 +114,7 @@ async function submit() {
       await router.push({ name: 'project', params: { projectId: res.project_id } });
     } else {
       toast.success('Key share released; waiting for the other key holders');
-      await load();
+      await reload();
     }
   } catch (e) {
     toast.error(e);
@@ -115,10 +122,7 @@ async function submit() {
     busy.value = false;
   }
 }
-async function copy(text: string) {
-  await navigator.clipboard.writeText(text).catch(() => undefined);
-}
-void load();
+void reload();
 </script>
 
 <style scoped>
