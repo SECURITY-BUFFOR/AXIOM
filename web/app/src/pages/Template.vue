@@ -33,6 +33,7 @@
     </aside>
 
     <div class="tpl-main">
+      <read-only-bar v-if="lock.refused.value && mayEdit" :refused="lock.refused.value" what="template" />
       <div class="page-header">
         <h1 class="ax-h2 text-truncate" style="min-width: 0; flex: 1">{{ (current?.data.title as string) || 'Untitled template' }}</h1>
         <save-state :state="save.state.value" />
@@ -59,7 +60,9 @@
           <span v-if="current.risk_level" class="d-inline-flex align-center" style="gap: 6px"><span class="sev-badge" :class="`sev-bg-${current.risk_level}`">{{ current.risk_score?.toFixed(1) ?? '–' }}</span><span class="ax-meta text-capitalize">{{ current.risk_level }}</span></span>
           <v-spacer />
           <v-btn v-if="canEdit && !current.is_main" size="small" variant="text" @click="makeMain">Make main translation</v-btn>
-          <v-btn v-if="canEdit && !current.is_main" size="small" variant="text" color="error" @click="removeTranslation">Remove translation</v-btn>
+          <confirm-dialog v-if="canEdit && !current.is_main" title="Remove translation?" :text="`The texts in ${current.language} are deleted.`" button-text="Remove" :action="removeTranslation">
+            <template #activator="{ props: p }"><v-btn v-bind="p" size="small" variant="text" color="error">Remove translation</v-btn></template>
+          </confirm-dialog>
         </div>
         <p v-if="!current.is_main" class="ax-meta mb-3">Fields left empty fall back to the main translation.</p>
         <dynamic-field v-for="f in shownFields" :key="f.id" :spec="f" :model-value="current.data[f.id]" :readonly="!canEdit" :upload-url="uploadUrl" :image-base="imageBase" @update:model-value="current!.data[f.id] = $event" />
@@ -73,21 +76,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { api, apiBlob, download } from '@/api/client';
-import type { FieldSpec, Template, Translation } from '@/api/types';
+import { cloneDeep } from 'lodash-es';
+import { api, apiAll, apiBlob, download } from '@/api/client';
+import type { Design, DesignShort, FieldSpec, Template, Translation } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { useAutoSave } from '@/composables/autosave';
+import { useEditLock } from '@/composables/editLock';
 import { exportFilename } from '@/util/format';
 import SaveState from '@/components/SaveState.vue';
 import StatusSelect from '@/components/StatusSelect.vue';
 import DynamicField from '@/components/DynamicField.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import ReadOnlyBar from '@/components/ReadOnlyBar.vue';
 import { uiSettings } from '@/stores/settings';
-import { apiAll } from '@/api/client';
-import type { Design, DesignShort } from '@/api/types';
 
 const route = useRoute();
 const router = useRouter();
@@ -96,13 +100,18 @@ const toast = useToastStore();
 const form = ref<Template | null>(null);
 const fields = ref<FieldSpec[] | null>(null);
 const lang = ref('');
-const id = computed(() => String(route.params.templateId));
-const canEdit = computed(() => auth.can.templateEditor || auth.can.admin);
+/** The address has another one as soon as somebody leaves, and the last change is saved after that. */
+const id = String(route.params.templateId);
+const url = (id: string) => `/api/v1/findingtemplates/${id}`;
+/** The template as the server has it. */
+const stored = shallowRef<Template | null>(null);
+const mayEdit = computed(() => auth.can.templateEditor || auth.can.admin);
+const lock = useEditLock(stored, url, show);
+const canEdit = computed(() => mayEdit.value && !lock.readonly.value);
 const current = computed(() => form.value?.translations.find((t) => t.language === lang.value));
 const missingLanguages = computed(() => (auth.settings?.languages || []).filter((l) => l.enabled && !form.value?.translations.some((t) => t.language === l.code)));
-const uploadUrl = computed(() => `/api/v1/findingtemplates/${id.value}/images/`);
-const imageBase = computed(() => `/api/v1/findingtemplates/${id.value}`);
-let lockTimer: ReturnType<typeof setInterval> | null = null;
+const uploadUrl = `${url(id)}/images/`;
+const imageBase = url(id);
 
 // ---- which fields to show: one design's finding fields, or all designs' ----
 const designs = ref<DesignShort[]>([]);
@@ -144,42 +153,39 @@ const hiddenWithContent = computed(() => {
 });
 
 const save = useAutoSave(form, async (t) => {
-  const res = await api<Template>('PATCH', `/api/v1/findingtemplates/${id.value}/`, {
+  if (!(await lock.ensure())) throw new Error('Somebody else had this template meanwhile. Here is what is stored now.');
+  const res = await api<Template>('PATCH', `${url(id)}/`, {
     tags: t.tags,
     translations: t.translations.map((x) => ({ id: x.id, language: x.language, status: x.status, is_main: x.is_main, data: x.data })),
   });
+  stored.value = res;
   return res;
 }, { readonly: computed(() => !canEdit.value) });
 
-async function lock() {
-  try {
-    await api('POST', `/api/v1/findingtemplates/${id.value}/lock/`, {});
-  } catch {
-    // locked elsewhere
-  }
+function show(now: Template) {
+  stored.value = now;
+  form.value = cloneDeep(now);
+  if (!current.value) lang.value = (now.translations.find((t) => t.is_main) || now.translations[0]).language;
+  save.markClean();
 }
 onMounted(async () => {
   try {
-    [form.value, fields.value] = await Promise.all([api<Template>('GET', `/api/v1/findingtemplates/${id.value}/`), api<FieldSpec[]>('GET', '/api/v1/findingtemplates/fielddefinition/')]);
-    lang.value = (form.value.translations.find((t) => t.is_main) || form.value.translations[0]).language;
-    if (canEdit.value) {
-      await lock();
-      lockTimer = setInterval(lock, 30_000);
-    }
+    const [now, definition] = await Promise.all([api<Template>('GET', `${url(id)}/`), api<FieldSpec[]>('GET', '/api/v1/findingtemplates/fielddefinition/')]);
+    if (gone) return;
+    fields.value = definition;
+    show(now);
+    if (mayEdit.value) await lock.start(id);
   } catch (e) {
+    if (gone) return;
     toast.error(e);
     await router.replace({ name: 'templates' });
   }
 });
+let gone = false;
 onBeforeUnmount(async () => {
-  if (lockTimer) clearInterval(lockTimer);
-  if (canEdit.value) {
-    try {
-      await api('POST', `/api/v1/findingtemplates/${id.value}/unlock/`, {});
-    } catch {
-      // ignore
-    }
-  }
+  gone = true;
+  await save.flush();
+  await lock.stop();
 });
 watch(() => form.value?.translations.length, () => {
   if (form.value && !form.value.translations.some((t) => t.language === lang.value)) lang.value = form.value.translations[0]?.language || '';
@@ -197,15 +203,16 @@ function makeMain() {
 }
 async function exportTemplate() {
   try {
-    const { blob } = await apiBlob('POST', `/api/v1/findingtemplates/${id.value}/export/`, {});
-    download(blob, exportFilename('template', String(current.value?.data.title || id.value)));
+    const { blob } = await apiBlob('POST', `${url(id)}/export/`, {});
+    download(blob, exportFilename('template', String(current.value?.data.title || id)));
   } catch (e) {
     toast.error(e);
   }
 }
 async function remove() {
   try {
-    await api('DELETE', `/api/v1/findingtemplates/${id.value}/`);
+    await api('DELETE', `${url(id)}/`);
+    form.value = null;
     await router.push({ name: 'templates' });
   } catch (e) {
     toast.error(e);

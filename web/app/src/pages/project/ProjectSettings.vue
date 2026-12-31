@@ -13,7 +13,7 @@
           <v-combobox v-model="form.tags" label="Tags" multiple chips closable-chips :readonly="!canEdit" class="mb-4" />
           <div class="d-flex flex-wrap align-start" style="gap: 16px">
             <v-select v-model="form.language" :items="languages" item-title="name" item-value="code" label="Language" :readonly="!canEdit" style="flex: 1 1 200px" />
-            <v-autocomplete v-model="form.project_type" :items="designs" item-title="name" item-value="id" label="Design" :readonly="!canEdit" style="flex: 2 1 280px" hint="Changing the design migrates existing data to the new field structure." persistent-hint />
+            <v-autocomplete v-model="form.project_type" :items="designItems" item-title="name" item-value="id" label="Design" :readonly="!canEdit" style="flex: 2 1 280px" hint="Changing the design migrates existing data to the new field structure." persistent-hint />
           </div>
           <v-checkbox v-model="form.override_finding_order" label="Order findings manually" :readonly="!canEdit" density="compact" class="mt-2" />
         </v-card>
@@ -23,11 +23,10 @@
           <div class="d-flex flex-wrap" style="gap: 8px">
             <v-btn variant="outlined" prepend-icon="mdi-download" @click="exportProject(false)">Export</v-btn>
             <v-btn variant="outlined" prepend-icon="mdi-download-multiple" @click="exportProject(true)">Export with notes and files</v-btn>
-            <v-btn variant="outlined" prepend-icon="mdi-content-copy" @click="copy">Duplicate</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-content-copy" :loading="copying" @click="copy">Duplicate</v-btn>
             <v-btn v-if="!store.readonly" variant="outlined" prepend-icon="mdi-lock-outline" @click="setReadonly(true)">Mark finished</v-btn>
             <v-btn v-else variant="outlined" prepend-icon="mdi-lock-open-outline" @click="setReadonly(false)">Reopen</v-btn>
-            <v-btn v-if="store.design?.scope !== 'project'" variant="outlined" prepend-icon="mdi-palette-outline" @click="customize">Customize design</v-btn>
-            <v-btn v-else variant="outlined" prepend-icon="mdi-palette-outline" :to="{ name: 'design', params: { designId: store.design.id } }">Edit project design</v-btn>
+            <v-btn v-if="store.design" variant="outlined" prepend-icon="mdi-palette-outline" :to="{ name: 'design', params: { designId: store.design.id } }">Edit project design</v-btn>
             <confirm-dialog v-if="auth.can.deleteProjects" title="Delete project?" text="This permanently removes the project with all findings, notes and files." button-text="Delete" :confirm-input="store.project?.name" :action="remove">
               <template #activator="{ props: p }"><v-btn v-bind="p" color="error" variant="outlined" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
             </confirm-dialog>
@@ -120,8 +119,11 @@ const languages = computed(() => (auth.settings?.languages || []).filter((l) => 
 const roleNames = computed(() => (auth.settings?.project_member_roles || [{ role: 'lead' }, { role: 'pentester' }, { role: 'reviewer' }]).map((r) => r.role));
 const availableUsers = computed(() => users.value.filter((u) => !form.value?.members.some((m) => m.id === u.id)));
 
-const save = useAutoSave(form, async (f) => {
-  const res = await store.updateProject({ name: f.name, tags: f.tags, language: f.language, project_type: f.project_type, override_finding_order: f.override_finding_order, members: f.members.map((m) => ({ id: m.id, roles: m.roles })), groups: f.groups.map((g) => ({ id: g.id, roles: g.roles })) } as Partial<Project> & Record<string, unknown>);
+/** Whose data the form has. While somebody leaves, the address is another one already. */
+let shown = '';
+const save = useAutoSave(form, async (_, { members, groups, ...rest }) => {
+  const people = (list: (Member | ProjectGroup)[]) => list.map(({ id, roles }) => ({ id, roles }));
+  const res = await store.updateProject(shown, { ...rest, ...(members && { members: people(members) }), ...(groups && { groups: people(groups) }) } as Partial<Project> & Record<string, unknown>);
   return pick(res);
 }, { readonly: computed(() => !canEdit.value) });
 
@@ -130,12 +132,26 @@ function pick(p: Project): Form {
   const members = p.members.filter((m) => m.direct !== false).map((m) => ({ ...m, roles: m.direct_roles ?? m.roles }));
   return cloneDeep({ name: p.name, tags: p.tags, language: p.language, project_type: p.project_type, override_finding_order: p.override_finding_order, members, groups: p.groups ?? [], imported_members: p.imported_members });
 }
-watch(() => store.project?.id, () => { if (store.project) form.value = pick(store.project); }, { immediate: true });
+watch(
+  () => store.project,
+  (project) => {
+    // What others changed is taken over, unless somebody is changing something here.
+    if (!project || (project.id === shown && save.isUnsaved())) return;
+    shown = project.id;
+    form.value = pick(project);
+    save.markClean();
+  },
+  { immediate: true },
+);
 
+const designItems = computed(() => {
+  const own = store.design;
+  return own && !designs.value.some((d) => d.id === own.id) ? [...designs.value, own] : designs.value;
+});
 onMounted(async () => {
   try {
-    [designs.value, users.value] = await Promise.all([apiAll<DesignShort>('/api/v1/projecttypes/?scope=global&scope=private&scope=project'), apiAll<UserShort>('/api/v1/pentestusers/')]);
-    designs.value = designs.value.filter((d) => d.scope !== 'project' || d.id === store.project?.project_type);
+    // The project may have been open for hours.
+    [designs.value, users.value] = await Promise.all([apiAll<DesignShort>('/api/v1/projecttypes/?scope=global&scope=private'), apiAll<UserShort>('/api/v1/pentestusers/'), store.load(shown, true)]);
   } catch (e) {
     toast.error(e);
   }
@@ -177,27 +193,24 @@ async function exportProject(all: boolean) {
     toast.error(e);
   }
 }
+const copying = ref(false);
 async function copy() {
+  if (copying.value) return;
+  copying.value = true;
   try {
+    await save.flush();
     const p = await api<Project>('POST', `/api/v1/pentestprojects/${store.project!.id}/copy/`, { name: `${store.project!.name} (copy)` });
     await router.push({ name: 'project', params: { projectId: p.id } });
   } catch (e) {
     toast.error(e);
+  } finally {
+    copying.value = false;
   }
 }
 async function setReadonly(readonly: boolean) {
   try {
     await api('PUT', `/api/v1/pentestprojects/${store.project!.id}/readonly/`, { readonly });
     await store.load(store.project!.id, true);
-  } catch (e) {
-    toast.error(e);
-  }
-}
-async function customize() {
-  try {
-    await api('POST', `/api/v1/pentestprojects/${store.project!.id}/customize-projecttype/`, {});
-    await store.load(store.project!.id, true);
-    toast.success('Design copied into the project');
   } catch (e) {
     toast.error(e);
   }

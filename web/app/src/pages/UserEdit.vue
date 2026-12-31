@@ -41,6 +41,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { omit } from 'lodash-es';
 import { api } from '@/api/client';
 import type { User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
@@ -76,13 +77,11 @@ const pickEditable = (u: User): Form => Object.fromEntries(EDITABLE.map((k) => [
 
 /** Whose data the form has. While somebody leaves, the address is another one already. */
 let shown = '';
-/** The own username and email are changed in `SignInDetails`. */
-function changes(f: Form): Form {
-  if (shown !== auth.user?.id) return f;
-  const { username: _username, email: _email, ...rest } = f;
-  return rest;
-}
-const save = useAutoSave(formRef, async (f) => pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${shown}/`, changes(f))), { readonly: computed(() => !canManage.value) });
+const save = useAutoSave(formRef, async (_, changed) => {
+  // The own username and email are changed in `SignInDetails`.
+  const data = shown === auth.user?.id ? omit(changed, ['username', 'email']) : changed;
+  return pickEditable(await api<User>('PATCH', `/api/v1/pentestusers/${shown}/`, data));
+}, { readonly: computed(() => !canManage.value) });
 
 /** Also after creating a user: the address changes then, but the page stays. */
 async function load(id: string) {
@@ -106,6 +105,7 @@ async function load(id: string) {
 watch(userId, load, { immediate: true });
 
 async function create() {
+  if (busy.value) return;
   busy.value = true;
   try {
     const u = await api<User>('POST', '/api/v1/pentestusers/', { ...form.value, password: password.value || null });

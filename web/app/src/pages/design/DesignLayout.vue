@@ -9,9 +9,7 @@
       <span v-if="store.design.usage_count" class="ax-meta d-none d-md-inline">Used by {{ store.design.usage_count }} {{ store.design.usage_count === 1 ? 'project' : 'projects' }}</span>
       <v-chip size="small" variant="outlined" :prepend-icon="SCOPES[store.design.scope]?.icon">{{ SCOPES[store.design.scope]?.label ?? store.design.scope }}</v-chip>
     </v-theme-provider>
-    <v-alert v-if="lockedByOther" type="warning" density="compact" variant="tonal" class="ma-2" icon="mdi-lock-outline">
-      {{ store.design.lock_info?.user.username }} is editing this design. It is read-only for you until they leave.
-    </v-alert>
+    <read-only-bar v-if="store.refused" :refused="store.refused" what="design" />
     <div class="design-body">
       <router-view />
     </div>
@@ -20,17 +18,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from 'vue';
+import { computed, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDesignStore } from '@/stores/design';
-import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { useBreadcrumbs } from '@/stores/appbar';
+import ReadOnlyBar from '@/components/ReadOnlyBar.vue';
 
 const route = useRoute();
 const router = useRouter();
 const store = useDesignStore();
-const auth = useAuthStore();
 const toast = useToastStore();
 const designId = computed(() => String(route.params.designId));
 const tabs = [
@@ -48,14 +45,11 @@ useBreadcrumbs(() => [
   { title: 'Designs', to: { name: 'designs' } },
   ...(store.design ? [{ title: store.design.name, to: { name: 'design', params: { designId: designId.value } } }, { title: tabs.find((t) => t.name === route.name)?.title ?? '' }] : []),
 ]);
-const lockedByOther = computed(() => !!store.design?.lock_info && store.design.lock_info.user.id !== auth.user?.id);
-
 watch(
   designId,
   async (id) => {
     try {
-      await store.load(id);
-      await store.lock();
+      await store.open(id);
     } catch (e) {
       toast.error(e);
       await router.replace({ name: 'designs' });
@@ -63,10 +57,7 @@ watch(
   },
   { immediate: true },
 );
-onBeforeUnmount(async () => {
-  await store.unlock();
-  store.clear();
-});
+onUnmounted(() => store.close());
 </script>
 
 <style scoped>

@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { isEqual, pickBy } from 'lodash-es';
 import { api, apiAll, ApiError } from '@/api/client';
 import type { UserGroup, UserShort } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
@@ -103,6 +104,7 @@ onMounted(async () => {
 const dialog = ref(false);
 const busy = ref(false);
 const editing = ref<{ id?: string; name: string; description: string; members: string[] } | null>(null);
+let opened: typeof editing.value = null;
 const errors = ref<Record<string, string[]>>({});
 function openNew() {
   editing.value = { name: '', description: '', members: [] };
@@ -111,24 +113,25 @@ function openNew() {
 }
 function openEdit(g: UserGroup) {
   editing.value = { id: g.id, name: g.name, description: g.description, members: g.members.map((m) => m.id) };
+  opened = { ...editing.value };
   errors.value = {};
   dialog.value = true;
 }
 async function saveGroup() {
   const e = editing.value;
-  if (!e) return;
+  if (!e || busy.value) return;
   busy.value = true;
   errors.value = {};
   try {
-    const body = { name: e.name, description: e.description, members: e.members };
-    if (e.id) await api('PATCH', `/api/v1/usergroups/${e.id}/`, body);
-    else await api('POST', '/api/v1/usergroups/', body);
+    // Only what was changed here: others may have taken somebody out of the group meanwhile.
+    if (e.id) await api('PATCH', `/api/v1/usergroups/${e.id}/`, pickBy(e, (v, k) => !isEqual(v, opened![k as keyof typeof e])));
+    else await api('POST', '/api/v1/usergroups/', e);
     toast.success(e.id ? 'Group saved' : 'Group created');
     dialog.value = false;
     await load();
   } catch (err) {
     if (err instanceof ApiError && err.data && typeof err.data === 'object') errors.value = err.data as Record<string, string[]>;
-    else toast.error(err);
+    if (!errors.value.name && !errors.value.members) toast.error(err);
   } finally {
     busy.value = false;
   }
