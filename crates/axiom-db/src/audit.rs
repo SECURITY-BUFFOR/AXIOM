@@ -1,7 +1,7 @@
 //! `audit_log`: security-relevant events. Details are sealed JSON.
 
 use chrono::{DateTime, Utc};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::DbResult;
@@ -17,23 +17,26 @@ pub struct AuditRow {
     pub details: Vec<u8>,
 }
 
-pub async fn insert(
-    pool: &PgPool,
-    event: &str,
-    actor_id: Option<Uuid>,
-    details: &[u8],
-    subject_type: Option<&str>,
-    subject_id: Option<Uuid>,
-) -> DbResult<()> {
+/// An entry that is not written yet.
+#[derive(Clone, Copy, Debug)]
+pub struct NewEntry<'a> {
+    pub event: &'a str,
+    pub actor_id: Option<Uuid>,
+    pub subject_type: Option<&'a str>,
+    pub subject_id: Option<Uuid>,
+    pub details: &'a [u8],
+}
+
+pub async fn insert(db: impl PgExecutor<'_>, entry: NewEntry<'_>) -> DbResult<()> {
     sqlx::query(
         "INSERT INTO audit_log (event, actor_id, details, subject_type, subject_id) VALUES ($1, $2, $3, $4, $5)",
     )
-    .bind(event)
-    .bind(actor_id)
-    .bind(details)
-    .bind(subject_type)
-    .bind(subject_id)
-    .execute(pool)
+    .bind(entry.event)
+    .bind(entry.actor_id)
+    .bind(entry.details)
+    .bind(entry.subject_type)
+    .bind(entry.subject_id)
+    .execute(db)
     .await?;
     Ok(())
 }

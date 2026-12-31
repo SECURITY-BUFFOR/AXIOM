@@ -10,7 +10,7 @@
 use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 
-use crate::audit::{self, Event};
+use crate::audit::{self, Entry, Event};
 use crate::users::User;
 use crate::{ApiError, AppContext};
 
@@ -51,6 +51,10 @@ async fn listen(ctx: &AppContext, url: &str) -> redis::RedisResult<()> {
     let client = redis::Client::open(url)?;
     let mut pubsub = client.get_async_pubsub().await?;
     pubsub.subscribe(CHANNEL).await?;
+    // Nobody repeats what was announced before.
+    if let Err(e) = reload(ctx).await {
+        tracing::warn!("configuration reload failed: {}", e.message());
+    }
     let mut messages = pubsub.on_message();
     while let Some(msg) = messages.next().await {
         let ids: Vec<String> = msg
@@ -133,37 +137,29 @@ impl ConfigurationService {
             .config
             .validate_update(&request)
             .map_err(|e| ApiError::with_body(400, e.to_field_errors()))?;
-        for c in &changes {
-            match &c.value {
-                Some(v) => {
-                    let sealed = ctx.cipher.enc_json(v)?;
-                    axiom_db::configuration::store(&ctx.db.pool, &c.id, &sealed).await?;
-                }
-                None => axiom_db::configuration::remove(&ctx.db.pool, &c.id).await?,
-            }
+        if changes.is_empty() {
+            return Ok(Self::values(ctx));
         }
+        let ids: Vec<&str> = changes.iter().map(|c| c.id.as_str()).collect();
+        let mut sealed = Vec::with_capacity(changes.len());
+        for c in &changes {
+            let value = c.value.as_ref().map(|v| ctx.cipher.enc_json(v));
+            sealed.push((c.id.as_str(), value.transpose()?));
+        }
+        let details = json!({"settings": ids});
+        let entry = Entry::new(ctx, Event::SettingsChanged, actor, None, &details)?;
+        axiom_db::configuration::change(&ctx.db.pool, &sealed, entry.row()).await?;
         let plugins_before = ctx.config.get_str_list(ENABLED_PLUGINS);
         ctx.config.apply(&changes);
-        if !changes.is_empty() {
-            let ids: Vec<&str> = changes.iter().map(|c| c.id.as_str()).collect();
-            announce(ctx, &ids).await;
-            audit::record(
-                ctx,
-                Event::SettingsChanged,
-                actor,
-                None,
-                json!({"settings": ids}),
-            )
-            .await;
-            let plugins_after = ctx.config.get_str_list(ENABLED_PLUGINS);
-            for (event, list, other) in [
-                (Event::PluginEnabled, &plugins_after, &plugins_before),
-                (Event::PluginDisabled, &plugins_before, &plugins_after),
-            ] {
-                for name in list.iter().filter(|p| !other.contains(p)) {
-                    let details = json!({"plugin": name, "applies_after_restart": true});
-                    audit::record(ctx, event, actor, None, details).await;
-                }
+        announce(ctx, &ids).await;
+        let plugins_after = ctx.config.get_str_list(ENABLED_PLUGINS);
+        for (event, list, other) in [
+            (Event::PluginEnabled, &plugins_after, &plugins_before),
+            (Event::PluginDisabled, &plugins_before, &plugins_after),
+        ] {
+            for name in list.iter().filter(|p| !other.contains(p)) {
+                let details = json!({"plugin": name, "applies_after_restart": true});
+                audit::record(ctx, event, actor, None, details).await;
             }
         }
         Ok(Self::values(ctx))

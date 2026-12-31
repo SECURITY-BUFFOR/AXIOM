@@ -9,7 +9,7 @@
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use axiom_db::audit::EventFilter;
+use axiom_db::audit::{EventFilter, NewEntry};
 
 use crate::pagination::{Page, PageRequest};
 use crate::users::{User, UserService};
@@ -172,37 +172,67 @@ pub async fn record(
     subject: Option<Subject>,
     details: Value,
 ) {
-    tracing::info!(
-        target: "axiom::audit",
-        event = event.code(),
-        actor = actor.map(|u| u.username.as_str()).unwrap_or("-"),
-        subject = subject.as_ref().map(|s| s.name.as_str()).unwrap_or("-"),
-        "{}",
-        event.label()
-    );
-    let envelope = json!({
-        "actor_name": actor.map(|u| u.username.clone()),
-        "subject_name": subject.as_ref().map(|s| s.name.clone()),
-        "details": details,
-    });
-    let sealed = match ctx.cipher.enc_json(&envelope) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::error!("audit entry {} not written: {e}", event.code());
-            return;
-        }
-    };
-    if let Err(e) = axiom_db::audit::insert(
-        &ctx.db.pool,
-        event.code(),
-        actor.map(|u| u.id),
-        &sealed,
-        subject.as_ref().map(|s| s.kind),
-        subject.as_ref().map(|s| s.id),
-    )
-    .await
-    {
+    if let Err(e) = write(ctx, event, actor, subject, details).await {
         tracing::error!("audit entry {} not written: {e}", event.code());
+    }
+}
+
+async fn write(
+    ctx: &AppContext,
+    event: Event,
+    actor: Option<&User>,
+    subject: Option<Subject>,
+    details: Value,
+) -> axiom_db::DbResult<()> {
+    let entry = Entry::new(ctx, event, actor, subject, &details)?;
+    axiom_db::audit::insert(&ctx.db.pool, entry.row()).await
+}
+
+/// An entry that is ready to be written, for changes that write it in their own transaction.
+pub(crate) struct Entry {
+    event: Event,
+    actor: Option<Uuid>,
+    subject: Option<Subject>,
+    sealed: Vec<u8>,
+}
+
+impl Entry {
+    pub fn new(
+        ctx: &AppContext,
+        event: Event,
+        actor: Option<&User>,
+        subject: Option<Subject>,
+        details: &Value,
+    ) -> axiom_db::DbResult<Self> {
+        tracing::info!(
+            target: "axiom::audit",
+            event = event.code(),
+            actor = actor.map(|u| u.username.as_str()).unwrap_or("-"),
+            subject = subject.as_ref().map(|s| s.name.as_str()).unwrap_or("-"),
+            "{}",
+            event.label()
+        );
+        let envelope = json!({
+            "actor_name": actor.map(|u| u.username.clone()),
+            "subject_name": subject.as_ref().map(|s| s.name.clone()),
+            "details": details,
+        });
+        Ok(Self {
+            event,
+            actor: actor.map(|u| u.id),
+            subject,
+            sealed: ctx.cipher.enc_json(&envelope)?,
+        })
+    }
+
+    pub fn row(&self) -> NewEntry<'_> {
+        NewEntry {
+            event: self.event.code(),
+            actor_id: self.actor,
+            subject_type: self.subject.as_ref().map(|s| s.kind),
+            subject_id: self.subject.as_ref().map(|s| s.id),
+            details: &self.sealed,
+        }
     }
 }
 
