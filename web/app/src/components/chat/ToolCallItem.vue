@@ -1,6 +1,6 @@
 <template>
   <div class="tool-call text-body-2" :class="{ failed: call.status === 'error' }">
-    <div class="d-flex align-center ga-1 cursor-pointer" role="button" :aria-expanded="open" @click="open = !open">
+    <div class="d-flex align-center ga-1 cursor-pointer" role="button" tabindex="0" :aria-expanded="open" @click="open = !open" @keydown.enter="open = !open" @keydown.space.prevent="open = !open">
       <v-progress-circular v-if="call.status === 'pending'" indeterminate size="14" width="2" />
       <v-icon v-else :icon="call.status === 'success' ? meta.icon : 'mdi-alert-circle-outline'" :color="call.status === 'success' ? undefined : 'error'" size="16" />
       <span class="font-weight-medium text-no-wrap">{{ label }}</span>

@@ -1,6 +1,6 @@
 // AI agent chat: thread API and the server-sent event stream of a run.
 
-import { api, qs } from '@/api/client';
+import { api, ApiError, qs } from '@/api/client';
 
 export type ToolCall = {
   id: string;
@@ -11,7 +11,7 @@ export type ToolCall = {
   output?: any;
 };
 
-export type ChatEntry = {
+type ChatEntry = {
   id: string;
   role: 'user' | 'assistant' | 'tool';
   timestamp?: string;
@@ -24,7 +24,7 @@ export type ChatEntry = {
 export const QUESTION_TOOL = 'ask_question';
 
 /** An open question; `interrupt_type` is the API's name for questions. */
-export type Interrupt = { id: string; value: { interrupt_type: 'question'; question: string; options: string[] } };
+type Interrupt = { id: string; value: { interrupt_type: 'question'; question: string; options: string[] } };
 
 export type ThreadSummary = { id: string; project: string | null; title: string; agent: string | null; model: string | null; run_status: string | null; created: string; updated: string };
 
@@ -44,7 +44,7 @@ export const listThreads = (project: string) => api<ThreadSummary[]>('GET', `/ap
 export const deleteThread = (id: string) => api('DELETE', `/api/v1/utils/chat/${id}/`);
 export const cancelRun = (id: string) => api('POST', `/api/v1/utils/chat/${id}/cancel/`, {});
 
-export type StartBody = {
+type StartBody = {
   id?: string | null;
   agent?: string;
   model?: string | null;
@@ -56,7 +56,7 @@ export type StartBody = {
 export const startRun = (body: StartBody) => api<{ thread_id: string; run_id: string }>('POST', '/api/v1/utils/chat/', body);
 
 /** Apply one stream event to the chat state. */
-export function applyEvent(s: ChatState, ev: any) {
+function applyEvent(s: ChatState, ev: any) {
   const c = ev.content;
   if (ev.subagent) return; // helper output arrives with the task's result
   switch (ev.type) {
@@ -106,7 +106,7 @@ export function applyEvent(s: ChatState, ev: any) {
 /** Follow a thread's event stream until the run ends or `signal` aborts. */
 export async function followThread(id: string, state: ChatState, signal: AbortSignal) {
   const res = await fetch(`/api/v1/utils/chat/${id}/stream/`, { credentials: 'same-origin', headers: { Accept: 'text/event-stream' }, signal });
-  if (!res.ok || !res.body) throw new Error(`stream failed (${res.status})`);
+  if (!res.ok || !res.body) throw new ApiError(res.status, null, `The chat could not be read (HTTP ${res.status}).`);
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
   for (;;) {
