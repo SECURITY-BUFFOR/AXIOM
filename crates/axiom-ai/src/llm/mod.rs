@@ -51,6 +51,8 @@ pub enum Stop {
     MaxTokens,
     /// The model or its safeguards declined.
     Refusal,
+    /// The conversation fills all that the model can take.
+    ContextFull,
     Other(String),
 }
 
@@ -62,12 +64,14 @@ pub struct LlmResponse {
     pub stop: Stop,
     /// Provider data to send back unchanged on later requests (Anthropic content blocks).
     pub raw: Option<Value>,
-    pub model: String,
 }
 
 #[derive(Debug)]
 pub struct LlmError {
+    /// For the user: what kind of problem it is.
     pub message: String,
+    /// For the log: what the server or the connection said. It can name addresses and accounts.
+    pub detail: String,
     /// Rate limits, overload, server errors and connection failures before any output.
     pub retryable: bool,
     pub retry_after: Option<Duration>,
@@ -79,50 +83,105 @@ impl std::fmt::Display for LlmError {
     }
 }
 
+/// Said when a chat does not fit into the model any more.
+pub const TOO_LONG: &str = "This chat has become too long for the model. Start a new one.";
+
 impl LlmError {
-    pub fn fatal(message: impl Into<String>) -> Self {
+    pub fn fatal(message: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            detail: detail.into(),
             retryable: false,
             retry_after: None,
         }
     }
 
-    fn from_status(
-        status: reqwest::StatusCode,
-        headers: &reqwest::header::HeaderMap,
-        body: &str,
-    ) -> Self {
-        let detail = serde_json::from_str::<Value>(body)
-            .ok()
-            .and_then(|v| {
-                v.pointer("/error/message")
-                    .or_else(|| v.get("message"))
-                    .or_else(|| v.get("detail"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| body.chars().take(300).collect());
-        let code = status.as_u16();
+    /// The answer ended without the sign that it is complete.
+    fn broken_off() -> Self {
+        Self::fatal("The answer of the model broke off.", "no end of the answer")
+    }
+
+    /// An error of the connection. A server that was reached and stays silent is not asked again:
+    /// it would only take as long once more.
+    fn connection(e: reqwest::Error) -> Self {
+        let silent = e.is_timeout() && !e.is_connect();
         Self {
-            message: format!("model API error {code}: {detail}"),
+            message: if silent {
+                "The model server did not answer in time.".into()
+            } else {
+                "The model server cannot be reached.".into()
+            },
+            detail: format!("{:?}", e.without_url()),
+            retryable: !silent,
+            retry_after: None,
+        }
+    }
+
+    /// An error that the server reports with an HTTP status or in its stream.
+    fn reported(code: u16, detail: String) -> Self {
+        let lower = detail.to_lowercase();
+        let too_long = code == 413
+            || lower.contains("prompt is too long")
+            || lower.contains("maximum context length")
+            || lower.contains("context_length_exceeded");
+        let message = match code {
+            _ if too_long => TOO_LONG.into(),
+            401 | 403 => {
+                "The model server refused the key or the access. An administrator has to check the settings of the model.".into()
+            }
+            402 | 429 => {
+                "The model server allows no more requests for now (limit or quota). Try again later."
+                    .into()
+            }
+            500.. => format!(
+                "The model server is overloaded or has a fault (error {code}). Try again later."
+            ),
+            _ => format!(
+                "The model server refused the request (error {code}). The reason is in the log of AXIOM."
+            ),
+        };
+        Self {
+            message,
+            detail: format!("error {code}: {detail}"),
             retryable: code == 408 || code == 409 || code == 429 || code >= 500,
-            retry_after: headers
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .map(Duration::from_secs),
+            retry_after: None,
+        }
+    }
+
+    /// The error of an answer that is not a success.
+    async fn of_answer(res: reqwest::Response) -> Self {
+        let code = res.status().as_u16();
+        let retry_after = res
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(Duration::from_secs);
+        let body: String = res
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(2000)
+            .collect();
+        Self {
+            retry_after,
+            ..Self::reported(code, body)
         }
     }
 }
 
-const READ_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a model server may be silent, before its answer and within it.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_RETRIES: u32 = 2;
 
-pub fn http_client() -> reqwest::Client {
+/// Redirects are not followed: the key and the text of the project are for the server that was
+/// entered and for nobody else.
+pub fn http_client(read_timeout: Duration) -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::limited(3))
+        .read_timeout(read_timeout)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .expect("http client")
 }
@@ -149,10 +208,14 @@ pub async fn complete(
                     .retry_after
                     .unwrap_or(Duration::from_secs(2u64.pow(attempt)))
                     .min(Duration::from_secs(60));
-                tracing::warn!(model = %cfg.id, "{e}; retrying in {}s", wait.as_secs());
+                tracing::warn!(model = %cfg.id, "{}; retrying in {}s", e.detail, wait.as_secs());
                 tokio::time::sleep(wait).await;
             }
-            other => return other,
+            Err(e) => {
+                tracing::warn!(model = %cfg.id, "the model call failed: {}", e.detail);
+                return Err(e);
+            }
+            done => return done,
         }
     }
 }
@@ -178,15 +241,21 @@ fn extra_headers(cfg: &ModelConfig) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// Read a streamed response body as SSE events.
+/// The next piece of a streamed response body.
 async fn next_chunk(
     stream: &mut (impl futures_util::Stream<Item = reqwest::Result<bytes::Bytes>> + Unpin),
 ) -> Result<Option<bytes::Bytes>, LlmError> {
     use futures_util::StreamExt;
-    match tokio::time::timeout(READ_TIMEOUT, stream.next()).await {
-        Err(_) => Err(LlmError::fatal("model API stopped responding")),
-        Ok(None) => Ok(None),
-        Ok(Some(Err(e))) => Err(LlmError::fatal(format!("model API stream failed: {e}"))),
-        Ok(Some(Ok(b))) => Ok(Some(b)),
+    match stream.next().await {
+        None => Ok(None),
+        Some(Ok(b)) => Ok(Some(b)),
+        Some(Err(e)) if e.is_timeout() => Err(LlmError {
+            retryable: false,
+            ..LlmError::connection(e)
+        }),
+        Some(Err(e)) => Err(LlmError {
+            detail: format!("{:?}", e.without_url()),
+            ..LlmError::broken_off()
+        }),
     }
 }

@@ -1145,8 +1145,8 @@ async fn concurrent_edits_of_one_field_are_not_lost() {
     assert_eq!(n["text"], expected.trim_end(), "note");
 }
 
-/// An administrator with a project and models of the scripted server: `claude`, `mock` and
-/// `deepseek`.
+/// An administrator with a project and models of the scripted server: `claude`, `mock`, `eyes`
+/// (reads images) and `deepseek`.
 struct Bench {
     ctx: axiom_core::AppContext,
     mock: Mock,
@@ -1162,6 +1162,7 @@ impl Bench {
         let bench_models = json!([
             json!({"id": "claude", "model": "claude-opus-5-6", "provider": "anthropic", "api_key": "k", "base_url": base}).to_string(),
             json!({"id": "mock", "model": "mock-1", "base_url": format!("{base}/v1")}).to_string(),
+            json!({"id": "eyes", "model": "mock-2", "vision_model": true, "base_url": format!("{base}/v1")}).to_string(),
             json!({"id": "deepseek", "model": "deepseek-chat", "provider": "deepseek", "base_url": format!("{base}/v1")}).to_string(),
         ]);
         ctx.config
@@ -1226,10 +1227,6 @@ impl Bench {
     async fn asked(&self, n: usize) {
         eventually("the model is asked", async || self.mock.seen().len() >= n).await;
     }
-}
-
-fn thread_id(t: &Value) -> &str {
-    t["id"].as_str().unwrap()
 }
 
 /// All text the model got in the user turns, tool results left out.
@@ -1811,4 +1808,345 @@ async fn a_stream_that_finds_the_run_ended_sends_what_was_stored() {
             .contains("Unheard")
     );
     assert_eq!(end[1]["content"]["status"], "cancelled");
+}
+
+/// One call of a model of the scripted server.
+async fn ask(
+    mock: &Mock,
+    base: &str,
+    mut model: Value,
+    messages: &[axiom_ai::message::Msg],
+    answer: Answer,
+) -> Result<axiom_ai::llm::LlmResponse, axiom_ai::llm::LlmError> {
+    use axiom_ai::llm;
+    mock.will_answer([answer]);
+    if model.get("base_url").is_none() {
+        model["base_url"] = json!(base);
+    }
+    let cfg = axiom_ai::config::ModelConfig::parse(&model).unwrap();
+    let req = llm::LlmRequest {
+        system: "s",
+        messages,
+        tools: &[],
+        images: &[],
+    };
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let client = llm::http_client(Duration::from_millis(500));
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        llm::complete(&client, &cfg, &req, &tx),
+    )
+    .await
+    .expect("the call ends by itself")
+}
+
+fn hi() -> axiom_ai::message::Msg {
+    axiom_ai::message::Msg::new(axiom_ai::message::Role::User, "Hi")
+}
+
+fn cut_before(mut a: Answer, text: &str) -> Answer {
+    let end = a.body.find(text).unwrap();
+    a.body.truncate(end);
+    a
+}
+
+/// A proxy can end an answer in good order when its own connection breaks.
+#[tokio::test]
+async fn an_answer_that_ends_too_early_is_no_answer() {
+    let mock = Mock::default();
+    let base = spawn_mock(mock.clone()).await;
+    let claude_model = || json!({"model": "claude-opus-5-6", "provider": "anthropic"});
+    let other_model = || json!({"model": "m", "provider": "openai"});
+    let whole = || {
+        claude(
+            json!([thought("sig"), {"type": "text", "text": "Half of it"}]),
+            "end_turn",
+        )
+    };
+    let e = ask(
+        &mock,
+        &base,
+        claude_model(),
+        &[hi()],
+        cut_before(whole(), "event: message_delta"),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.message.contains("broke off"), "{}", e.message);
+    let chunks = || openai_answer(&text_chunks("Half of it"));
+    let e = ask(
+        &mock,
+        &format!("{base}/v1"),
+        other_model(),
+        &[hi()],
+        cut_before(chunks(), "data: {\"choices\":[{\"index\":0,\"delta\":{},"),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.message.contains("broke off"), "{}", e.message);
+
+    // One of the two signs of an end is enough.
+    let r = ask(
+        &mock,
+        &base,
+        claude_model(),
+        &[hi()],
+        cut_before(whole(), "event: message_stop"),
+    )
+    .await;
+    assert_eq!(r.unwrap().text, "Half of it");
+    let r = ask(
+        &mock,
+        &format!("{base}/v1"),
+        other_model(),
+        &[hi()],
+        cut_before(chunks(), "data: [DONE]"),
+    )
+    .await;
+    assert_eq!(r.unwrap().text, "Half of it");
+
+    // The API refuses a thought without its signature for ever.
+    let unsigned = json!([{"type": "thinking", "thinking": "Hm", "signature": ""},
+                          {"type": "text", "text": "So"}]);
+    let r = ask(
+        &mock,
+        &base,
+        claude_model(),
+        &[hi()],
+        claude(unsigned, "max_tokens"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.reasoning, "Hm");
+    assert_eq!(r.raw, Some(json!([{"type": "text", "text": "So"}])));
+}
+
+#[tokio::test]
+async fn a_model_server_that_does_not_answer_is_given_up() {
+    let mock = Mock::default();
+    let base = spawn_mock(mock.clone()).await;
+    let never = Arc::new(tokio::sync::Notify::new());
+    for provider in ["anthropic", "openai"] {
+        let model = json!({"model": "m", "provider": provider, "base_url": if provider == "openai" { format!("{base}/v1") } else { base.clone() }});
+        let silent = Answer::new(200, "").after(&never);
+        let e = ask(&mock, &base, model.clone(), &[hi()], silent)
+            .await
+            .unwrap_err();
+        assert!(e.message.contains("in time"), "{}", e.message);
+        let mut stuck = Answer::new(200, ": hello\n\n");
+        stuck.hang = true;
+        let e = ask(&mock, &base, model, &[hi()], stuck).await.unwrap_err();
+        assert!(e.message.contains("in time"), "{}", e.message);
+    }
+    assert_eq!(mock.seen().len(), 4, "a slow server is not asked again");
+}
+
+/// Users see what kind of problem it is; addresses, keys and accounts are for the log.
+#[tokio::test]
+async fn errors_of_a_model_server_are_told_without_internals() {
+    let mock = Mock::default();
+    let base = spawn_mock(mock.clone()).await;
+    let gone = json!({"model": "m", "provider": "anthropic", "base_url": "http://127.0.0.1:9/x"});
+    let cfg = axiom_ai::config::ModelConfig::parse(&gone).unwrap();
+    let req = axiom_ai::llm::LlmRequest {
+        system: "s",
+        messages: &[hi()],
+        tools: &[],
+        images: &[],
+    };
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let client = axiom_ai::llm::http_client(Duration::from_secs(1));
+    let e = axiom_ai::llm::anthropic::complete(&client, &cfg, &req, &tx)
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("cannot be reached"), "{}", e.message);
+    assert!(!e.message.contains("127.0.0.1"), "{}", e.message);
+
+    let secret = "organization org-123 at 10.1.2.3";
+    let error = |status: u16, text: &str| {
+        Answer::new(
+            status,
+            json!({"error": {"type": "x", "message": text}}).to_string(),
+        )
+    };
+    for (answer, expected) in [
+        (error(401, secret), "key"),
+        (error(403, secret), "key"),
+        (error(400, secret), "error 400"),
+        (error(400, "prompt is too long: 210000 tokens"), "too long"),
+        (error(413, "request_too_large"), "too long"),
+        (
+            error(400, "This model's maximum context length is 8192 tokens"),
+            "too long",
+        ),
+        (
+            claude(
+                json!([{"type": "text", "text": "So"}]),
+                "model_context_window_exceeded",
+            ),
+            "",
+        ),
+    ] {
+        let model = json!({"model": "claude-opus-5-6", "provider": "anthropic"});
+        match ask(&mock, &base, model, &[hi()], answer).await {
+            Ok(r) => assert_eq!(r.stop, axiom_ai::llm::Stop::ContextFull),
+            Err(e) => {
+                assert!(e.message.contains(expected), "{expected}: {}", e.message);
+                assert!(!e.message.contains("org-123"), "{}", e.message);
+            }
+        }
+    }
+}
+
+/// The key of a model and the text of a report go only to the server that was entered.
+#[tokio::test]
+async fn a_model_call_does_not_follow_a_redirect() {
+    let mock = Mock::default();
+    let base = spawn_mock(mock.clone()).await;
+    let target = format!("{base}/v1/messages");
+    let app = axum::Router::new().fallback(move || {
+        let target = target.clone();
+        async move { axum::response::Redirect::temporary(&target) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let elsewhere = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let model = json!({"model": "m", "provider": "anthropic", "base_url": elsewhere});
+    let answer = claude(json!([]), "end_turn");
+    let e = ask(&mock, &base, model, &[hi()], answer).await.unwrap_err();
+    assert!(e.message.contains("error 307"), "{}", e.message);
+    assert!(mock.seen().is_empty());
+}
+
+/// DeepSeek refuses a second request without the reasoning that came with the tool call.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn deepseek_gets_its_reasoning_back() {
+    let Some(mut b) = Bench::new("AI deepseek").await else {
+        return;
+    };
+    let mut events = tool_chunks(&[("call_0", "outline", json!({}))]);
+    events.insert(
+        1,
+        json!({"choices": [{"index": 0, "delta": {"reasoning_content": "I look first."}}]}),
+    );
+    for (model, expected) in [("deepseek", json!("I look first.")), ("mock", Value::Null)] {
+        b.mock.will_answer([
+            openai_answer(&events),
+            openai_answer(&text_chunks("It is empty.")),
+        ]);
+        let t = b
+            .say(json!({"model": model, "messages": ["What is there?"]}))
+            .await;
+        assert_eq!(t["run_status"], "completed", "{t}");
+        let last = b.mock.seen().pop().unwrap();
+        let call = &last["messages"][3];
+        assert!(call["tool_calls"].is_array(), "{call}");
+        assert_eq!(call["reasoning_content"], expected, "{model}");
+    }
+}
+
+/// Mistral streams parts where others send a text, takes only ids of nine letters or digits and
+/// no message of the user directly behind a tool result.
+#[tokio::test]
+async fn mistral_has_its_own_forms() {
+    use axiom_ai::message::{Msg, Role, ToolCall, ToolResult};
+    let mock = Mock::default();
+    let base = spawn_mock(mock.clone()).await;
+    let calls: Vec<ToolCall> = ["toolu_01ABCDEFGHIJ", "abcDEF123"]
+        .map(|id| ToolCall {
+            id: id.into(),
+            name: "outline".into(),
+            args: json!({}),
+        })
+        .into();
+    let result = |id: &str| {
+        Msg::tool(ToolResult {
+            tool_call_id: id.into(),
+            name: "outline".into(),
+            status: "success".into(),
+            content: "empty".into(),
+            output: Value::Null,
+        })
+    };
+    let mut asked = Msg::new(Role::Assistant, "");
+    asked.tool_calls = calls.clone();
+    let history = [
+        hi(),
+        asked,
+        result(&calls[0].id),
+        result(&calls[1].id),
+        hi(),
+    ];
+    let parts = json!([{"type": "thinking", "thinking": [{"type": "text", "text": "Hm."}]},
+                       {"type": "text", "text": "Yes."}]);
+    let answer = openai_answer(&[
+        json!({"choices": [{"index": 0, "delta": {"content": parts}, "finish_reason": "stop"}]}),
+    ]);
+    let model = json!({"model": "mistral-large", "provider": "mistral"});
+    let r = ask(&mock, &format!("{base}/v1"), model, &history, answer)
+        .await
+        .unwrap();
+    assert_eq!((r.text.as_str(), r.reasoning.as_str()), ("Yes.", "Hm."));
+
+    let sent = mock.seen()[0]["messages"].as_array().unwrap().clone();
+    let roles: Vec<&str> = sent.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(
+        roles,
+        [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "tool",
+            "assistant",
+            "user"
+        ]
+    );
+    for (i, call) in calls.iter().enumerate() {
+        let id = sent[2]["tool_calls"][i]["id"].as_str().unwrap();
+        assert_eq!(sent[3 + i]["tool_call_id"], id);
+        assert!(id.len() == 9 && id.chars().all(|c| c.is_ascii_alphanumeric()));
+        assert_eq!(id == call.id, i == 1, "valid ids stay");
+    }
+}
+
+/// The Claude API takes ten megabytes of base64, which is seven and a half of the picture.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_picture_that_the_model_cannot_take_is_not_sent() {
+    let Some(mut b) = Bench::new("AI picture").await else {
+        return;
+    };
+    let path = b.project("upload/");
+    let (s, img) =
+        b.a.post_multipart(&path, &[], Some(("file", "shot.png", &tiny_png())))
+            .await;
+    assert_eq!(s, StatusCode::CREATED, "{img}");
+    let calls = json!([{"name": "inspect_image", "args": {"image": img["name"]}}]);
+    let look = json!({"model": "eyes", "messages": [script(calls)]});
+    let t = b.say(look.clone()).await;
+    assert_eq!(tool_calls(&t)[0]["status"], "success", "{t}");
+
+    // A description that is empty or was declined is no description.
+    for finish in ["stop", "content_filter"] {
+        let args = json!({"image": img["name"]});
+        b.mock.will_answer([
+            openai_answer(&tool_chunks(&[("call_0", "inspect_image", args)])),
+            openai_answer(&[json!({"choices": [
+                {"index": 0, "delta": {"content": ""}, "finish_reason": finish}]})]),
+            openai_answer(&text_chunks("I cannot see it.")),
+        ]);
+        let t = b.say(json!({"model": "eyes", "messages": ["Look"]})).await;
+        assert_eq!(tool_calls(&t)[0]["status"], "error", "{finish}: {t}");
+    }
+    axiom_db::sqlx::query("UPDATE stored_files SET size = $2 WHERE owner_id = $1::uuid")
+        .bind(&b.pid)
+        .bind(7_800_000_i64)
+        .execute(&b.ctx.db.pool)
+        .await
+        .unwrap();
+    let t = b.say(look).await;
+    let error = tool_calls(&t)[0]["output"]["error"].clone();
+    assert!(error.as_str().unwrap().contains("too large"), "{t}");
 }

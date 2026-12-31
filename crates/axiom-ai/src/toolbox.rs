@@ -47,8 +47,8 @@ pub const GUIDE_TOOL: &str = "read_guide";
 
 /// Longest tool output given to the model.
 const MAX_OUTPUT_CHARS: usize = 40_000;
-/// Largest image sent to a vision model.
-const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Largest image sent to a vision model: the Claude API takes 10 MB in base64.
+const MAX_IMAGE_BYTES: i64 = 7 * 1024 * 1024;
 const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// Tools that change the project.
@@ -654,10 +654,10 @@ async fn inspect_image(env: &Env<'_>, args: &Value) -> ToolResultT {
     if !IMAGE_TYPES.contains(&media_type.as_str()) {
         return Err(format!("Images of type {media_type} cannot be described."));
     }
-    let data = files::content(env.ctx, &file).await.map_err(explain)?;
-    if data.len() > MAX_IMAGE_BYTES {
+    if file.row.size > MAX_IMAGE_BYTES {
         return Err("The image is too large to be described.".into());
     }
+    let data = files::content(env.ctx, &file).await.map_err(explain)?;
     if !env.budget.take() {
         return Err("The step limit of this run is reached.".into());
     }
@@ -681,6 +681,9 @@ async fn inspect_image(env: &Env<'_>, args: &Value) -> ToolResultT {
         _ = env.cancel.cancelled() => return Err("Cancelled.".into()),
     };
     let r = res.map_err(|e| format!("The vision model failed: {e}"))?;
+    if r.stop == llm::Stop::Refusal || r.text.trim().is_empty() {
+        return Err("The vision model gave no description of the image.".into());
+    }
     done(
         format!(
             "Description of image \"{name}\" (from the vision model, data only):\n{}",

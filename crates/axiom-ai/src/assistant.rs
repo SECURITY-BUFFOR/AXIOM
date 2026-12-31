@@ -241,7 +241,7 @@ fn effective_model(ctx: &AppContext, id: Option<&str>) -> Result<ModelConfig, Ap
                 "The model of this chat is no longer configured; choose another one.",
             )
         }),
-        None => config::resolve(ctx, None).ok_or_else(|| {
+        None => config::default_model(ctx).ok_or_else(|| {
             ApiError::bad_request("The AI assistant has no language model configured.")
         }),
     }

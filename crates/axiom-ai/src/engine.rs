@@ -37,7 +37,7 @@ const DECLINED: &str = "The model declined to answer this message. The message i
 /// The HTTP client for model APIs (one per process).
 pub fn http() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(llm::http_client)
+    CLIENT.get_or_init(|| llm::http_client(llm::READ_TIMEOUT))
 }
 
 /// Everything a run needs.
@@ -263,6 +263,7 @@ fn stop_problem(stop: &Stop, has_text: bool) -> Option<String> {
         Stop::MaxTokens => {
             Some("The answer was cut off because it reached the model's output limit.".into())
         }
+        Stop::ContextFull => Some(llm::TOO_LONG.into()),
         Stop::Other(s) if !has_text => Some(format!("The model stopped without an answer ({s}).")),
         _ if !has_text => Some("The model returned an empty answer.".into()),
         _ => None,
@@ -318,9 +319,7 @@ async fn steps(plan: &RunPlan, cancel: &CancellationToken) -> Result<End, End> {
                     plan.keep(&reply).await?;
                 }
                 return Err(match broken {
-                    Some(Err(e)) => {
-                        End::Failed(format!("The language model could not be used: {e}"))
-                    }
+                    Some(Err(e)) => End::Failed(e.message),
                     _ => End::Stopped,
                 });
             }

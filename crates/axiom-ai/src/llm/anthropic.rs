@@ -262,15 +262,9 @@ pub async fn complete(
     for (k, v) in extra_headers(cfg) {
         r = r.header(k, v);
     }
-    let res = r.send().await.map_err(|e| LlmError {
-        message: format!("model API unreachable: {e}"),
-        retryable: true,
-        retry_after: None,
-    })?;
+    let res = r.send().await.map_err(LlmError::connection)?;
     if !res.status().is_success() {
-        let (status, headers) = (res.status(), res.headers().clone());
-        let text = res.text().await.unwrap_or_default();
-        return Err(LlmError::from_status(status, &headers, &text));
+        return Err(LlmError::of_answer(res).await);
     }
 
     let mut stream = res.bytes_stream();
@@ -282,8 +276,8 @@ pub async fn complete(
     let mut model = cfg.model.clone();
     let mut streamed = false;
     'outer: while let Some(chunk) = next_chunk(&mut stream).await? {
-        for ev in parser.push(&chunk) {
-            let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
+        for data in parser.push(&chunk) {
+            let Ok(v) = serde_json::from_str::<Value>(&data) else {
                 continue;
             };
             match v["type"].as_str().unwrap_or("") {
@@ -358,14 +352,18 @@ pub async fn complete(
                         .pointer("/error/type")
                         .and_then(Value::as_str)
                         .unwrap_or("error");
-                    let msg = v
-                        .pointer("/error/message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                    let code = match kind {
+                        "authentication_error" => 401,
+                        "permission_error" => 403,
+                        "rate_limit_error" => 429,
+                        "api_error" => 500,
+                        "overloaded_error" => 529,
+                        _ => 400,
+                    };
+                    let e = LlmError::reported(code, data);
                     return Err(LlmError {
-                        message: format!("model API error ({kind}): {msg}"),
-                        retryable: !streamed && (kind == "overloaded_error" || kind == "api_error"),
-                        retry_after: None,
+                        retryable: !streamed && e.retryable,
+                        ..e
                     });
                 }
                 _ => {}
@@ -373,6 +371,10 @@ pub async fn complete(
         }
     }
 
+    // A proxy can end the answer in good order when its own connection breaks.
+    if stop_reason.is_none() {
+        return Err(LlmError::broken_off());
+    }
     let blocks = clean_fallback(blocks.into_iter().filter(|b| !b.is_null()).collect());
     let mut text = String::new();
     let mut reasoning = String::new();
@@ -401,10 +403,15 @@ pub async fn complete(
             }
             b
         })
+        // A thought that was cut off has no signature, and the API would refuse it for ever.
+        .filter(|b| {
+            b["type"] != "thinking" || b["signature"].as_str().is_some_and(|s| !s.is_empty())
+        })
         .collect();
     let stop = match stop_reason.as_deref() {
         Some("tool_use") => Stop::ToolUse,
-        Some("max_tokens") | Some("model_context_window_exceeded") => Stop::MaxTokens,
+        Some("max_tokens") => Stop::MaxTokens,
+        Some("model_context_window_exceeded") => Stop::ContextFull,
         Some("refusal") => Stop::Refusal,
         Some("end_turn") | Some("stop_sequence") | None => {
             if tool_calls.is_empty() {
@@ -424,7 +431,6 @@ pub async fn complete(
         tool_calls,
         stop,
         raw: Some(Value::Array(raw)),
-        model,
     })
 }
 
