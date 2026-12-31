@@ -456,3 +456,86 @@ async fn parallel_wrong_codes_stop_at_the_limit() {
         .count();
     assert_eq!((checked, locked), (3, 9), "{answers:?}");
 }
+
+const REGISTER: &str = "/api/v1/pentestusers/self/mfa/register";
+
+async fn factor_names(c: &mut Client) -> Vec<String> {
+    let (_, all) = c.get("/api/v1/pentestusers/self/mfa/").await;
+    let mut names: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Gives an account an authenticator app that nobody has.
+async fn add_app(ctx: &AppContext, id: uuid::Uuid) {
+    let sealed = ctx.cipher.enc_json(&json!({"secret": "A"})).unwrap();
+    axiom_db::mfa::insert(&ctx.db.pool, id, "totp", "Phone", true, &sealed)
+        .await
+        .unwrap();
+}
+
+/// The codes are for the day when somebody does not have their phone with them. On their own, they
+/// would be a second password that the browser keeps next to the first.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn backup_codes_are_no_second_factor_of_their_own() {
+    let Some(ctx) = context().await else { return };
+    let (name, pw) = create_user(&ctx, false).await;
+    let mut c = confirmed(&ctx, &name, &pw).await;
+    let (_, me) = c.get("/api/v1/pentestusers/self/").await;
+    let id = me["id"].as_str().unwrap().parse().unwrap();
+    let (begin, complete) = (
+        format!("{REGISTER}/backup/begin/"),
+        format!("{REGISTER}/backup/complete/"),
+    );
+    let (status, v) = c.post(&begin, json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+    assert!(v["detail"].as_str().unwrap().contains("app"), "{v}");
+
+    // They take their phone away while they look at the codes.
+    add_app(&ctx, id).await;
+    let (status, v) = c.post(&begin, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    axiom_db::mfa::delete_all(&ctx.db.pool, id).await.unwrap();
+    let (status, v) = c.post(&complete, json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{v}");
+    let (_, me) = c.get("/api/v1/pentestusers/self/").await;
+    assert_eq!(me["is_mfa_enabled"], false);
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn old_backup_codes_stay_until_new_ones_are_stored() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let (name, pw) = create_user(&ctx, false).await;
+    let mut c = confirmed(&ctx, &name, &pw).await;
+    let (_, me) = c.get("/api/v1/pentestusers/self/").await;
+    add_app(&ctx, me["id"].as_str().unwrap().parse().unwrap()).await;
+    let mut store = async |name: &str| {
+        let (status, _) = c
+            .post(&format!("{REGISTER}/backup/begin/"), json!({}))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let url = format!("{REGISTER}/backup/complete/");
+        let (status, _) = c.post(&url, json!({"name": name})).await;
+        (status, factor_names(&mut c).await)
+    };
+    assert_eq!(store("First").await.1, ["First", "Phone"]);
+    axiom_db::sqlx::query("ALTER TABLE mfa_methods ADD CHECK (name <> 'Broken')")
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let (status, names) = store("Broken").await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(names, ["First", "Phone"]);
+    let (status, names) = store("Second").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(names, ["Phone", "Second"]);
+}

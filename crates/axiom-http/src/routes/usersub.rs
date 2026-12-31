@@ -169,9 +169,9 @@ pub async fn mfa_backup_begin(
     session: Session,
     Path(uid): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    registering(&ctx, &auth, &uid, &session).await?;
+    let user = registering(&ctx, &auth, &uid, &session).await?;
     let mut s = session.0.lock().await;
-    Ok(Json(mfa::backup_begin(&mut s)))
+    Ok(Json(mfa::backup_begin(&ctx, &mut s, &user).await?))
 }
 
 pub async fn mfa_backup_complete(

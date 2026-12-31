@@ -71,6 +71,44 @@ pub async fn insert(
     Ok(row)
 }
 
+/// Store a method in place of those of its kind, which count until it is there. It is the primary
+/// one if one of them was.
+pub async fn replace(
+    pool: &PgPool,
+    user_id: Uuid,
+    kind: &str,
+    name: &str,
+    secrets: &[u8],
+) -> DbResult<MfaRow> {
+    let mut tx = pool.begin().await?;
+    // One after the other, so that only one of two is left.
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    let primary: Vec<bool> = sqlx::query_scalar(
+        "DELETE FROM mfa_methods WHERE user_id = $1 AND kind = $2 RETURNING is_primary",
+    )
+    .bind(user_id)
+    .bind(kind)
+    .fetch_all(&mut *tx)
+    .await?;
+    let row = sqlx::query_as(
+        "INSERT INTO mfa_methods (id, user_id, kind, name, is_primary, secrets) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user_id)
+    .bind(kind)
+    .bind(name)
+    .bind(primary.contains(&true))
+    .bind(secrets)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
 /// Replace the sealed secrets (counters, consumed backup codes).
 pub async fn update_secrets(pool: &PgPool, id: Uuid, secrets: &[u8]) -> DbResult<()> {
     sqlx::query("UPDATE mfa_methods SET secrets = $2, updated = now() WHERE id = $1")

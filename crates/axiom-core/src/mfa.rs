@@ -325,12 +325,30 @@ pub async fn totp_complete(
     Ok(method_json(&row))
 }
 
+/// Backup codes replace a phone or a key that somebody does not have with them. Alone they would be
+/// a second password.
+async fn has_other_method(ctx: &AppContext, user: &User) -> Result<(), ApiError> {
+    let methods = axiom_db::mfa::list_for_user(&ctx.db.pool, user.id).await?;
+    if methods.iter().any(|m| m.kind != BACKUP) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(
+        "Add an authenticator app or a security key first. Backup codes are for the day when you \
+         do not have it with you.",
+    ))
+}
+
 /// Backup codes, step 1: new codes (shown once).
-pub fn backup_begin(session: &mut SessionData) -> Value {
+pub async fn backup_begin(
+    ctx: &AppContext,
+    session: &mut SessionData,
+    user: &User,
+) -> Result<Value, ApiError> {
+    has_other_method(ctx, user).await?;
     let codes: Vec<String> = (0..BACKUP_CODES).map(|_| new_backup_code()).collect();
     let digests: Vec<String> = codes.iter().map(|c| backup_digest(c)).collect();
     start_registration(session, BACKUP, json!({"digests": digests}));
-    json!({"backup_codes": codes})
+    Ok(json!({"backup_codes": codes}))
 }
 
 /// Backup codes, step 2: store them (replacing earlier backup codes).
@@ -341,11 +359,7 @@ pub async fn backup_complete(
     name: Option<&str>,
 ) -> Result<Value, ApiError> {
     let reg = pending_registration(session, BACKUP)?;
-    for old in axiom_db::mfa::list_for_user(&ctx.db.pool, user.id).await? {
-        if old.kind == BACKUP {
-            axiom_db::mfa::delete(&ctx.db.pool, user.id, old.id).await?;
-        }
-    }
+    has_other_method(ctx, user).await?;
     let row = add_method(ctx, user, BACKUP, name, json!({"digests": reg["digests"]})).await?;
     session.remove(MFA_REGISTER_KEY);
     Ok(method_json(&row))
@@ -399,6 +413,7 @@ pub async fn fido2_complete(
     Ok(method_json(&row))
 }
 
+/// New backup codes take the place of earlier ones.
 async fn add_method(
     ctx: &AppContext,
     user: &User,
@@ -406,18 +421,19 @@ async fn add_method(
     name: Option<&str>,
     secrets: Value,
 ) -> Result<MfaRow, ApiError> {
-    let existing = axiom_db::mfa::list_for_user(&ctx.db.pool, user.id).await?;
-    let primary = if kind == BACKUP {
-        existing.is_empty()
-    } else {
-        !existing.iter().any(|m| m.is_primary && m.kind != BACKUP)
-    };
+    let pool = &ctx.db.pool;
     let name = name
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .unwrap_or(default_name(kind));
     let sealed = ctx.cipher.enc_json(&secrets)?;
-    let row = axiom_db::mfa::insert(&ctx.db.pool, user.id, kind, name, primary, &sealed).await?;
+    let row = if kind == BACKUP {
+        axiom_db::mfa::replace(pool, user.id, kind, name, &sealed).await?
+    } else {
+        let existing = axiom_db::mfa::list_for_user(pool, user.id).await?;
+        let primary = !existing.iter().any(|m| m.is_primary && m.kind != BACKUP);
+        axiom_db::mfa::insert(pool, user.id, kind, name, primary, &sealed).await?
+    };
     audit::record(
         ctx,
         Event::MfaMethodAdded,
