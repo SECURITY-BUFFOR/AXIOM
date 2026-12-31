@@ -11,6 +11,7 @@
 //! `axiom_core::rendering`).
 
 mod browser;
+mod cache;
 pub mod cdp;
 pub mod data;
 mod host;

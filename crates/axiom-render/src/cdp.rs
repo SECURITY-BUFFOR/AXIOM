@@ -12,10 +12,16 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 
+/// Largest message taken from the browser. The result of a render arrives as one message, and a
+/// script in a report can make it as large as it likes.
+const MAX_MESSAGE: usize = 256 << 20;
+
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CdpError {
     #[error("connection to the browser closed")]
     Closed,
+    #[error("the report is too large (more than {} MB)", MAX_MESSAGE >> 20)]
+    TooLarge,
     #[error("{method}: {message}")]
     Protocol { method: String, message: String },
 }
@@ -59,6 +65,7 @@ impl Connection {
         tokio::spawn(async move {
             let mut buf: Vec<u8> = Vec::with_capacity(1 << 16);
             let mut chunk = vec![0u8; 1 << 18];
+            let mut reason = CdpError::Closed;
             loop {
                 let n = match reader.read(&mut chunk).await {
                     Ok(0) | Err(_) => break,
@@ -78,10 +85,14 @@ impl Connection {
                 if from > 0 {
                     buf.drain(..from);
                 }
+                if buf.len() > MAX_MESSAGE {
+                    reason = CdpError::TooLarge;
+                    break;
+                }
             }
             c.store(true, Ordering::SeqCst);
             for (_, (_, tx)) in p.lock().expect("pending lock").drain() {
-                let _ = tx.send(Err(CdpError::Closed));
+                let _ = tx.send(Err(reason.clone()));
             }
             s.lock().expect("sessions lock").clear();
         });

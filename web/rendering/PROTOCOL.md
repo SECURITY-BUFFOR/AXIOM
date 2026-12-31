@@ -137,6 +137,9 @@ Message = { level: 'error'|'warning'|'info'|'debug', message: string, details: s
 | warning | Chart could not be rendered / Mermaid diagram could not be rendered / QR code could not be rendered / Math could not be rendered | component errors |
 | warning | Image could not be loaded | an `<img>` failed to load; details: its `src` as written |
 
+The runtime keeps the first 500 errors and the first 500 other messages, and adds an info message
+"Further messages were omitted" with the number of the others.
+
 The runtime does not see other failed requests (stylesheet imports, fonts). The host should add a
 warning for every request it answered with 404 or failed **except image requests made by `<img>`**
 (those are reported by the runtime), for example "Resource not found" with the path.
@@ -149,6 +152,10 @@ warning for every request it answered with 404 or failed **except image requests
   in a template expression, hung renderer), close the page; if that does not respond within a few
   seconds, kill the browser process and start a new one. Report the error
   "Rendering timed out" yourself.
+* The same limit holds for everything the host evaluates in the page after the render: a script of
+  the report can still run then.
+* Dialogs (`Page.javascriptDialogOpening` for `alert`, `confirm`, `prompt`): the page stands still
+  until the host answers with `Page.handleJavaScriptDialog`. Refuse them and add a warning.
 * Page crash (`Inspector.targetCrashed`) or a CDP error while evaluating: error message
   "Report rendering failed" with the reason; recycle the browser.
 * `render` called twice in one page: the promise rejects ("already started"); this is a host bug.

@@ -2,7 +2,8 @@
 //! `web/rendering/PROTOCOL.md`) in headless Chromium and turns its HTML into a PDF through
 //! the WeasyPrint service, or Chromium's own print-to-PDF without one.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,10 +12,12 @@ use std::time::{Duration, Instant, SystemTime};
 use base64::Engine as _;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::{OnceCell, Semaphore, mpsc};
+use tokio::sync::{Semaphore, SemaphorePermit, mpsc};
+use tokio::time::timeout;
 
 use crate::browser::Browser;
-use crate::cdp::{CdpError, Event};
+use crate::cache::HtmlCache;
+use crate::cdp::{CdpError, Connection, Event};
 use crate::message::{self, Message};
 use crate::resources::{Resources, decode_path, hex};
 use crate::sidecar;
@@ -29,11 +32,14 @@ const PROTOCOL: i64 = 1;
 const RUNTIME_LIMIT: Duration = Duration::from_secs(60);
 /// Extra time the host waits beyond the runtime's limit before it gives up on the page.
 const HOST_GRACE: Duration = Duration::from_secs(5);
+/// Time for opening the empty render page.
+const OPEN_LIMIT: Duration = Duration::from_secs(30);
+/// How many reports wait for a free browser, and for how long. It is longer than one report can
+/// keep a browser.
+const MAX_WAITING: usize = 32;
+const WAIT_LIMIT: Duration = Duration::from_secs(120);
 /// A browser process is replaced after this many renders.
 const MAX_USES: u32 = 100;
-/// Cached HTML results (shared by preview and the publish check).
-const CACHE_ENTRIES: usize = 16;
-const CACHE_TTL: Duration = Duration::from_secs(600);
 /// 1×1 transparent PNG answered for images during the HTML stage (the real bytes go to the
 /// PDF service; Chromium need not decode large images).
 const PLACEHOLDER_PNG: &[u8] = &[
@@ -94,6 +100,8 @@ pub struct HtmlResult {
     pub extracted: Option<Value>,
     /// Chromium's PDF (fallback without the PDF service).
     pub pdf: Option<Vec<u8>>,
+    /// A picture or file is missing because the storage did not deliver it.
+    pub storage_failed: bool,
 }
 
 impl HtmlResult {
@@ -107,6 +115,21 @@ impl HtmlResult {
 
     pub fn is_ok(&self) -> bool {
         self.status == "ok"
+    }
+
+    /// The next render of the same report would say the same: it is done, or the template has a
+    /// mistake. A render that ran out of time or missed a file may go better the next time.
+    pub(crate) fn is_final(&self) -> bool {
+        !self.storage_failed && (self.is_ok() || self.status == "failed" && !self.html.is_empty())
+    }
+
+    /// Rough size in memory.
+    pub(crate) fn bytes(&self) -> usize {
+        let messages = self.messages.iter();
+        self.html.len()
+            + messages
+                .map(|m| m.message.len() + m.details.as_ref().map_or(0, String::len))
+                .sum::<usize>()
     }
 }
 
@@ -149,11 +172,6 @@ struct PageMode {
     print: Option<bool>,
 }
 
-struct CacheEntry {
-    created: Instant,
-    cell: Arc<OnceCell<Arc<HtmlResult>>>,
-}
-
 struct BundleCache {
     modified: Option<SystemTime>,
     base64: Arc<String>,
@@ -163,9 +181,11 @@ struct BundleCache {
 pub struct RenderHost {
     config: HostConfig,
     slots: Semaphore,
+    /// Places in the queue for a slot.
+    waiting: Semaphore,
     idle: Mutex<Vec<Browser>>,
     no_sandbox: AtomicBool,
-    cache: Mutex<HashMap<String, CacheEntry>>,
+    cache: HtmlCache,
     bundle: Mutex<Option<BundleCache>>,
     http: reqwest::Client,
 }
@@ -179,9 +199,10 @@ impl RenderHost {
         let root = unsafe { libc::geteuid() } == 0;
         RenderHost {
             slots: Semaphore::new(concurrency),
+            waiting: Semaphore::new(MAX_WAITING),
             idle: Mutex::new(Vec::new()),
             no_sandbox: AtomicBool::new(root),
-            cache: Mutex::new(HashMap::new()),
+            cache: HtmlCache::default(),
             bundle: Mutex::new(None),
             http: reqwest::Client::builder()
                 .no_proxy()
@@ -189,10 +210,6 @@ impl RenderHost {
                 .unwrap_or_else(|_| reqwest::Client::new()),
             config,
         }
-    }
-
-    pub fn config(&self) -> &HostConfig {
-        &self.config
     }
 
     /// Why rendering cannot work here (bundle or Chromium missing), if so.
@@ -236,17 +253,13 @@ impl RenderHost {
         Ok(b64)
     }
 
-    fn deadline(&self) -> Instant {
-        Instant::now() + self.config.time_limit
-    }
-
-    fn job_json(job: &Job, timeout: Duration) -> String {
+    fn job_json(&self, job: &Job) -> String {
         serde_json::to_string(&json!({
             "template": job.template,
             "styles": job.styles,
             "data": job.data,
             "language": job.language,
-            "timeoutMs": timeout.as_millis() as u64,
+            "timeoutMs": self.runtime_limit().as_millis() as u64,
         }))
         .expect("serialisable job")
     }
@@ -254,7 +267,7 @@ impl RenderHost {
     /// HTML stage only (images answered with placeholders). Results are cached briefly by
     /// job and resources, and identical concurrent calls share one render.
     pub async fn render_html(&self, job: &Job, resources: Arc<Resources>) -> Arc<HtmlResult> {
-        let job_json = Self::job_json(job, self.runtime_limit());
+        let job_json = self.job_json(job);
         let key = {
             let mut h = Sha256::new();
             h.update(job_json.as_bytes());
@@ -262,40 +275,14 @@ impl RenderHost {
             h.update(resources.fingerprint().as_bytes());
             hex(&h.finalize())
         };
-        let cell = {
-            let mut cache = self.cache.lock().expect("cache lock");
-            cache.retain(|_, e| e.created.elapsed() < CACHE_TTL);
-            if !cache.contains_key(&key) && cache.len() >= CACHE_ENTRIES {
-                let oldest = cache
-                    .iter()
-                    .min_by_key(|(_, e)| e.created)
-                    .map(|(k, _)| k.clone());
-                if let Some(k) = oldest {
-                    cache.remove(&k);
-                }
-            }
-            cache
-                .entry(key.clone())
-                .or_insert_with(|| CacheEntry {
-                    created: Instant::now(),
-                    cell: Arc::new(OnceCell::new()),
-                })
-                .cell
-                .clone()
-        };
+        let cell = self.cache.cell(&key);
         let result = cell
             .get_or_init(|| async {
-                Arc::new(
-                    self.run(&job_json, resources, PageMode::default(), self.deadline())
-                        .await,
-                )
+                Arc::new(self.run(&job_json, resources, PageMode::default()).await)
             })
             .await
             .clone();
-        // Do not keep results of host failures (a broken browser, a missing bundle).
-        if result.status == "failed" && result.html.is_empty() {
-            self.cache.lock().expect("cache lock").remove(&key);
-        }
+        self.cache.settle(&key, &cell);
         result
     }
 
@@ -307,15 +294,13 @@ impl RenderHost {
         resources: Arc<Resources>,
         expression: &str,
     ) -> HtmlResult {
-        let job_json = Self::job_json(job, self.runtime_limit());
         self.run(
-            &job_json,
+            &self.job_json(job),
             resources,
             PageMode {
                 extract: Some(expression.to_string()),
                 ..Default::default()
             },
-            self.deadline(),
         )
         .await
     }
@@ -328,7 +313,6 @@ impl RenderHost {
         options: &PdfOptions,
     ) -> PdfResult {
         let started = Instant::now();
-        let deadline = self.deadline();
         let mut out = PdfResult::default();
         let html = match &self.config.sidecar_url {
             Some(_) => self.render_html(job, resources.clone()).await,
@@ -343,17 +327,15 @@ impl RenderHost {
                     ));
                     return out;
                 }
-                let job_json = Self::job_json(job, self.runtime_limit());
                 Arc::new(
                     self.run(
-                        &job_json,
+                        &self.job_json(job),
                         resources.clone(),
                         PageMode {
                             real_images: true,
                             print: Some(options.accessible),
                             ..Default::default()
                         },
-                        deadline,
                     )
                     .await,
                 )
@@ -366,7 +348,7 @@ impl RenderHost {
         if !html.is_ok() {
             out.timings
                 .insert("total".into(), started.elapsed().as_secs_f64());
-            out.messages = message::dedupe(std::mem::take(&mut out.messages));
+            out.messages = message::tidy(std::mem::take(&mut out.messages));
             return out;
         }
         match &self.config.sidecar_url {
@@ -381,7 +363,13 @@ impl RenderHost {
                 }
                 out.timings
                     .insert("resources".into(), t.elapsed().as_secs_f64());
-                let remaining = deadline.saturating_duration_since(Instant::now());
+                // The same report gets the same time, no matter how long it waited for a browser
+                // or whether its HTML was there already.
+                let html_time = html.timings.get("chromium").copied().unwrap_or_default();
+                let remaining = self
+                    .config
+                    .time_limit
+                    .saturating_sub(Duration::from_secs_f64(html_time));
                 let request = sidecar::Request {
                     html: &html.html,
                     resources: res,
@@ -420,7 +408,7 @@ impl RenderHost {
         }
         out.timings
             .insert("total".into(), started.elapsed().as_secs_f64());
-        out.messages = message::dedupe(std::mem::take(&mut out.messages));
+        out.messages = message::tidy(std::mem::take(&mut out.messages));
         out
     }
 
@@ -428,14 +416,14 @@ impl RenderHost {
         self.config.time_limit.min(RUNTIME_LIMIT)
     }
 
+    /// Waits for a free browser, unless too many reports wait already.
+    async fn slot(&self) -> Option<SemaphorePermit<'_>> {
+        let _place = self.waiting.try_acquire().ok()?;
+        timeout(WAIT_LIMIT, self.slots.acquire()).await.ok()?.ok()
+    }
+
     /// Runs one page in a pooled browser.
-    async fn run(
-        &self,
-        job_json: &str,
-        resources: Arc<Resources>,
-        mode: PageMode,
-        deadline: Instant,
-    ) -> HtmlResult {
+    async fn run(&self, job_json: &str, resources: Arc<Resources>, mode: PageMode) -> HtmlResult {
         let started = Instant::now();
         if let Some(reason) = self.unavailable_reason() {
             return HtmlResult::failure(Message::error(
@@ -452,10 +440,10 @@ impl RenderHost {
                 ));
             }
         };
-        let Ok(_permit) = self.slots.acquire().await else {
+        let Some(_permit) = self.slot().await else {
             return HtmlResult::failure(Message::error(
-                "Report rendering failed",
-                Some("render host stopped".to_string()),
+                message::BUSY,
+                Some("It is making other reports. Try again in a moment.".to_string()),
             ));
         };
         let waited = started.elapsed();
@@ -466,14 +454,18 @@ impl RenderHost {
             }
         };
         browser.uses += 1;
-        let limit = deadline.saturating_duration_since(Instant::now());
-        let host_limit = self.runtime_limit().min(limit) + HOST_GRACE;
         let ctx = PageContext {
             resources,
             bundle,
             mode,
         };
-        let outcome = run_page(&browser, job_json, ctx, host_limit).await;
+        let outcome = run_page(
+            &browser,
+            job_json,
+            ctx,
+            self.runtime_limit() + HOST_GRACE,
+        )
+        .await;
         let (mut result, healthy) = match outcome {
             Ok(r) => r,
             Err(PageError { message, healthy }) => (HtmlResult::failure(*message), healthy),
@@ -524,11 +516,6 @@ impl RenderHost {
             }
             Err(e) => Err(e.0),
         }
-    }
-
-    /// Stops every idle browser (they also stop when the host is dropped).
-    pub fn shutdown(&self) {
-        self.idle.lock().expect("idle lock").clear();
     }
 }
 
@@ -600,6 +587,72 @@ fn failed(message: &str, details: impl std::fmt::Display, healthy: bool) -> Page
 struct RequestLog {
     loaded: BTreeSet<String>,
     warnings: Vec<Message>,
+    storage_failed: bool,
+}
+
+impl RequestLog {
+    fn warn(&mut self, message: &str, details: &str) {
+        // A page can ask for anything as often as it likes.
+        if self.warnings.len() <= message::MAX_MESSAGES {
+            self.warnings
+                .push(Message::warning(message, message::shorten(details)));
+        }
+    }
+}
+
+fn broken(e: CdpError) -> PageError {
+    failed("Report rendering failed", e, false)
+}
+
+/// Ends what takes too long. The page may be stuck then, so its browser is not used again.
+async fn within<T>(
+    limit: Duration,
+    what: &str,
+    work: impl Future<Output = Result<T, PageError>>,
+) -> Result<T, PageError> {
+    timeout(limit, work).await.unwrap_or_else(|_| {
+        let details = format!("{what} within {} seconds.", limit.as_secs());
+        Err(failed("Rendering timed out", details, false))
+    })
+}
+
+struct Page {
+    context: String,
+    target: String,
+    session: String,
+}
+
+/// Opens an empty page in a browser context of its own.
+async fn open_page(conn: &Connection) -> Result<Page, CdpError> {
+    let id = |v: Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
+    let context = conn
+        .call(
+            None,
+            "Target.createBrowserContext",
+            json!({"disposeOnDetach": true}),
+        )
+        .await?;
+    let context = id(context, "browserContextId");
+    let target = conn
+        .call(
+            None,
+            "Target.createTarget",
+            json!({"url": "about:blank", "browserContextId": context}),
+        )
+        .await?;
+    let target = id(target, "targetId");
+    let session = conn
+        .call(
+            None,
+            "Target.attachToTarget",
+            json!({"targetId": target, "flatten": true}),
+        )
+        .await?;
+    Ok(Page {
+        context,
+        target,
+        session: id(session, "sessionId"),
+    })
 }
 
 /// Renders one job in a fresh browser context of `browser`.
@@ -610,66 +663,36 @@ async fn run_page(
     host_limit: Duration,
 ) -> Result<(HtmlResult, bool), PageError> {
     let conn = browser.conn.clone();
-    let cdp = |e: CdpError| failed("Report rendering failed", e, false);
-    let context_id = conn
-        .call(
-            None,
-            "Target.createBrowserContext",
-            json!({"disposeOnDetach": true}),
-        )
-        .await
-        .map_err(cdp)?["browserContextId"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    let target_id = conn
-        .call(
-            None,
-            "Target.createTarget",
-            json!({"url": "about:blank", "browserContextId": context_id}),
-        )
-        .await
-        .map_err(cdp)?["targetId"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    let session = conn
-        .call(
-            None,
-            "Target.attachToTarget",
-            json!({"targetId": target_id, "flatten": true}),
-        )
-        .await
-        .map_err(cdp)?["sessionId"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
+    let page = within(OPEN_LIMIT, "The browser did not open a page", async {
+        open_page(&conn).await.map_err(broken)
+    })
+    .await?;
     let mode = ctx.mode.clone();
-    let events = conn.subscribe(&session);
+    let events = conn.subscribe(&page.session);
     let log = Arc::new(Mutex::new(RequestLog::default()));
     let (signal_tx, signal_rx) = mpsc::unbounded_channel::<Signal>();
     let pump = tokio::spawn(pump_events(
         conn.clone(),
-        session.clone(),
+        page.session.clone(),
         events,
         Arc::new(ctx),
         log.clone(),
         signal_tx,
     ));
 
-    let result = drive_page(&conn, &session, job_json, &mode, host_limit, signal_rx).await;
+    let result = drive_page(&conn, &page.session, job_json, &mode, host_limit, signal_rx).await;
 
     pump.abort();
-    conn.unsubscribe(&session);
+    conn.unsubscribe(&page.session);
     // Closing may hang on a stuck renderer; the caller kills the browser then.
-    let closed = tokio::time::timeout(Duration::from_secs(5), async {
-        conn.call(None, "Target.closeTarget", json!({"targetId": target_id}))
+    let closed = timeout(Duration::from_secs(5), async {
+        conn.call(None, "Target.closeTarget", json!({"targetId": page.target}))
             .await
             .ok();
         conn.call(
             None,
             "Target.disposeBrowserContext",
-            json!({"browserContextId": context_id}),
+            json!({"browserContextId": page.context}),
         )
         .await
         .is_ok()
@@ -683,22 +706,61 @@ async fn run_page(
     }
     let log = std::mem::take(&mut *log.lock().expect("log lock"));
     out.requested = log.loaded;
+    out.storage_failed = log.storage_failed;
     out.messages.extend(log.warnings);
-    out.messages = message::dedupe(std::mem::take(&mut out.messages));
+    out.messages = message::tidy(std::mem::take(&mut out.messages));
     // A page that did not close cleanly still delivered its result; recycle the browser.
     Ok((out, closed))
 }
 
 /// Navigation, render, extraction and printing in an attached page.
 async fn drive_page(
-    conn: &crate::cdp::Connection,
+    conn: &Connection,
     session: &str,
     job_json: &str,
     mode: &PageMode,
     host_limit: Duration,
     mut signals: mpsc::UnboundedReceiver<Signal>,
 ) -> Result<HtmlResult, PageError> {
-    let cdp = |e: CdpError| failed("Report rendering failed", e, false);
+    within(
+        OPEN_LIMIT,
+        "The render page did not load",
+        load_shell(conn, session, &mut signals),
+    )
+    .await?;
+    let render = within(
+        host_limit,
+        "An expression or a script in the report may never end: the page did not finish",
+        render_in_page(conn, session, job_json, mode.extract.as_deref()),
+    );
+    let mut out = tokio::select! {
+        r = render => r?,
+        why = wait_crash(&mut signals) => {
+            return Err(failed("Report rendering failed", why, false));
+        }
+    };
+    if let Some(tagged) = mode.print
+        && out.is_ok()
+    {
+        let t = Instant::now();
+        let print = async { print_page(conn, session, tagged).await.map_err(broken) };
+        match within(host_limit, "The page was not printed", print).await {
+            Ok(pdf) => out.pdf = Some(pdf),
+            Err(e) if e.healthy => out.messages.push(*e.message),
+            Err(e) => return Err(e),
+        }
+        out.timings
+            .insert("print".into(), t.elapsed().as_secs_f64());
+    }
+    Ok(out)
+}
+
+/// Loads the empty document with the render bundle.
+async fn load_shell(
+    conn: &Connection,
+    session: &str,
+    signals: &mut mpsc::UnboundedReceiver<Signal>,
+) -> Result<(), PageError> {
     let s = Some(session);
     for (method, params) in [
         ("Inspector.enable", json!({})),
@@ -712,12 +774,12 @@ async fn drive_page(
             json!({"width": 794, "height": 1123, "deviceScaleFactor": 1, "mobile": false}),
         ),
     ] {
-        conn.call(s, method, params).await.map_err(cdp)?;
+        conn.call(s, method, params).await.map_err(broken)?;
     }
     let nav = conn
         .call(s, "Page.navigate", json!({"url": format!("{ORIGIN}/")}))
         .await
-        .map_err(cdp)?;
+        .map_err(broken)?;
     if let Some(e) = nav.get("errorText").and_then(Value::as_str) {
         return Err(failed(
             "Report rendering failed",
@@ -725,22 +787,15 @@ async fn drive_page(
             true,
         ));
     }
-    let load_limit = Duration::from_secs(30).min(host_limit);
-    let loaded = tokio::time::timeout(load_limit, async {
-        match signals.recv().await {
-            Some(Signal::Loaded) => Ok(()),
-            Some(Signal::Crashed(why)) => Err(why),
-            None => Err("the page went away".to_string()),
+    match signals.recv().await {
+        Some(Signal::Loaded) => {}
+        Some(Signal::Crashed(why)) => {
+            return Err(failed("Report rendering failed", why, false));
         }
-    })
-    .await;
-    match loaded {
-        Ok(Ok(())) => {}
-        Ok(Err(why)) => return Err(failed("Report rendering failed", why, false)),
-        Err(_) => {
+        None => {
             return Err(failed(
-                "Rendering timed out",
-                "the render page did not finish loading",
+                "Report rendering failed",
+                "the page went away",
                 false,
             ));
         }
@@ -752,112 +807,84 @@ async fn drive_page(
             json!({"expression": "window.AxiomRender ? window.AxiomRender.protocol : null", "returnByValue": true}),
         )
         .await
-        .map_err(cdp)?;
+        .map_err(broken)?;
     match probe.pointer("/result/value").and_then(Value::as_i64) {
-        Some(PROTOCOL) => {}
-        Some(v) => {
-            return Err(failed(
-                "Render bundle could not be loaded",
-                format!(
-                    "the bundle speaks protocol {v}, this server expects {PROTOCOL}; rebuild web/rendering"
-                ),
-                true,
-            ));
-        }
-        None => {
-            return Err(failed(
-                "Render bundle could not be loaded",
-                "window.AxiomRender is missing (wrong PDF_RENDER_SCRIPT_PATH or a script error in the bundle)",
-                true,
-            ));
-        }
+        Some(PROTOCOL) => Ok(()),
+        Some(v) => Err(failed(
+            "Render bundle could not be loaded",
+            format!(
+                "the bundle speaks protocol {v}, this server expects {PROTOCOL}; rebuild web/rendering"
+            ),
+            true,
+        )),
+        None => Err(failed(
+            "Render bundle could not be loaded",
+            "window.AxiomRender is missing (wrong PDF_RENDER_SCRIPT_PATH or a script error in the bundle)",
+            true,
+        )),
     }
+}
 
-    let expression = format!("window.AxiomRender.render({job_json})");
-    let eval = conn.call(
-        s,
-        "Runtime.evaluate",
-        json!({"expression": expression, "awaitPromise": true, "returnByValue": true}),
-    );
-    let evaluated = tokio::select! {
-        r = tokio::time::timeout(host_limit, eval) => r,
-        why = wait_crash(&mut signals) => {
-            return Err(failed("Report rendering failed", why, false));
-        }
-    };
-    let value = match evaluated {
-        Err(_) => {
-            return Err(failed(
-                "Rendering timed out",
-                format!(
-                    "the page did not finish within {} seconds (an endless loop in a template expression?)",
-                    host_limit.as_secs()
-                ),
-                false,
-            ));
-        }
-        Ok(Err(e)) => return Err(cdp(e)),
-        Ok(Ok(v)) => v,
-    };
-    if let Some(ex) = value.get("exceptionDetails") {
+/// Evaluates an expression in the page and returns its value.
+async fn evaluate(
+    conn: &Connection,
+    session: &str,
+    expression: &str,
+) -> Result<Value, PageError> {
+    let mut answer = conn
+        .call(
+            Some(session),
+            "Runtime.evaluate",
+            json!({"expression": expression, "awaitPromise": true, "returnByValue": true}),
+        )
+        .await
+        .map_err(broken)?;
+    if let Some(ex) = answer.get("exceptionDetails") {
         return Err(failed("Report rendering failed", exception_text(ex), true));
     }
-    let mut out = parse_result(value.pointer("/result/value").unwrap_or(&Value::Null));
+    Ok(answer
+        .pointer_mut("/result/value")
+        .map(Value::take)
+        .unwrap_or_default())
+}
 
-    if let Some(expr) = &mode.extract
+async fn render_in_page(
+    conn: &Connection,
+    session: &str,
+    job_json: &str,
+    extract: Option<&str>,
+) -> Result<HtmlResult, PageError> {
+    let expression = format!("window.AxiomRender.render({job_json})");
+    let mut out = parse_result(evaluate(conn, session, &expression).await?);
+    if let Some(expression) = extract
         && out.status != "failed"
     {
-        let v = conn
-            .call(
-                s,
-                "Runtime.evaluate",
-                json!({"expression": expr, "returnByValue": true}),
-            )
-            .await
-            .map_err(cdp)?;
-        if let Some(ex) = v.get("exceptionDetails") {
-            return Err(failed("Report rendering failed", exception_text(ex), true));
-        }
-        out.extracted = v.pointer("/result/value").cloned();
-    }
-    if let Some(tagged) = mode.print
-        && out.status == "ok"
-    {
-        let t = Instant::now();
-        let printed = tokio::time::timeout(
-            host_limit,
-            conn.call(
-                s,
-                "Page.printToPDF",
-                json!({
-                    "printBackground": true,
-                    "preferCSSPageSize": true,
-                    "generateTaggedPDF": tagged,
-                    "generateDocumentOutline": true,
-                    "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0,
-                }),
-            ),
-        )
-        .await;
-        match printed {
-            Ok(Ok(v)) => {
-                let data = v.get("data").and_then(Value::as_str).unwrap_or_default();
-                match base64::engine::general_purpose::STANDARD.decode(data) {
-                    Ok(pdf) => out.pdf = Some(pdf),
-                    Err(e) => out
-                        .messages
-                        .push(Message::error("PDF rendering failed", Some(e.to_string()))),
-                }
-            }
-            Ok(Err(e)) => out
-                .messages
-                .push(Message::error("PDF rendering failed", Some(e.to_string()))),
-            Err(_) => return Err(failed("Rendering timed out", "printing to PDF", false)),
-        }
-        out.timings
-            .insert("print".into(), t.elapsed().as_secs_f64());
+        out.extracted = Some(evaluate(conn, session, expression).await?);
     }
     Ok(out)
+}
+
+async fn print_page(conn: &Connection, session: &str, tagged: bool) -> Result<Vec<u8>, CdpError> {
+    let printed = conn
+        .call(
+            Some(session),
+            "Page.printToPDF",
+            json!({
+                "printBackground": true,
+                "preferCSSPageSize": true,
+                "generateTaggedPDF": tagged,
+                "generateDocumentOutline": true,
+                "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0,
+            }),
+        )
+        .await?;
+    let data = printed["data"].as_str().unwrap_or_default();
+    base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| CdpError::Protocol {
+            method: "Page.printToPDF".into(),
+            message: e.to_string(),
+        })
 }
 
 fn exception_text(ex: &Value) -> String {
@@ -869,18 +896,15 @@ fn exception_text(ex: &Value) -> String {
 }
 
 /// Reads the runtime's result object (PROTOCOL.md, section 3).
-fn parse_result(v: &Value) -> HtmlResult {
+fn parse_result(mut v: Value) -> HtmlResult {
+    // The HTML can be large, so it is moved and not copied.
+    let mut text = |key: &str| match v.get_mut(key).map(Value::take) {
+        Some(Value::String(s)) => Some(s),
+        _ => None,
+    };
     let mut out = HtmlResult {
-        status: v
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("failed")
-            .to_string(),
-        html: v
-            .get("html")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
+        status: text("status").unwrap_or_else(|| "failed".into()),
+        html: text("html").unwrap_or_default(),
         ..Default::default()
     };
     if let Some(list) = v.get("messages").and_then(Value::as_array) {
@@ -926,7 +950,7 @@ async fn wait_crash(signals: &mut mpsc::UnboundedReceiver<Signal>) -> String {
 
 /// Answers the page's requests and forwards load and crash events.
 async fn pump_events(
-    conn: Arc<crate::cdp::Connection>,
+    conn: Arc<Connection>,
     session: String,
     mut events: mpsc::UnboundedReceiver<Event>,
     ctx: Arc<PageContext>,
@@ -941,6 +965,19 @@ async fn pump_events(
                 tokio::spawn(async move {
                     answer_request(&conn, &session, &ctx, &log, &ev.params).await;
                 });
+            }
+            // The page stands still until somebody answers.
+            "Page.javascriptDialogOpening" => {
+                let text = ev.params["message"].as_str().unwrap_or_default();
+                log.lock().expect("log lock").warn(
+                    "A script in the report opened a dialog",
+                    &format!("Its text is \"{text}\". To show HTML or a script as text, put it in backticks."),
+                );
+                conn.notify(
+                    Some(&session),
+                    "Page.handleJavaScriptDialog",
+                    json!({"accept": false}),
+                );
             }
             "Page.loadEventFired" => {
                 let _ = signals.send(Signal::Loaded);
@@ -957,7 +994,7 @@ async fn pump_events(
 }
 
 async fn answer_request(
-    conn: &crate::cdp::Connection,
+    conn: &Connection,
     session: &str,
     ctx: &PageContext,
     log: &Mutex<RequestLog>,
@@ -1000,12 +1037,12 @@ async fn answer_request(
         );
         if !url.starts_with("data:") && !url.starts_with("blob:") {
             // Same wording as the PDF service, so the two reports of one URL merge.
-            log.lock().expect("log lock").warnings.push(Message::warning(
+            log.lock().expect("log lock").warn(
                 "External resource blocked",
-                Some(format!(
+                &format!(
                     "\"{url}\" was not loaded because reports are rendered without network access. Upload the file to AXIOM as a design asset or project image and reference it by its path."
-                )),
-            ));
+                ),
+            );
         }
         return;
     };
@@ -1031,25 +1068,21 @@ async fn answer_request(
             }
             Some(Err(e)) => {
                 fulfill(404, "text/plain", &b64(b"not found"));
-                log.lock()
-                    .expect("log lock")
-                    .warnings
-                    .push(Message::warning(
-                        "Resource could not be loaded",
-                        Some(format!("{path}: {e}")),
-                    ));
+                let mut log = log.lock().expect("log lock");
+                log.storage_failed = true;
+                log.warn("Resource could not be loaded", &format!("{path}: {e}"));
             }
             None => {
                 fulfill(404, "text/plain", &b64(b"not found"));
                 // Failed <img> loads are reported by the runtime itself; the browser asks for
                 // a favicon on its own, which no report needs.
                 if !is_image && path != "/favicon.ico" {
-                    log.lock().expect("log lock").warnings.push(Message::warning(
+                    log.lock().expect("log lock").warn(
                         "Resource not found",
-                        Some(format!(
+                        &format!(
                             "No resource exists at \"{path}\". Check the path, or upload the file as a design asset or project image."
-                        )),
-                    ));
+                        ),
+                    );
                 }
             }
         },
@@ -1076,7 +1109,7 @@ mod tests {
 
     #[test]
     fn result_parsing() {
-        let r = parse_result(&json!({
+        let r = parse_result(json!({
             "status": "ok",
             "html": "<!DOCTYPE html>\n<html></html>",
             "messages": [{"level": "warning", "message": "w", "details": null, "location": null}],
@@ -1087,7 +1120,7 @@ mod tests {
         assert_eq!(r.messages.len(), 1);
         assert_eq!(r.meta["axiom-filename"], "x");
         assert_eq!(r.timings["runtime_total"], 1.5);
-        let bad = parse_result(&Value::Null);
+        let bad = parse_result(Value::Null);
         assert_eq!(bad.status, "failed");
         assert!(message::has_errors(&bad.messages));
     }
