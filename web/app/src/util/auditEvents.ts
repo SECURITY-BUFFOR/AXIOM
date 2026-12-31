@@ -1,9 +1,9 @@
 // Audit event codes (`<area>.<object>[.<action>]`, defined by the backend in
 // crates/axiom-core/src/audit.rs) with the labels the audit page shows.
 
-export type AuditTone = 'default' | 'warning' | 'error';
+type AuditTone = 'default' | 'warning' | 'error';
 
-export interface AuditArea {
+interface AuditArea {
   id: string;
   label: string;
   icon: string;

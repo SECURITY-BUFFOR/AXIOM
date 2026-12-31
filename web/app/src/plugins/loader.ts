@@ -12,7 +12,7 @@ import { useTheme } from 'vuetify';
 import { useRoute, type RouteLocationNormalizedLoaded, type Router } from 'vue-router';
 
 export type PluginInfo = { id: string; name: string; frontend_entry: string | null };
-export type MenuEntry = { pluginId: string; title: string; icon?: string; path: string; adminOnly?: boolean };
+type MenuEntry = { pluginId: string; title: string; icon?: string; path: string; adminOnly?: boolean };
 
 export const pluginMenu = reactive({ main: [] as MenuEntry[], project: [] as MenuEntry[] });
 

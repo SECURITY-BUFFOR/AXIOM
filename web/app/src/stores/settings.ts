@@ -4,7 +4,7 @@ import { reactive, watch } from 'vue';
 // localStorage, which can be unavailable (private windows, blocked storage): every access is
 // guarded and the defaults always work.
 
-export type ThemePref = 'system' | 'light' | 'dark';
+type ThemePref = 'system' | 'light' | 'dark';
 export type EditorMode = 'edit' | 'split' | 'preview';
 
 type Settings = {
@@ -66,7 +66,7 @@ watch(
   { deep: true },
 );
 
-export function prefersDark(): boolean {
+function prefersDark(): boolean {
   return !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 }
 

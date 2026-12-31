@@ -145,8 +145,3 @@ export function groupFindings<T extends FindingLike>(
   }
   return groups.sort((a, b) => cmpDir(a.key, b.key, g.order)).map((x) => x.group);
 }
-
-/** Findings in display order (groups flattened). */
-export function sortFindings<T extends FindingLike>(findings: T[], design: DesignLike | null | undefined, overrideOrder: boolean, userName?: UserName): T[] {
-  return groupFindings(findings, design, overrideOrder, userName).flatMap((g) => g.findings);
-}

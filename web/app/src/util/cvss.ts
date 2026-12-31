@@ -5,7 +5,7 @@
 // lookup table.
 
 export type Level = 'critical' | 'high' | 'medium' | 'low' | 'info';
-export type CvssVersion = 'CVSS:2.0' | 'CVSS:3.0' | 'CVSS:3.1' | 'CVSS:4.0';
+type CvssVersion = 'CVSS:2.0' | 'CVSS:3.0' | 'CVSS:3.1' | 'CVSS:4.0';
 
 /** Levels, most severe first. */
 export const LEVELS: readonly Level[] = ['critical', 'high', 'medium', 'low', 'info'];
@@ -31,7 +31,7 @@ export function ratingForScore(score: number | null | undefined): Level {
   return 'info';
 }
 
-export interface CvssResult {
+interface CvssResult {
   /** The input, trimmed. */
   vector: string;
   /** null when there is no valid vector. */
@@ -567,11 +567,6 @@ export function assessVector(vector: string | null | undefined): CvssResult {
 /** Final score of a vector, or null (empty, `n/a`, invalid). */
 export function finalScoreOf(vector: string | null | undefined): number | null {
   return assessVector(vector).final;
-}
-
-/** Level of a vector (info when there is no score). */
-export function vectorRating(vector: string | null | undefined): Level {
-  return assessVector(vector).level;
 }
 
 /**
