@@ -84,9 +84,13 @@ export async function apiBlob(method: Method, path: string, body?: unknown): Pro
   }
   const res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' });
   if (!res.ok) throw refused(res.status, await parse(res));
-  const cd = res.headers.get('content-disposition') || '';
-  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd);
-  return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : null };
+  return { blob: await res.blob(), filename: filenameIn(res.headers.get('content-disposition') || '') };
+}
+/** The server sends the name twice: with `_` for everything that is not plain, and encoded. */
+function filenameIn(disposition: string): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (encoded) return decodeURIComponent(encoded[1]);
+  return /filename="?([^";]+)/i.exec(disposition)?.[1] ?? null;
 }
 
 export function download(blob: Blob, filename: string) {

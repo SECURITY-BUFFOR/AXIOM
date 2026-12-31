@@ -42,19 +42,19 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { api, ApiError } from '@/api/client';
 import { getCredential, webauthnSupported } from '@/util/webauthn';
 import type { LoginResponse, MfaMethod } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
-import { useToastStore } from '@/stores/toast';
 import { branding } from '@/stores/branding';
+import { useSignedIn } from '@/composables/signedIn';
+import { keepWayBack, wayBackFrom } from '@/util/wayBack';
 import AuthFrame from '@/components/shell/AuthFrame.vue';
 
 const auth = useAuthStore();
-const toast = useToastStore();
 const route = useRoute();
-const router = useRouter();
+const signedIn = useSignedIn();
 
 const reauth = computed(() => route.meta.reauth === true);
 const step = ref<'password' | 'mfa' | 'change-password'>('password');
@@ -70,6 +70,13 @@ const error = ref('');
 
 onMounted(() => {
   if (reauth.value && auth.user) username.value = auth.user.username;
+  const asked = auth.asked;
+  auth.asked = null;
+  if (asked) return void handle(asked);
+  // The provider that people are sent to without asking, except after they signed out or it refused.
+  const usual = reauth.value ? auth.settings?.default_reauth_provider : auth.settings?.default_auth_provider;
+  const provider = ssoProviders.value.find((p) => p.id === usual);
+  if (provider && !('local' in route.query)) void sso(provider);
 });
 
 function reset() {
@@ -88,17 +95,12 @@ async function handle(res: LoginResponse) {
   } else if (res.status === 'password-change-required') {
     step.value = 'change-password';
   } else if (res.status === 'success') {
-    await auth.finishLogin();
-    if (route.query.then === 'admin') {
-      await auth.enableAdmin();
-      toast.success('Superuser permissions enabled');
-    }
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') ? route.query.redirect : '/';
-    await router.replace(redirect);
+    await signedIn(wayBackFrom(route.query));
   }
 }
 
 async function run(fn: () => Promise<LoginResponse>) {
+  if (busy.value) return;
   busy.value = true;
   try {
     await handle(await fn());
@@ -115,6 +117,7 @@ const ssoProviders = computed(() => (auth.settings?.auth_providers ?? []).filter
 async function sso(p: { id: string; type: string }) {
   if (p.type === 'oidc') {
     const q = reauth.value ? '?reauth=1' : '';
+    keepWayBack(wayBackFrom(route.query));
     window.location.href = `/api/v1/auth/login/oidc/${encodeURIComponent(p.id)}/begin/${q}`;
     return;
   }

@@ -71,7 +71,11 @@
       </v-main>
     </template>
     <v-main v-else>
-      <router-view />
+      <auth-frame v-if="auth.unreachable" title="The server does not answer" :on="false">
+        <p class="mb-6">Nothing is lost. Try again in a moment.</p>
+        <v-btn color="primary" @click="reload">Try again</v-btn>
+      </auth-frame>
+      <router-view v-else />
     </v-main>
     <toast-queue />
   </v-app>
@@ -90,6 +94,7 @@ import NotificationBell from '@/components/NotificationBell.vue';
 import SignedOut from '@/components/shell/SignedOut.vue';
 import UpdateBar from '@/components/shell/UpdateBar.vue';
 import UserMenu from '@/components/shell/UserMenu.vue';
+import AuthFrame from '@/components/shell/AuthFrame.vue';
 import AxiomMark from '@/components/shell/AxiomMark.vue';
 import { pluginMenu } from '@/plugins/loader';
 import { branding, loadBranding } from '@/stores/branding';
@@ -122,6 +127,8 @@ const applyTheme = () => (theme.global.name.value = initialTheme(branding.defaul
 watch(() => uiSettings.theme, applyTheme);
 media?.addEventListener?.('change', applyTheme);
 onBeforeUnmount(() => media?.removeEventListener?.('change', applyTheme));
+
+const reload = () => window.location.reload();
 
 type Item = { title: string; icon: string; to: RouteLocationRaw; match?: string };
 const userPluginItems = computed(() => pluginMenu.main.filter((m) => !m.adminOnly));

@@ -71,7 +71,12 @@ let pluginsReady = false;
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
   // Public note shares are opened by people without an account: no session check there.
-  await auth.init(to.name !== 'shared-notes');
+  try {
+    await auth.init(to.name !== 'shared-notes');
+  } catch {
+    auth.unreachable = true;
+    return false;
+  }
   // Plugin routes are added at run time; until then a plugin page resolves to "not found"
   // (a public route), so load them before deciding anything and resolve the target again.
   if (!pluginsReady && auth.loggedIn) {

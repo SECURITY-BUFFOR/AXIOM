@@ -11,7 +11,7 @@
     </template>
     <v-alert v-if="done" type="success" variant="tonal">Password changed. You can sign in now.</v-alert>
     <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mt-3">{{ error }}</v-alert>
-    <div class="mt-4"><router-link :to="{ name: 'login' }" class="text-body-2">Sign in</router-link></div>
+    <div class="mt-4"><router-link :to="{ name: 'login', query: { local: '1' } }" class="text-body-2">Sign in</router-link></div>
   </auth-frame>
 </template>
 

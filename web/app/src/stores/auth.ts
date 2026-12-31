@@ -9,6 +9,10 @@ export const useAuthStore = defineStore('auth', {
     loaded: false,
     /** The session has ended, and the page is still open. */
     ended: false,
+    /** Nothing is known about the session: the server did not answer when the page was opened. */
+    unreachable: false,
+    /** What single sign-on still asks for; the sign-in page goes on with it. */
+    asked: null as LoginResponse | null,
   }),
   getters: {
     loggedIn: (s) => !!s.user,
@@ -43,10 +47,11 @@ export const useAuthStore = defineStore('auth', {
     async fetchUser() {
       try {
         await this.refresh();
-      } catch {
+      } catch (e) {
+        // Any other error says nothing about who is there.
+        if (!(e instanceof ApiError) || ![401, 403].includes(e.status)) throw e;
         this.user = null;
       }
-      return this.user;
     },
     /**
      * Load the session user and the public settings once. Pages for anonymous visitors (public
@@ -78,11 +83,8 @@ export const useAuthStore = defineStore('auth', {
       await this.fetchSettings();
     },
     async logout() {
-      try {
-        await api('POST', '/api/v1/auth/logout/', {});
-      } catch {
-        // ignore
-      }
+      // Whoever hears of an error is still signed in, and can try again.
+      await api('POST', '/api/v1/auth/logout/', {});
       this.user = null;
       await this.fetchSettings();
     },

@@ -9,7 +9,7 @@
     </template>
     <v-alert v-else type="success" variant="tonal">If an account with this address exists, an email with a link is on its way. The link is valid for 24 hours.</v-alert>
     <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mt-3">{{ error }}</v-alert>
-    <div class="mt-4"><router-link :to="{ name: 'login' }" class="text-body-2">Back to sign in</router-link></div>
+    <div class="mt-4"><router-link :to="{ name: 'login', query: { local: '1' } }" class="text-body-2">Back to sign in</router-link></div>
   </auth-frame>
 </template>
 
