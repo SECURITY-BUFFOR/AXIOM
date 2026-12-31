@@ -1,11 +1,19 @@
 # Browser end-to-end tests
 
-Playwright tests against a running AXIOM with the built frontend.
+Playwright tests against a running AXIOM with the built frontend. `scripts/e2e.sh` does everything:
+it builds, starts a server with a throwaway database, the demo plugin and a scripted model, and
+stops all of it at the end.
+
+```sh
+scripts/e2e.sh                    # everything
+scripts/e2e.sh account -g token   # arguments are passed to Playwright
+```
+
+Against a server that runs already:
 
 ```sh
 cd web
 npm run build                       # frontend served by the server from web/dist
-# start AXIOM with the demo plugin and a model (a mock works, see below), then:
 E2E_USERNAME=… E2E_PASSWORD=… CHROMIUM_PATH=/usr/bin/chromium npx playwright test
 ```
 
