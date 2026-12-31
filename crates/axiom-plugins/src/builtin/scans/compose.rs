@@ -1,6 +1,9 @@
 //! Finding data for an issue: the importer's own texts, or a template's texts with the scan's
 //! affected components (and rating, when the template has none).
 
+use std::collections::{HashMap, HashSet};
+
+use axiom_fields::{Field, FieldType};
 use serde_json::{Map, Value, json};
 
 use super::model::{Issue, Tool};
@@ -8,6 +11,64 @@ use super::text;
 
 /// Places shown with their evidence in a finding's description; the rest are only listed.
 const MAX_EVIDENCE: usize = 10;
+
+/// The finding fields of a design, as far as the importer needs to know them.
+pub struct Fields {
+    ids: HashSet<String>,
+    /// Id and label of the field for everything that has no field of its own.
+    text: Option<(String, String)>,
+}
+
+impl Fields {
+    pub fn new(fields: &[Field]) -> Self {
+        // Without a description, the first long text takes its place.
+        let text = fields.iter().find(|f| f.id == "description").or_else(|| {
+            fields
+                .iter()
+                .find(|f| f.field_type == FieldType::Markdown && f.id != "recommendation")
+        });
+        Self {
+            ids: fields.iter().map(|f| f.id.clone()).collect(),
+            text: text.map(|f| (f.id.clone(), f.label.clone())),
+        }
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    /// What the user should know about texts of the scan that have no field of their own.
+    pub fn warning(&self) -> Option<String> {
+        let missing: Vec<&str> = SCAN_FIELDS
+            .iter()
+            .filter(|(id, _)| !self.has(id))
+            .map(|(_, name)| *name)
+            .collect();
+        let design = "The project's design has no";
+        match &self.text {
+            None => Some(format!(
+                "{design} field for longer texts. These parts of the scan will be missing in the findings: {}.",
+                missing.join(", ")
+            )),
+            Some((id, _)) if id == "description" => (!self.has("affected_components")).then(|| {
+                format!("{design} affected components field: affected hosts and URLs are listed in the description instead.")
+            }),
+            Some((_, label)) => Some(format!(
+                "{design} description field. The field \"{label}\" takes these parts of the scan: {}.",
+                missing.join(", ")
+            )),
+        }
+    }
+}
+
+/// Fields that the importer fills with texts of the scan, and what is in them.
+const SCAN_FIELDS: [(&str, &str); 5] = [
+    ("summary", "summary"),
+    ("description", "description and evidence"),
+    ("recommendation", "recommendation"),
+    ("references", "references"),
+    ("affected_components", "affected hosts and URLs"),
+];
 
 fn has_value(data: &Map<String, Value>, key: &str) -> bool {
     match data.get(key) {
@@ -40,13 +101,12 @@ fn markdown_list(items: &[String], link: bool) -> String {
 fn evidence(issue: &Issue) -> String {
     if issue.tool == Tool::Nmap {
         let mut out = String::from("| Service | Detected software |\n| --- | --- |\n");
+        let mut software: HashMap<&str, &str> = HashMap::new();
+        for (loc, e) in &issue.evidence {
+            software.entry(loc).or_insert(e);
+        }
         for loc in &issue.locations {
-            let found = issue
-                .evidence
-                .iter()
-                .find(|(l, _)| l == loc)
-                .map(|(_, e)| e.replace('\n', " "))
-                .unwrap_or_default();
+            let found = software.get(loc.as_str()).unwrap_or(&"").replace('\n', " ");
             out.push_str(&format!("| {} | {found} |\n", text::plain(loc)));
         }
         return out;
@@ -69,7 +129,7 @@ fn evidence(issue: &Issue) -> String {
 }
 
 /// Data of a finding written from the scanner's texts.
-pub fn from_issue(issue: &Issue, has_field: &dyn Fn(&str) -> bool) -> Map<String, Value> {
+pub fn from_issue(issue: &Issue, fields: &Fields) -> Map<String, Value> {
     let mut d = Map::new();
     d.insert("title".into(), json!(issue.title));
     if let Some(v) = &issue.cvss {
@@ -90,8 +150,9 @@ pub fn from_issue(issue: &Issue, has_field: &dyn Fn(&str) -> bool) -> Map<String
     d.insert("affected_components".into(), json!(issue.locations));
     fit_to_design(
         &mut d,
-        has_field,
+        fields,
         &[
+            "description",
             "summary",
             "recommendation",
             "references",
@@ -106,7 +167,7 @@ pub fn from_issue(issue: &Issue, has_field: &dyn Fn(&str) -> bool) -> Map<String
 pub fn from_template(
     issue: &Issue,
     template: Map<String, Value>,
-    has_field: &dyn Fn(&str) -> bool,
+    fields: &Fields,
 ) -> Map<String, Value> {
     let mut d = template;
     if !has_value(&d, "title") {
@@ -125,22 +186,26 @@ pub fn from_template(
         }
     }
     d.insert("affected_components".into(), json!(issue.locations));
-    fit_to_design(&mut d, has_field, &["affected_components"]);
+    fit_to_design(&mut d, fields, &["affected_components"]);
     d
 }
 
-/// Values of `keys` whose field the design does not have are added to the description (when
-/// the design has one), so nothing from the scan is lost.
-fn fit_to_design(d: &mut Map<String, Value>, has_field: &dyn Fn(&str) -> bool, keys: &[&str]) {
-    if !has_field("description") {
+/// Values of `keys` whose field the design does not have are added to its description (or the
+/// field that takes its place), so nothing from the scan is lost.
+fn fit_to_design(d: &mut Map<String, Value>, fields: &Fields, keys: &[&str]) {
+    let Some((target, _)) = &fields.text else {
         return;
-    }
+    };
     let mut extra = Vec::new();
     for key in keys {
-        if has_field(key) || !has_value(d, key) {
+        if fields.has(key) || !has_value(d, key) {
             continue;
         }
         let (heading, body) = match (*key, d.get(*key)) {
+            ("description", Some(Value::String(s))) => {
+                extra.push(s.clone());
+                continue;
+            }
             ("summary", Some(Value::String(s))) => ("Summary", s.clone()),
             ("recommendation", Some(Value::String(s))) => ("Recommendation", s.clone()),
             ("references", Some(Value::Array(a))) => {
@@ -156,17 +221,14 @@ fn fit_to_design(d: &mut Map<String, Value>, has_field: &dyn Fn(&str) -> bool, k
     if extra.is_empty() {
         return;
     }
-    let description = d
-        .get("description")
+    let text = d
+        .get(target)
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
     d.insert(
-        "description".into(),
-        json!(text::tidy(&format!(
-            "{description}\n\n{}",
-            extra.join("\n\n")
-        ))),
+        target.clone(),
+        json!(text::tidy(&format!("{text}\n\n{}", extra.join("\n\n")))),
     );
 }
 
@@ -182,6 +244,37 @@ mod tests {
     use axiom_cvss::Level;
 
     use super::*;
+
+    /// A design with these fields; own ones are given as `id:Label` (Markdown).
+    fn design(fields: &[&str]) -> Fields {
+        let field = |f: &&str| match f.split_once(':') {
+            Some((id, label)) => json!({"id": id, "type": "markdown", "label": label}),
+            None if ["summary", "description", "recommendation"].contains(f) => {
+                json!({"id": f, "type": "markdown", "label": f})
+            }
+            None => json!({"id": f, "type": "string", "label": f}),
+        };
+        let fields: Vec<Value> = fields.iter().map(field).collect();
+        let design = json!({"finding_fields": fields});
+        Fields::new(
+            &axiom_fields::DesignFields::from_design_json(&design)
+                .unwrap()
+                .finding_fields,
+        )
+    }
+
+    fn all() -> Fields {
+        design(&[
+            "title",
+            "cvss",
+            "severity",
+            "summary",
+            "description",
+            "recommendation",
+            "references",
+            "affected_components",
+        ])
+    }
 
     fn issue(tool: Tool) -> Issue {
         Issue {
@@ -202,8 +295,7 @@ mod tests {
 
     #[test]
     fn importer_texts() {
-        let all = |_: &str| true;
-        let d = from_issue(&issue(Tool::Nessus), &all);
+        let d = from_issue(&issue(Tool::Nessus), &all());
         assert_eq!(d["title"], "Weak thing");
         assert_eq!(d["severity"], "high");
         assert_eq!(d["summary"], "Short.");
@@ -218,7 +310,7 @@ mod tests {
 
     #[test]
     fn missing_fields_go_to_the_description() {
-        let few = |f: &str| matches!(f, "title" | "description" | "cvss");
+        let few = design(&["title", "description", "cvss"]);
         let d = from_issue(&issue(Tool::Nessus), &few);
         let desc = d["description"].as_str().unwrap();
         assert!(desc.contains("**Summary**\n\nShort."), "{desc}");
@@ -233,7 +325,49 @@ mod tests {
         );
     }
 
-    /// `text` without its fenced code blocks (their content is never evaluated).
+    #[test]
+    fn a_design_without_a_description_loses_nothing() {
+        let own = design(&["title", "recommendation", "details:Details"]);
+        let d = from_issue(&issue(Tool::Nessus), &own);
+        let details = d["details"].as_str().unwrap();
+        assert!(
+            details.starts_with("Long text.\n\n**Scanner evidence**"),
+            "{details}"
+        );
+        assert!(details.contains("**Summary**\n\nShort."), "{details}");
+        assert!(details.contains("- a:1/tcp (x\\_y)\n- b"), "{details}");
+        assert_eq!(d["recommendation"], "Fix it.");
+        assert_eq!(
+            own.warning().unwrap(),
+            "The project's design has no description field. The field \"Details\" takes these parts of the scan: \
+             summary, description and evidence, references, affected hosts and URLs."
+        );
+        // The text of a template in that field stays in front.
+        let t = json!({"title": "T", "details": "Own words."});
+        let d = from_template(&issue(Tool::Burp), t.as_object().unwrap().clone(), &own);
+        assert_eq!(
+            d["details"],
+            "Own words.\n\n**Affected components**\n\n- a:1/tcp (x\\_y)\n- b"
+        );
+    }
+
+    #[test]
+    fn a_design_without_long_texts_says_what_will_be_missing() {
+        let few = design(&["title", "cvss", "references"]);
+        assert_eq!(
+            few.warning().unwrap(),
+            "The project's design has no field for longer texts. These parts of the scan will be missing in the findings: \
+             summary, description and evidence, recommendation, affected hosts and URLs."
+        );
+        assert_eq!(all().warning(), None);
+        let place = design(&["title", "description"]).warning().unwrap();
+        assert!(
+            place.ends_with("are listed in the description instead."),
+            "{place}"
+        );
+    }
+
+    /// `text` without its fenced code blocks and the code in its lines (never evaluated).
     fn outside_code(text: &str) -> String {
         let mut fence: Option<String> = None;
         let mut out = Vec::new();
@@ -242,10 +376,40 @@ mod tests {
                 Some(f) if line == f => fence = None,
                 Some(_) => {}
                 None if line.starts_with("```") => fence = Some(line.to_string()),
-                None => out.push(line),
+                None => out.push(without_code(line)),
             }
         }
         out.join("\n")
+    }
+
+    /// `line` without code between equal runs of backticks, read as Markdown does.
+    fn without_code(line: &str) -> String {
+        let (mut out, mut rest) = (String::new(), line);
+        while let Some(at) = rest.find(['`', '\\']) {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            if rest.starts_with('\\') {
+                let end = 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+                continue;
+            }
+            let run = rest.len() - rest.trim_start_matches('`').len();
+            let mut from = run;
+            let end = loop {
+                let Some(next) = rest[from..].find('`').map(|i| from + i) else {
+                    break None;
+                };
+                let len = rest[next..].len() - rest[next..].trim_start_matches('`').len();
+                from = next + len;
+                if len == run {
+                    break Some(from);
+                }
+            };
+            out.push_str(if end.is_some() { "" } else { &rest[..run] });
+            rest = &rest[end.unwrap_or(run)..];
+        }
+        out + rest
     }
 
     fn assert_inert(key: &str, value: &Value) {
@@ -269,7 +433,7 @@ mod tests {
     #[test]
     fn scanner_texts_never_become_template_code() {
         const X: &str = "{{ 7*7 }} {{{ 7*7 }}} {v-html=\"7*7\"}";
-        const HTML: &str = "<p>{{ 7*7 }} {<span></span>{ 7*7 }} &#123;&#123; 7*7 }} <code>{{ 7*7 }}</code> \
+        const HTML: &str = "<p>{{ 7*7 }} {<span></span>{ 7*7 }} &#123;&#123; 7*7 }} <code>{{ 7*7 }}</code><code>a`b {{ 7*7 }}</code> \
             <a href=\"https://e.test/{{7*7}}\">x</a> <a href=\"https://e.test/{{7*7}}\">https://e.test/{{7*7}}</a> \
             {v-html=\"7*7\"}</p><pre>{{ 7*7 }}</pre>";
         let x = X.replace('"', "&quot;");
@@ -300,16 +464,15 @@ mod tests {
                  </instance></instances></alertitem></alerts></site></OWASPZAPReport>"
             ),
         ];
-        let all = |_: &str| true;
-        let few = |f: &str| matches!(f, "title" | "description");
+        let few = design(&["title", "description"]);
         for file in files {
             let read = super::super::read::read(file.as_bytes()).unwrap();
             let issues = super::super::model::group(read.observations);
             assert_eq!(issues.len(), 1);
             for data in [
-                from_issue(&issues[0], &all),
+                from_issue(&issues[0], &all()),
                 from_issue(&issues[0], &few),
-                from_template(&issues[0], Map::new(), &all),
+                from_template(&issues[0], Map::new(), &all()),
             ] {
                 data.iter().for_each(|(k, v)| assert_inert(k, v));
             }
@@ -320,7 +483,7 @@ mod tests {
     fn nmap_table() {
         let mut i = issue(Tool::Nmap);
         i.evidence = vec![("b".into(), "nginx 1.2".into())];
-        let d = from_issue(&i, &|_| true);
+        let d = from_issue(&i, &all());
         assert_eq!(
             d["description"],
             "Long text.\n\n| Service | Detected software |\n| --- | --- |\n| a:1/tcp (x\\_y) |  |\n| b | nginx 1.2 |"
@@ -329,9 +492,8 @@ mod tests {
 
     #[test]
     fn template_values_win() {
-        let all = |_: &str| true;
         let t = json!({"title": "From template", "cvss": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N", "description": "T"});
-        let d = from_template(&issue(Tool::Burp), t.as_object().unwrap().clone(), &all);
+        let d = from_template(&issue(Tool::Burp), t.as_object().unwrap().clone(), &all());
         assert_eq!(d["title"], "From template");
         assert_eq!(d["cvss"], "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N");
         assert!(d.get("severity").is_none());
@@ -339,7 +501,7 @@ mod tests {
         assert_eq!(d["description"], "T");
         // A template without a rating takes the scan's.
         let t = json!({"title": "", "cvss": "n/a"});
-        let d = from_template(&issue(Tool::Burp), t.as_object().unwrap().clone(), &all);
+        let d = from_template(&issue(Tool::Burp), t.as_object().unwrap().clone(), &all());
         assert_eq!(d["title"], "Weak thing");
         assert_eq!(d["cvss"], "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N");
         assert_eq!(d["severity"], "high");

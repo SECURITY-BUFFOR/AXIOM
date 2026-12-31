@@ -1,5 +1,7 @@
-//! What every reader produces: one [`Observation`] per scanner result and place, and the
-//! issues ([`Issue`]) they are grouped into.
+//! What every reader produces: one [`Observation`] per scanner result with the places where it
+//! was found, and the issues ([`Issue`]) they are grouped into.
+
+use std::collections::{HashMap, HashSet};
 
 use axiom_cvss::Level;
 
@@ -55,7 +57,16 @@ impl Tool {
     }
 }
 
-/// One result of a scanner at one place (host and port, URL…).
+/// Where a scanner found something.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Place {
+    /// The affected component as shown in the report (host and port, URL…).
+    pub location: String,
+    /// What the scanner saw there (Markdown).
+    pub evidence: Option<String>,
+}
+
+/// One result of a scanner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     pub tool: Tool,
@@ -65,27 +76,42 @@ pub struct Observation {
     pub level: Level,
     /// A CVSS vector the scanner provides (already in the form AXIOM stores).
     pub cvss: Option<String>,
-    /// The affected component as shown in the report.
-    pub location: String,
-    /// Markdown texts of the check (the same for every place it was found).
+    /// Every place it was found at. A list, so that long texts are not copied for each of them.
+    pub places: Vec<Place>,
+    /// Markdown texts of the check (the same for every place).
     pub summary: String,
     pub description: String,
     pub remediation: String,
     pub references: Vec<String>,
-    /// What the scanner saw at this place (plain text, shown as a code block).
-    pub evidence: Option<String>,
 }
 
 impl Observation {
-    /// Grouping key: results with the same tool and check form one finding.
+    /// Grouping key: results with the same tool, check and title form one finding. The check alone
+    /// is not enough, because scanners give results of extensions, scripts and people one number.
     pub fn group_key(&self) -> String {
-        format!("{}:{}", self.tool.key(), self.check_ids[0])
+        let (check, title) = (&self.check_ids[0], &self.title);
+        normalise(&format!("{}:{check}:{title}", self.tool.key()))
     }
+}
+
+/// A title without differences that nobody sees as one (case, spaces, line breaks).
+pub fn normalise(title: &str) -> String {
+    let words: Vec<&str> = title.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
+/// Ids of a result, most specific first. Its name comes first when its number is `shared` by
+/// results that have nothing to do with each other: template tags with it would fit them all.
+pub fn check_ids(shared: bool, number: &str, name: &str) -> Vec<String> {
+    let ids = if shared { [name, number] } else { [number, ""] };
+    let ids = ids.into_iter().filter(|id| !id.is_empty());
+    ids.map(str::to_string).collect()
 }
 
 /// Every observation of one check, merged.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Issue {
+    /// Tool and check, e.g. `nessus:51192`.
     pub key: String,
     pub tool: Tool,
     pub check_ids: Vec<String>,
@@ -103,31 +129,50 @@ pub struct Issue {
     pub evidence: Vec<(String, String)>,
 }
 
+/// An issue while it is being merged, with what it has already.
+struct Merging {
+    issue: Issue,
+    locations: HashSet<String>,
+    evidence: HashSet<(String, String)>,
+    references: HashSet<String>,
+}
+
 /// Merges observations into issues (first-seen order of the checks). Texts come from the
 /// first observation of a check that has them; references are united.
 pub fn group(observations: Vec<Observation>) -> Vec<Issue> {
-    let mut issues: Vec<Issue> = Vec::new();
-    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut issues: Vec<Merging> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
     for o in observations {
-        let key = o.group_key();
-        let i = *index.entry(key.clone()).or_insert_with(|| {
-            issues.push(Issue {
-                key,
-                tool: o.tool,
-                check_ids: o.check_ids.clone(),
-                title: o.title.clone(),
-                level: o.level,
-                cvss: None,
-                locations: Vec::new(),
-                summary: String::new(),
-                description: String::new(),
-                remediation: String::new(),
-                references: Vec::new(),
-                evidence: Vec::new(),
+        let i = *index.entry(o.group_key()).or_insert_with(|| {
+            issues.push(Merging {
+                issue: Issue {
+                    key: format!("{}:{}", o.tool.key(), o.check_ids[0]),
+                    tool: o.tool,
+                    check_ids: o.check_ids.clone(),
+                    title: o.title.clone(),
+                    level: o.level,
+                    cvss: None,
+                    locations: Vec::new(),
+                    summary: String::new(),
+                    description: String::new(),
+                    remediation: String::new(),
+                    references: Vec::new(),
+                    evidence: Vec::new(),
+                },
+                locations: HashSet::new(),
+                evidence: HashSet::new(),
+                references: HashSet::new(),
             });
             issues.len() - 1
         });
-        let issue = &mut issues[i];
+        issues[i].add(o);
+    }
+    issues.into_iter().map(|m| m.issue).collect()
+}
+
+impl Merging {
+    fn add(&mut self, o: Observation) {
+        let issue = &mut self.issue;
         issue.level = issue.level.max(o.level);
         if issue.cvss.is_none() {
             issue.cvss = o.cvss;
@@ -142,23 +187,22 @@ pub fn group(observations: Vec<Observation>) -> Vec<Issue> {
             }
         }
         for r in o.references {
-            if !issue.references.contains(&r) {
+            if self.references.insert(r.clone()) {
                 issue.references.push(r);
             }
         }
-        if !o.location.is_empty() && !issue.locations.contains(&o.location) {
-            issue.locations.push(o.location.clone());
-        }
-        if let Some(e) = o.evidence.filter(|e| !e.trim().is_empty())
-            && !issue
-                .evidence
-                .iter()
-                .any(|(l, x)| *l == o.location && *x == e)
-        {
-            issue.evidence.push((o.location, e));
+        for Place { location, evidence } in o.places {
+            if !location.is_empty() && self.locations.insert(location.clone()) {
+                issue.locations.push(location.clone());
+            }
+            if let Some(e) = evidence.filter(|e| !e.trim().is_empty()) {
+                let seen = (location, e);
+                if self.evidence.insert(seen.clone()) {
+                    issue.evidence.push(seen);
+                }
+            }
         }
     }
-    issues
 }
 
 /// Level from a scanner's word for it (`High`, `Information`, `None`, …).
@@ -200,7 +244,10 @@ mod tests {
             title: format!("Check {check}"),
             level,
             cvss: None,
-            location: loc.into(),
+            places: vec![Place {
+                location: loc.into(),
+                evidence: Some(format!("seen at {loc}")),
+            }],
             summary: String::new(),
             description: if loc == "b" {
                 "from b".into()
@@ -209,7 +256,6 @@ mod tests {
             },
             remediation: String::new(),
             references: vec![format!("ref-{loc}")],
-            evidence: Some(format!("seen at {loc}")),
         }
     }
 

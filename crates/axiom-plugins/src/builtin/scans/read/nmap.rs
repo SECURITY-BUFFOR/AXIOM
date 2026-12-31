@@ -1,14 +1,14 @@
 //! Nmap XML output (`-oX`): `nmaprun / host / ports / port`.
 //!
-//! Every port in state `open` becomes one observation of the single check `open-services`, so
+//! Every port in state `open` becomes a place of the single check `open-services`, so
 //! a scan turns into one finding listing all open services. The detected software (service
 //! `product`, `version`, `extrainfo`) and the host names are kept as evidence.
 
 use axiom_cvss::Level;
 use roxmltree::Node;
 
-use super::{child, children};
-use crate::builtin::scans::model::{Observation, Tool};
+use super::{MAX_NAME, MAX_PLACES, ReadError, child, children, short_name};
+use crate::builtin::scans::model::{Observation, Place, Tool};
 use crate::builtin::scans::text;
 
 pub const CHECK: &str = "open-services";
@@ -24,34 +24,46 @@ the scanned network. Switch off services that are not needed and restrict access
 others with a firewall or the service's own access control. Keep the exposed software up to \
 date.";
 
-pub fn read(root: Node) -> Vec<Observation> {
-    let mut out = Vec::new();
+pub fn read(root: Node) -> Result<Vec<Observation>, ReadError> {
+    let mut places = Vec::new();
     for host in children(root, "host") {
         let Some(address) = address(host) else {
             continue;
         };
-        let names: Vec<String> = child(host, "hostnames")
+        let names = child(host, "hostnames")
             .into_iter()
             .flat_map(|h| children(h, "hostname"))
             .filter_map(|h| h.attribute("name"))
-            .map(str::to_string)
-            .fold(Vec::new(), |mut v, n| {
-                if !v.contains(&n) {
-                    v.push(n);
-                }
-                v
-            });
+            .map(str::to_string);
+        let names = text::truncate(&text::unique(names).join(", "), MAX_NAME);
         for port in child(host, "ports")
             .into_iter()
             .flat_map(|p| children(p, "port"))
         {
             let open = child(port, "state").and_then(|s| s.attribute("state")) == Some("open");
             if open {
-                out.push(observation(&address, &names, port));
+                places.push(place(&address, &names, port));
+            }
+            if places.len() > MAX_PLACES {
+                return Err(ReadError::TooMany);
             }
         }
     }
-    out
+    if places.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![Observation {
+        tool: Tool::Nmap,
+        check_ids: vec![CHECK.into()],
+        title: TITLE.into(),
+        level: Level::Info,
+        cvss: None,
+        places,
+        summary: String::new(),
+        description: DESCRIPTION.into(),
+        remediation: REMEDIATION.into(),
+        references: Vec::new(),
+    }])
 }
 
 /// IPv4 or IPv6 address of a host (a MAC address only when nothing else is known).
@@ -67,10 +79,10 @@ fn address(host: Node) -> Option<String> {
     all.iter()
         .find(|(_, t)| *t == "ipv4" || *t == "ipv6")
         .or(all.first())
-        .map(|(a, _)| a.to_string())
+        .map(|(a, _)| short_name(a))
 }
 
-fn observation(address: &str, names: &[String], port: Node) -> Observation {
+fn place(address: &str, names: &str, port: Node) -> Place {
     let proto = port.attribute("protocol").unwrap_or("tcp");
     let portid = port.attribute("portid").unwrap_or("?");
     let service = child(port, "service");
@@ -112,28 +124,52 @@ fn observation(address: &str, names: &[String], port: Node) -> Observation {
         evidence.push(software);
     }
     if !names.is_empty() {
-        evidence.push(format!("host name: {}", names.join(", ")));
+        evidence.push(format!("host name: {names}"));
     }
-    Observation {
-        tool: Tool::Nmap,
-        check_ids: vec![CHECK.into()],
-        title: TITLE.into(),
-        level: Level::Info,
-        cvss: None,
+    Place {
         location,
-        summary: String::new(),
-        description: DESCRIPTION.into(),
-        remediation: REMEDIATION.into(),
-        references: Vec::new(),
         evidence: (!evidence.is_empty()).then(|| text::plain(&evidence.join("; "))),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::builtin::scans::compose::{Fields, from_issue};
     use crate::builtin::scans::model::{Tool, group};
     use crate::builtin::scans::read::read;
     use axiom_cvss::Level;
+
+    #[test]
+    fn many_open_ports_are_read_quickly() {
+        let host = |h: usize| {
+            let ports: String = (1..=1000)
+                .map(|p| format!("<port protocol=\"tcp\" portid=\"{p}\"><state state=\"open\"/><service name=\"s\" product=\"x\"/></port>"))
+                .collect();
+            format!("<host><address addr=\"10.0.0.{h}\"/><ports>{ports}</ports></host>")
+        };
+        let file = format!(
+            "<nmaprun>{}</nmaprun>",
+            (0..20).map(host).collect::<String>()
+        );
+        let start = std::time::Instant::now();
+        let f = read(file.as_bytes()).unwrap();
+        assert!(
+            f.observations
+                .iter()
+                .map(|o| o.description.len())
+                .sum::<usize>()
+                < 10_000
+        );
+        let issues = group(f.observations);
+        assert_eq!(issues[0].locations.len(), 20_000);
+        let fields = Fields::new(&axiom_core::design_defaults::default_fields().finding_fields);
+        let data = from_issue(&issues[0], &fields);
+        assert_eq!(
+            data["affected_components"].as_array().unwrap().len(),
+            20_000
+        );
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
 
     #[test]
     fn open_services_become_one_issue() {

@@ -10,12 +10,19 @@
 
 use roxmltree::Node;
 
-use super::{child_html, child_text, children};
-use crate::builtin::scans::model::{Observation, Tool, level_from_word};
+use super::{ReadError, Results, child_html, child_text, children};
+use crate::builtin::scans::model::{Observation, Place, Tool, check_ids, level_from_word};
 use crate::builtin::scans::text;
 
-pub fn read(root: Node) -> Vec<Observation> {
-    children(root, "issue").filter_map(observation).collect()
+/// Issue types of everything that extensions report ("Extension generated issue", or none).
+const SHARED_TYPES: [&str; 2] = ["134217728", "0"];
+
+pub fn read(root: Node) -> Result<Vec<Observation>, ReadError> {
+    let mut out = Results::default();
+    for o in children(root, "issue").filter_map(observation) {
+        out.add(o)?;
+    }
+    Ok(out.observations)
 }
 
 fn observation(issue: Node) -> Option<Observation> {
@@ -26,12 +33,9 @@ fn observation(issue: Node) -> Option<Observation> {
     }
     let title = child_text(issue, "name");
     let type_id = child_text(issue, "type");
-    let check = if type_id.is_empty() {
-        title.clone()
-    } else {
-        type_id
-    };
-    if check.is_empty() {
+    let shared = type_id.is_empty() || SHARED_TYPES.contains(&type_id.as_str());
+    let check_ids = check_ids(shared, &type_id, &title);
+    if check_ids.is_empty() {
         return None;
     }
     let host = child_text(issue, "host");
@@ -79,16 +83,18 @@ fn observation(issue: Node) -> Option<Observation> {
 
     Some(Observation {
         tool: Tool::Burp,
-        check_ids: vec![check],
+        check_ids,
         title,
         level: level_from_word(&severity),
         cvss: None,
-        location,
+        places: vec![Place {
+            location,
+            evidence: (!evidence.is_empty()).then(|| evidence.join("\n\n")),
+        }],
         summary: String::new(),
         description: text::html(&child_html(issue, "issueBackground")),
         remediation,
         references: text::links(&references_html),
-        evidence: (!evidence.is_empty()).then(|| evidence.join("\n\n")),
     })
 }
 
@@ -97,6 +103,41 @@ mod tests {
     use crate::builtin::scans::model::{Tool, group};
     use crate::builtin::scans::read::read;
     use axiom_cvss::Level;
+
+    #[test]
+    fn issues_of_extensions_keep_their_own_titles() {
+        // Burp gives everything that an extension reports the type 134217728.
+        let issue = |ty: &str, name: &str, severity: &str| {
+            format!(
+                "<issue><type>{ty}</type><name>{name}</name><host>http://h</host><path>/{severity}</path><severity>{severity}</severity></issue>"
+            )
+        };
+        let file = format!(
+            "<issues>{}{}{}{}</issues>",
+            issue("134217728", "Vulnerable JavaScript dependency", "Low"),
+            issue("134217728", "JWT signature not checked", "High"),
+            issue("134217728", "JWT signature  not checked", "Medium"),
+            issue("0", "Other", "Low")
+        );
+        let issues = group(read(file.as_bytes()).unwrap().observations);
+        let titles: Vec<_> = issues
+            .iter()
+            .map(|i| (i.title.as_str(), i.level, i.locations.len()))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                ("Vulnerable JavaScript dependency", Level::Low, 1),
+                ("JWT signature not checked", Level::High, 2),
+                ("Other", Level::Low, 1),
+            ]
+        );
+        // A template tagged with the shared number would be used for all of them.
+        assert_eq!(
+            issues[1].check_ids,
+            ["JWT signature not checked", "134217728"]
+        );
+    }
 
     #[test]
     fn issues_are_grouped_by_type() {

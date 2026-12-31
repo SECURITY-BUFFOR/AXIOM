@@ -2,6 +2,8 @@
 //!
 //! When several templates match, the most used one wins (then the newest).
 
+use std::collections::HashMap;
+
 use axiom_core::access::Caller;
 use axiom_core::pagination::PageRequest;
 use axiom_core::templates::{Template, TemplateService};
@@ -9,7 +11,7 @@ use axiom_core::{ApiError, AppContext};
 use axiom_db::templates::TemplateListFilter;
 use serde_json::Value;
 
-use super::model::Issue;
+use super::model::{Issue, normalise};
 
 /// Tag prefix for templates written for this importer.
 pub const TAG_PREFIX: &str = "import";
@@ -36,18 +38,13 @@ pub fn suggested_tag(issue: &Issue) -> String {
     format!("{TAG_PREFIX}:{}:{}", issue.tool.key(), issue.check_ids[0])
 }
 
-fn normalise(title: &str) -> String {
-    title
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
 /// The template library, loaded once per request.
 pub struct Library {
     /// Most used first.
     templates: Vec<Template>,
+    /// The first template with a tag or a title.
+    tags: HashMap<String, usize>,
+    titles: HashMap<String, usize>,
 }
 
 impl Library {
@@ -70,34 +67,33 @@ impl Library {
     }
 
     pub fn new(templates: Vec<Template>) -> Self {
-        Self { templates }
+        let mut tags = HashMap::new();
+        let mut titles = HashMap::new();
+        for (i, t) in templates.iter().enumerate() {
+            for tag in &t.row.tags {
+                tags.entry(tag.trim().to_lowercase()).or_insert(i);
+            }
+            let names = t.translations.iter().filter_map(|tr| tr.data.get("title"));
+            for title in names.filter_map(Value::as_str) {
+                titles.entry(normalise(title)).or_insert(i);
+            }
+        }
+        Self {
+            templates,
+            tags,
+            titles,
+        }
     }
 
     pub fn find(&self, issue: &Issue) -> Option<(&Template, MatchedBy)> {
         for tag in tags_for(issue) {
-            if let Some(t) = self
-                .templates
-                .iter()
-                .find(|t| t.row.tags.iter().any(|x| x.trim().to_lowercase() == tag))
-            {
-                return Some((t, MatchedBy::Tag(tag)));
+            if let Some(i) = self.tags.get(&tag) {
+                return Some((&self.templates[*i], MatchedBy::Tag(tag)));
             }
         }
-        let wanted = normalise(&issue.title);
-        if wanted.is_empty() {
-            return None;
-        }
-        self.templates
-            .iter()
-            .find(|t| {
-                t.translations.iter().any(|tr| {
-                    tr.data
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .is_some_and(|x| normalise(x) == wanted)
-                })
-            })
-            .map(|t| (t, MatchedBy::Title))
+        let title = Some(normalise(&issue.title)).filter(|t| !t.is_empty())?;
+        let i = self.titles.get(&title)?;
+        Some((&self.templates[*i], MatchedBy::Title))
     }
 }
 
