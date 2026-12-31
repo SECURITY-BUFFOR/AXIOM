@@ -155,10 +155,9 @@ pub async fn request(ctx: &AppContext, email: &str) -> Result<(), ApiError> {
         .filter(|u| u.can_login_local)
         .collect();
     let ctx = ctx.clone();
-    let to = email.to_string();
     tokio::spawn(async move {
         for user in users {
-            if let Err(e) = send_link(&ctx, &user, &to).await {
+            if let Err(e) = send_link(&ctx, &user).await {
                 tracing::warn!(
                     "password reset mail to user {} failed: {}",
                     user.id,
@@ -170,7 +169,13 @@ pub async fn request(ctx: &AppContext, email: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn send_link(ctx: &AppContext, user: &User, to: &str) -> Result<(), ApiError> {
+/// Goes to the address of the account, never to the one that somebody typed: the database can take
+/// two addresses for the same that are not.
+async fn send_link(ctx: &AppContext, user: &User) -> Result<(), ApiError> {
+    let to = user
+        .email
+        .as_deref()
+        .ok_or_else(|| ApiError::internal("no email address"))?;
     let host = public_host(ctx).ok_or_else(|| ApiError::internal("no public host name"))?;
     let scheme = if ctx.settings.secure_cookies {
         "https"

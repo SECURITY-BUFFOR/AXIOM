@@ -107,6 +107,41 @@ impl Client {
 }
 
 pub async fn context() -> Option<AppContext> {
+    context_with(|_| {}).await
+}
+
+/// A database that nobody else uses, for tests that change what all share.
+pub async fn own_context(change: impl FnOnce(&mut Settings)) -> Option<AppContext> {
+    use axiom_db::sqlx::{self, Connection};
+    let shared = std::env::var("DATABASE_URL").ok()?;
+    let name = format!("own_{}", axiom_crypto::hash::random_hex(8));
+    let mut db = sqlx::PgConnection::connect(&shared).await.expect("connect");
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&mut db)
+        .await
+        .expect("create a database");
+    let (server, _) = shared.rsplit_once('/').expect("a database in the address");
+    let url = format!("{server}/{name}");
+    context_with(|s| {
+        s.database_url = url;
+        change(s);
+    })
+    .await
+}
+
+/// Waits until `check` says yes.
+pub async fn eventually(what: &str, mut check: impl AsyncFnMut() -> bool) {
+    let start = std::time::Instant::now();
+    while !check().await {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "never happened: {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn context_with(change: impl FnOnce(&mut Settings)) -> Option<AppContext> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_test_writer()
@@ -133,6 +168,7 @@ pub async fn context() -> Option<AppContext> {
             .to_string_lossy()
             .into_owned();
     }
+    change(&mut settings);
     let ctx = AppContext::init(settings).await.expect("context");
     ctx.db.migrate().await.expect("migrate");
     Some(ctx)
