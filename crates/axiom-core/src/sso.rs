@@ -321,10 +321,8 @@ pub async fn oidc_complete(
                 p.identifier_claim
             ))
         })?;
-    if p.require_email_verified
-        && p.identifier_claim == "email"
-        && claims.get("email_verified").and_then(Value::as_bool) != Some(true)
-    {
+    let verified = is_verified(&claims).unwrap_or(!p.require_email_verified);
+    if p.identifier_claim == "email" && !verified {
         return Err(ApiError::auth_failed(
             "The identity provider has not verified this email address.",
         ));
@@ -340,6 +338,16 @@ pub async fn oidc_complete(
         ));
     }
     crate::login::with_external_identity(ctx, session, user, &p.id).await
+}
+
+/// Whether the email address was verified. Some providers say it as a text, and `None` is for those
+/// that do not say it.
+fn is_verified(claims: &Map<String, Value>) -> Option<bool> {
+    match claims.get("email_verified")? {
+        Value::Null => None,
+        Value::String(says) => Some(says.eq_ignore_ascii_case("true")),
+        says => Some(*says == Value::Bool(true)),
+    }
 }
 
 /// Sign in from the reverse proxy's header (`REMOTE_USER_AUTH_HEADER`).
