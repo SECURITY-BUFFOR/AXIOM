@@ -24,27 +24,24 @@ pub mod toolbox;
 pub mod workspace;
 pub mod yaml;
 
-use message::{Msg, ToolCall, tool_results};
+use message::{Msg, ToolCall, tool_result};
 
 /// Results for the tool calls of an assistant message, in call order, from the messages after
 /// it: `(call, content, is_error)`. Calls without a result (cancelled or cut-off runs) get an
 /// error result so the conversation stays valid for every provider.
 pub fn paired_results<'a>(
-    after: &'a [Msg],
+    after: &[Msg],
     calls: &'a [ToolCall],
 ) -> Vec<(&'a ToolCall, String, bool)> {
-    // Results belong to the tool messages directly following the assistant message.
-    let end = after
-        .iter()
-        .position(|m| m.role != message::Role::Tool)
-        .unwrap_or(after.len());
     calls
         .iter()
-        .map(|c| match tool_results(&after[..end], c) {
+        .map(|c| match tool_result(after, c) {
             Some(r) => (c, r.content.clone(), r.status == "error"),
             None => (
                 c,
-                "No result: the run stopped before this call was carried out.".to_string(),
+                "The run stopped, and it is not known whether this call was carried out. \
+                 Check before you repeat it."
+                    .to_string(),
                 true,
             ),
         })

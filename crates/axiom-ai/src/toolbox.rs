@@ -247,6 +247,8 @@ impl Budget {
 pub struct Env<'a> {
     pub ctx: &'a AppContext,
     pub caller: &'a Caller,
+    pub thread_id: Uuid,
+    pub run_id: Uuid,
     pub project_id: Uuid,
     pub mode: Mode,
     pub model: &'a ModelConfig,

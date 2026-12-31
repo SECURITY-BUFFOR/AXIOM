@@ -1,6 +1,8 @@
 //! The chat API: threads of the signed-in user, starting a run (first message, next message or
 //! answers to the assistant's questions), cancelling, deleting and the event stream.
 
+use std::collections::HashMap;
+
 use axiom_core::access::Caller;
 use axiom_core::projects::ProjectService;
 use axiom_core::{ApiError, AppContext};
@@ -38,28 +40,54 @@ pub fn ensure_enabled(ctx: &AppContext) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// The caller's threads (of one project), most recently active first.
+/// The caller's threads (of one project), most recently active first. What the assistant wrote
+/// is made of the project's content, so chats of projects he may not see any more are left out.
 pub async fn list(
     ctx: &AppContext,
     caller: &Caller,
     project: Option<Uuid>,
 ) -> Result<Vec<Value>, ApiError> {
     ensure_enabled(ctx)?;
-    Ok(store::list_own(ctx, caller, project)
-        .await?
-        .iter()
-        .map(Thread::summary_json)
-        .collect())
+    let mut visible: HashMap<Uuid, bool> = HashMap::new();
+    let mut out = Vec::new();
+    for t in store::list_own(ctx, caller, project).await? {
+        if let Some(p) = t.row.project_id {
+            let known = visible.get(&p).copied();
+            let sees = match known {
+                Some(sees) => sees,
+                None => match ProjectService::get_visible(ctx, caller, p).await {
+                    Ok(_) => true,
+                    Err(e) if e.status == 404 => false,
+                    Err(e) => return Err(e),
+                },
+            };
+            visible.insert(p, sees);
+            if !sees {
+                continue;
+            }
+        }
+        out.push(t.summary_json());
+    }
+    Ok(out)
 }
 
 pub async fn get(ctx: &AppContext, caller: &Caller, id: Uuid) -> Result<Thread, ApiError> {
     store::load_own(ctx, caller, id).await
 }
 
-/// The thread with its history and open questions.
-pub async fn detail(ctx: &AppContext, caller: &Caller, id: Uuid) -> Result<Value, ApiError> {
+/// A thread to read: its project must still be visible to the caller.
+async fn get_readable(ctx: &AppContext, caller: &Caller, id: Uuid) -> Result<Thread, ApiError> {
     ensure_enabled(ctx)?;
     let t = get(ctx, caller, id).await?;
+    if let Some(p) = t.row.project_id {
+        ProjectService::get_visible(ctx, caller, p).await?;
+    }
+    Ok(t)
+}
+
+/// The thread with its history and open questions.
+pub async fn detail(ctx: &AppContext, caller: &Caller, id: Uuid) -> Result<Value, ApiError> {
+    let t = get_readable(ctx, caller, id).await?;
     store::detail_json(ctx, &t).await
 }
 
@@ -95,8 +123,7 @@ pub async fn stream(
     caller: &Caller,
     id: Uuid,
 ) -> Result<mpsc::Receiver<Bytes>, ApiError> {
-    ensure_enabled(ctx)?;
-    let t = get(ctx, caller, id).await?;
+    let t = get_readable(ctx, caller, id).await?;
     Ok(live::follow(ctx.clone(), t.id()))
 }
 
@@ -316,8 +343,7 @@ pub async fn start(
     };
 
     let run_id = Uuid::new_v4();
-    let owner = format!("{}:{}", std::process::id(), Uuid::new_v4().simple());
-    if !axiom_db::chat::claim_run(&ctx.db.pool, thread.id(), run_id, &owner).await? {
+    if !axiom_db::chat::claim_run(&ctx.db.pool, thread.id(), run_id).await? {
         return Err(ApiError::new(
             409,
             "The assistant is still working in this chat. Wait for it or stop it first.",
@@ -325,18 +351,17 @@ pub async fn start(
         ));
     }
 
-    if !is_new && (req.mode.is_some() || req.model.is_some()) {
-        axiom_db::chat::set_agent_model(
-            &ctx.db.pool,
-            thread.id(),
-            mode.api_name(),
-            model_id.as_deref(),
-        )
-        .await?;
-    }
     let setup = Setup::current(ctx, &model);
     let view = ProjectView::new(ctx, caller, project_id);
-    if let Err(e) = record_input(&view, &thread, &history, &req, mode, &setup).await {
+    let prepared = async {
+        if !is_new && (req.mode.is_some() || req.model.is_some()) {
+            let model = model_id.as_deref();
+            axiom_db::chat::set_agent_model(&ctx.db.pool, thread.id(), mode.api_name(), model)
+                .await?;
+        }
+        record_input(&view, &thread, run_id, &history, &req, mode, &setup).await
+    };
+    if let Err(e) = prepared.await {
         let _ =
             store::finish_run(ctx, thread.id(), run_id, store::FAILED, Some(&e.message())).await;
         return Err(e);
@@ -360,6 +385,7 @@ pub async fn start(
 async fn record_input(
     view: &ProjectView<'_>,
     thread: &Thread,
+    run_id: Uuid,
     history: &[Msg],
     req: &StartRequest,
     mode: Mode,
@@ -393,6 +419,7 @@ async fn record_input(
         store::append(
             ctx,
             thread.id(),
+            run_id,
             &Msg::tool(ToolResult {
                 tool_call_id: qid.to_string(),
                 name: crate::toolbox::QUESTION_TOOL.into(),
@@ -406,14 +433,26 @@ async fn record_input(
     // The settings or AXIOM itself changed since the last run (or this chat is new).
     let known = history.iter().rev().find(|m| m.role == Role::Setup);
     if known.is_none_or(|m| m.text != setup.text()) {
-        store::append(ctx, thread.id(), &Msg::new(Role::Setup, setup.text())).await?;
+        store::append(
+            ctx,
+            thread.id(),
+            run_id,
+            &Msg::new(Role::Setup, setup.text()),
+        )
+        .await?;
     }
     if !req.messages.is_empty() || mode != thread.mode() {
         let situation = briefing::situation(view, mode, req.context.as_ref(), history).await?;
-        store::append(ctx, thread.id(), &Msg::new(Role::Context, situation)).await?;
+        store::append(
+            ctx,
+            thread.id(),
+            run_id,
+            &Msg::new(Role::Context, situation),
+        )
+        .await?;
     }
     for m in &req.messages {
-        store::append(ctx, thread.id(), &Msg::new(Role::User, m.clone())).await?;
+        store::append(ctx, thread.id(), run_id, &Msg::new(Role::User, m.clone())).await?;
     }
     Ok(())
 }

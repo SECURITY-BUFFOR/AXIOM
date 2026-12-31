@@ -112,17 +112,11 @@ pub fn open_thread(ctx: &AppContext, row: ThreadRow) -> Result<Thread, ApiError>
 
 /// A running run whose heartbeat stopped is marked failed (its server is gone).
 async fn settle_stale(ctx: &AppContext, mut t: Thread) -> Result<Thread, ApiError> {
-    let stale = t.is_running()
-        && t.row
-            .run_heartbeat
-            .is_none_or(|h| (chrono::Utc::now() - h).num_seconds() > chat::STALE_AFTER_SECONDS);
-    if let (true, Some(run_id)) = (stale, t.row.run_id) {
+    if t.is_running() {
         let sealed = ctx.cipher.enc_str(STALE_RUN_ERROR)?;
-        if chat::finish_run(&ctx.db.pool, t.id(), run_id, FAILED, Some(&sealed)).await? {
+        if chat::finish_stale_run(&ctx.db.pool, t.id(), FAILED, &sealed).await? {
             t.row.run_state = FAILED.into();
             t.run_error = Some(STALE_RUN_ERROR.into());
-        } else if let Some(row) = chat::get_thread(&ctx.db.pool, t.id()).await? {
-            t = open_thread(ctx, row)?;
         }
     }
     Ok(t)
@@ -168,20 +162,24 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Appends a message to a thread.
-pub async fn append(ctx: &AppContext, thread: Uuid, m: &Msg) -> Result<(), ApiError> {
+/// Appends a message of a run to a thread. False when a later run has begun meanwhile.
+pub async fn append(
+    ctx: &AppContext,
+    thread: Uuid,
+    run_id: Uuid,
+    m: &Msg,
+) -> Result<bool, ApiError> {
     let sealed = ctx
         .cipher
         .enc_json(&serde_json::to_value(m).map_err(ApiError::internal)?)?;
-    chat::add_message(&ctx.db.pool, thread, role_name(m.role), &sealed).await?;
-    Ok(())
+    Ok(chat::add_message(&ctx.db.pool, thread, run_id, role_name(m.role), &sealed).await?)
 }
 
 /// Every message of a thread, oldest first.
 pub async fn messages(ctx: &AppContext, thread: Uuid) -> Result<Vec<Msg>, ApiError> {
     let mut out = Vec::new();
-    for row in chat::messages(&ctx.db.pool, thread).await? {
-        let v: Value = ctx.cipher.dec_json(&row.content)?;
+    for sealed in chat::messages(&ctx.db.pool, thread).await? {
+        let v: Value = ctx.cipher.dec_json(&sealed)?;
         match serde_json::from_value::<Msg>(v) {
             Ok(m) => out.push(m),
             Err(e) => tracing::warn!(thread = %thread, "unreadable chat message skipped: {e}"),
@@ -204,7 +202,7 @@ pub async fn detail_json(ctx: &AppContext, t: &Thread) -> Result<Value, ApiError
     let msgs = messages(ctx, t.id()).await?;
     let mut v = t.summary_json();
     v["run_error"] = json!(t.run_error);
-    v["messages"] = json!(message::history(&msgs));
+    v["messages"] = json!(message::history(&msgs, &t.row.run_state));
     v["interrupts"] = json!(open_questions(t, &msgs));
     Ok(v)
 }
@@ -214,7 +212,7 @@ pub async fn snapshot_json(ctx: &AppContext, t: &Thread) -> Result<Value, ApiErr
     let msgs = messages(ctx, t.id()).await?;
     Ok(json!({
         "thread_id": t.id(),
-        "messages": message::history(&msgs),
+        "messages": message::history(&msgs, &t.row.run_state),
         "interrupts": open_questions(t, &msgs),
         "run_status": t.run_status(),
         "run_error": t.run_error,

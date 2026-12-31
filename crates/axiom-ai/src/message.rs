@@ -4,6 +4,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::store;
+use crate::toolbox::QUESTION_TOOL;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -108,26 +111,35 @@ pub fn without_declined(messages: Vec<Msg>) -> Vec<Msg> {
     out
 }
 
-/// Tool calls of an assistant message paired with their results (`None` while open).
-pub fn tool_results<'a>(messages: &'a [Msg], call: &ToolCall) -> Option<&'a ToolResult> {
-    messages
+/// The result of a tool call among the messages after it (`None` while open). It stands before
+/// the next answer of the model; behind that, another call can have the same id, because some
+/// servers count from zero in every answer.
+pub fn tool_result<'a>(after: &'a [Msg], call: &ToolCall) -> Option<&'a ToolResult> {
+    after
         .iter()
+        .take_while(|m| m.role != Role::Assistant)
         .filter_map(|m| m.tool_result.as_ref())
         .find(|r| r.tool_call_id == call.id)
 }
 
-/// Questions the model asked in its last message that have no answer yet (the run waits for
-/// them). The API calls them interrupts, with `interrupt_type` set to `question`.
-pub fn interrupts(messages: &[Msg]) -> Vec<Value> {
+/// The calls of the last answer that have no result.
+pub fn open_calls(messages: &[Msg]) -> Vec<&ToolCall> {
     let Some(last) = messages.iter().rposition(|m| m.role == Role::Assistant) else {
         return vec![];
     };
     messages[last]
         .tool_calls
         .iter()
-        .filter(|c| {
-            c.name == crate::toolbox::QUESTION_TOOL && tool_results(&messages[last..], c).is_none()
-        })
+        .filter(|c| tool_result(&messages[last + 1..], c).is_none())
+        .collect()
+}
+
+/// Questions the model asked in its last message that have no answer yet (the run waits for
+/// them). The API calls them interrupts, with `interrupt_type` set to `question`.
+pub fn interrupts(messages: &[Msg]) -> Vec<Value> {
+    open_calls(messages)
+        .into_iter()
+        .filter(|c| c.name == QUESTION_TOOL)
         .map(|c| {
             let choices: Vec<Value> = c.args["choices"]
                 .as_array()
@@ -142,8 +154,16 @@ pub fn interrupts(messages: &[Msg]) -> Vec<Value> {
         .collect()
 }
 
+/// How a call is shown whose run ended before its result was known.
+pub fn stopped_call(id: &str) -> Value {
+    json!({"id": id, "status": "error", "output": {"error": "Stopped before the result was known."}})
+}
+
 /// Chat history as shown in the UI: user and assistant text, and one entry per tool call.
-pub fn history(messages: &[Msg]) -> Vec<Value> {
+pub fn history(messages: &[Msg], run_state: &str) -> Vec<Value> {
+    // Somebody works on the open calls of the last answer, or they wait for the user.
+    let alive = run_state == store::RUNNING || run_state == store::INTERRUPTED;
+    let last = messages.iter().rposition(|m| m.role == Role::Assistant);
     let mut out = Vec::new();
     for (i, m) in messages.iter().enumerate() {
         match m.role {
@@ -152,7 +172,19 @@ pub fn history(messages: &[Msg]) -> Vec<Value> {
                     out.push(text_entry(m));
                 }
                 for c in &m.tool_calls {
-                    out.push(tool_entry(m, c, tool_results(&messages[i..], c)));
+                    let result = tool_result(&messages[i + 1..], c);
+                    let mut call = tool_call_json(m, c, result);
+                    if result.is_none() && !(alive && Some(i) == last) {
+                        let stopped = stopped_call(&c.id);
+                        call["status"] = stopped["status"].clone();
+                        call["output"] = stopped["output"].clone();
+                    }
+                    out.push(json!({
+                        "id": c.id,
+                        "role": "tool",
+                        "timestamp": m.timestamp,
+                        "tool_call": call,
+                    }));
                 }
             }
             Role::Tool | Role::Context | Role::Setup | Role::Declined => {}
@@ -184,14 +216,5 @@ pub fn tool_call_json(m: &Msg, c: &ToolCall, result: Option<&ToolResult>) -> Val
         "status": result.map(|r| r.status.as_str()).unwrap_or("pending"),
         "timestamp": m.timestamp,
         "output": result.map(|r| r.output.clone()).unwrap_or(Value::Null),
-    })
-}
-
-fn tool_entry(m: &Msg, c: &ToolCall, result: Option<&ToolResult>) -> Value {
-    json!({
-        "id": c.id,
-        "role": "tool",
-        "timestamp": m.timestamp,
-        "tool_call": tool_call_json(m, c, result),
     })
 }

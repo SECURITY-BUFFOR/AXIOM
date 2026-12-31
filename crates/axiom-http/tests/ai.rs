@@ -1107,6 +1107,8 @@ async fn concurrent_edits_of_one_field_are_not_lost() {
     let env = Env {
         ctx: &ctx,
         caller: &caller,
+        thread_id: uuid::Uuid::new_v4(),
+        run_id: uuid::Uuid::new_v4(),
         project_id: uuid::Uuid::parse_str(&pid).unwrap(),
         mode: Mode::Agent,
         model: &model,
@@ -1242,6 +1244,34 @@ fn user_text(request: &Value) -> String {
         .map(|b| b["text"].as_str().unwrap().to_string())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The state of a chat, straight from the database.
+async fn run_state(ctx: &axiom_core::AppContext, thread: &str) -> String {
+    axiom_db::sqlx::query_scalar("SELECT run_state FROM chat_threads WHERE id = $1::uuid")
+        .bind(thread)
+        .fetch_one(&ctx.db.pool)
+        .await
+        .unwrap()
+}
+
+/// Ends a run the way another server does whose message gets lost.
+async fn stop_silently(ctx: &axiom_core::AppContext, thread: &str) {
+    axiom_db::sqlx::query("UPDATE chat_threads SET run_state = 'cancelled' WHERE id = $1::uuid")
+        .bind(thread)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+}
+
+fn tool_calls(t: &Value) -> Vec<Value> {
+    t["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["tool_call"].clone())
+        .collect()
 }
 
 /// Claude refuses a thought whose conversation has changed: the system prompt, the tools and
@@ -1470,4 +1500,315 @@ async fn a_declined_answer_changes_nothing_and_the_chat_goes_on() {
         "{last}"
     );
     assert!(last.contains("sig-1") && last.contains("Something harmless"));
+}
+
+/// Stop does not interrupt a change half-way. It can end after the next message was sent, and
+/// then nobody knows here whether it was made: the model has to look before it repeats it.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_change_that_ends_after_stop_is_not_called_undone() {
+    let Some(mut b) = Bench::new("AI stop").await else {
+        return;
+    };
+    let fid = b.finding(json!({"title": "Old"})).await;
+    let set = |id: &str, value: &str| {
+        let args = json!({"ref": format!("finding:{fid}"), "field": "title", "value": value});
+        claude(json!([call(id, "set_field", args)]), "tool_use")
+    };
+    let text = |t: &str| claude(json!([thought(t), {"type": "text", "text": t}]), "end_turn");
+    b.mock
+        .will_answer([set("t1", "New"), text("one"), text("two"), text("three")]);
+
+    // Somebody else holds the project's lock, so the change has to wait.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let held = Arc::new(tokio::sync::Notify::new());
+    let holder = {
+        let (ctx, release, held) = (b.ctx.clone(), release.clone(), held.clone());
+        let pid = uuid::Uuid::parse_str(&b.pid).unwrap();
+        tokio::spawn(async move {
+            axiom_core::collab::exclusive(&ctx, pid, async {
+                held.notify_one();
+                release.notified().await;
+                Ok::<_, axiom_core::ApiError>(())
+            })
+            .await
+        })
+    };
+    held.notified().await;
+    let id = b
+        .start(json!({"agent": "project_agent", "model": "claude", "messages": ["Rename it"]}))
+        .await;
+    let chat = format!("/api/v1/utils/chat/{id}/");
+    eventually("the call is shown", async || {
+        !tool_calls(&b.a.get(&chat).await.1).is_empty()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (s, _) = b.a.post(&format!("{chat}cancel/"), json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let t = b.a.get(&chat).await.1;
+    assert_eq!(tool_calls(&t)[0]["status"], "error", "nobody works on it");
+    b.say(json!({"id": id, "messages": ["Go on"]})).await;
+    release.notify_one();
+    holder.await.unwrap().unwrap().unwrap();
+    let finding = b.project(&format!("findings/{fid}/"));
+    eventually("the change is made", async || {
+        b.a.get(&finding).await.1["data"]["title"] == "New"
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    b.say(json!({"id": id, "messages": ["And now?"]})).await;
+
+    // The change ended after the next message: what was sent before stays as it was.
+    let seen = b.mock.seen();
+    let sent = |i: usize| seen[i]["messages"].as_array().unwrap().clone();
+    let result = sent(1)[2]["content"][0].clone();
+    assert_eq!(result["type"], "tool_result");
+    assert!(
+        result["content"].as_str().unwrap().contains("not known"),
+        "{result}"
+    );
+    assert_eq!(sent(1)[..], sent(2)[..sent(1).len()]);
+
+    // Without a newer message the result is still stored.
+    let thread = uuid::Uuid::parse_str(&id).unwrap();
+    let late = |tag: &str| {
+        axiom_ai::message::Msg::new(axiom_ai::message::Role::Assistant, format!("late {tag}"))
+    };
+    let run: uuid::Uuid =
+        axiom_db::sqlx::query_scalar("SELECT run_id FROM chat_threads WHERE id = $1")
+            .bind(thread)
+            .fetch_one(&b.ctx.db.pool)
+            .await
+            .unwrap();
+    stop_silently(&b.ctx, &id).await;
+    for (run, kept) in [(run, true), (uuid::Uuid::new_v4(), false)] {
+        let m = late(&kept.to_string());
+        let stored = axiom_ai::store::append(&b.ctx, thread, run, &m).await;
+        assert_eq!(stored.unwrap(), kept);
+    }
+    let shown = b.a.get(&chat).await.1["messages"].to_string();
+    assert!(shown.contains("late true") && !shown.contains("late false"));
+}
+
+/// The request to stop reaches another server over Redis, which does not repeat lost messages.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_run_that_was_ended_elsewhere_changes_nothing_more() {
+    let Some(mut b) = Bench::new("AI ended").await else {
+        return;
+    };
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let add = |id: &str| {
+        let args = json!({"values": {"title": "Too late"}});
+        claude(json!([call(id, "add_finding", args)]), "tool_use")
+    };
+    b.mock.will_answer([add("t1").after(&gate)]);
+    let id = b
+        .start(json!({"agent": "project_agent", "model": "claude", "messages": ["Add one"]}))
+        .await;
+    b.asked(1).await;
+    stop_silently(&b.ctx, &id).await;
+    gate.notify_one();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(b.findings().await, 0);
+    assert_eq!(b.mock.seen().len(), 1, "the model is not asked again");
+}
+
+/// The bus drops messages for a listener that is too slow, a request to stop among them.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_run_looks_whether_it_was_stopped_when_it_missed_messages() {
+    let Some(mut b) = Bench::new("AI lagging").await else {
+        return;
+    };
+    let mut endless = claude(
+        json!([{"type": "text", "text": "This is the beginning"}]),
+        "x",
+    );
+    let end = endless.body.find("event: content_block_stop").unwrap();
+    endless.body.truncate(end);
+    endless.hang = true;
+    b.mock.will_answer([endless]);
+    let id = b
+        .start(json!({"model": "claude", "messages": ["Tell me"]}))
+        .await;
+    b.asked(1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    stop_silently(&b.ctx, &id).await;
+    for _ in 0..20_000 {
+        axiom_core::collab::publish_ephemeral(&b.ctx, "nothing".into(), json!({})).await;
+    }
+    // What was written until then stays, for the user and for the model.
+    let chat = format!("/api/v1/utils/chat/{id}/");
+    eventually("the run has ended", async || {
+        let shown = b.a.get(&chat).await.1["messages"].to_string();
+        shown.contains("This is the beginning")
+    })
+    .await;
+    b.mock.will_answer([claude(
+        json!([{"type": "text", "text": "Shorter."}]),
+        "end_turn",
+    )]);
+    b.say(json!({"id": id, "messages": ["Shorten that"]})).await;
+    let last = b.mock.seen().pop().unwrap()["messages"].to_string();
+    assert!(last.contains("This is the beginning"), "{last}");
+}
+
+/// A run can take long. It must not outlive the account it works for, nor the assistant.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_run_ends_with_the_account_the_model_or_the_assistant() {
+    let Some(mut b) = Bench::new("AI rights").await else {
+        return;
+    };
+    let user = b.a.get("/api/v1/pentestusers/self/").await.1["id"].clone();
+    let set_active = async |ctx: axiom_core::AppContext, active: bool| {
+        axiom_db::sqlx::query("UPDATE users SET is_active = $2 WHERE id = $1::uuid")
+            .bind(user.as_str().unwrap())
+            .bind(active)
+            .execute(&ctx.db.pool)
+            .await
+            .unwrap();
+    };
+    let models = b.ctx.config.get("AI_AGENT_MODELS");
+    for case in ["account", "model", "assistant"] {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let args = json!({"values": {"title": "Not allowed any more"}});
+        b.mock.will_answer([
+            claude(json!([call("t1", "outline", json!({}))]), "tool_use"),
+            claude(json!([call("t2", "add_finding", args)]), "tool_use").after(&gate),
+            claude(json!([{"type": "text", "text": "Done."}]), "end_turn"),
+        ]);
+        let before = b.mock.seen().len();
+        let id = b
+            .start(json!({"agent": "project_agent", "model": "claude", "messages": ["Add one"]}))
+            .await;
+        b.asked(before + 2).await;
+        match case {
+            "account" => set_active(b.ctx.clone(), false).await,
+            "model" => b.ctx.config.set_db_values([(
+                "AI_AGENT_MODELS",
+                json!([json!({"id": "other", "model": "x"}).to_string()]),
+            )]),
+            _ => b.ctx.config.set_db_values([
+                ("AI_AGENT_MODELS", models.clone()),
+                ("AI_AGENT_ENABLED", json!(false)),
+            ]),
+        }
+        gate.notify_one();
+        eventually("the run ends", async || {
+            run_state(&b.ctx, &id).await != "running"
+        })
+        .await;
+        assert_eq!(run_state(&b.ctx, &id).await, "error", "{case}");
+        assert_eq!(b.mock.seen().len(), before + 2, "{case}");
+        set_active(b.ctx.clone(), true).await;
+        b.ctx
+            .config
+            .set_db_values([("AI_AGENT_MODELS", models.clone())]);
+        b.mock.answers.lock().unwrap().clear();
+        assert_eq!(b.findings().await, 0, "{case}");
+    }
+}
+
+/// The answers of the assistant are made of the project's content.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn chats_of_a_project_are_gone_with_the_project() {
+    let Some(mut b) = Bench::new("AI member").await else {
+        return;
+    };
+    let (name, pw) = create_user(&b.ctx, false).await;
+    let mut member = login(&b.ctx, &name, &pw).await;
+    let id = member.get("/api/v1/pentestusers/self/").await.1["id"].clone();
+    let me = b.a.get("/api/v1/pentestusers/self/").await.1["id"].clone();
+    let project = format!("/api/v1/pentestprojects/{}/", b.pid);
+    let both = json!([{"id": me, "roles": ["pentester"]}, {"id": id, "roles": ["pentester"]}]);
+    let (s, p) = b.a.patch(&project, json!({"members": both})).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let (s, started) = member
+        .post(
+            "/api/v1/utils/chat/",
+            json!({"project": b.pid, "model": "mock", "messages": ["Hi"]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{started}");
+    let thread = started["thread_id"].as_str().unwrap().to_string();
+    wait_done(&mut member, &thread).await;
+    let lists = [
+        "/api/v1/utils/chat/".to_string(),
+        format!("/api/v1/utils/chat/?project={}", b.pid),
+    ];
+    for l in &lists {
+        assert_eq!(member.get(l).await.1.as_array().unwrap().len(), 1);
+    }
+
+    let (s, _) =
+        b.a.patch(
+            &project,
+            json!({"members": [{"id": me, "roles": ["pentester"]}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    for l in &lists {
+        assert_eq!(member.get(l).await.1, json!([]), "{l}");
+    }
+    let chat = format!("/api/v1/utils/chat/{thread}/");
+    for path in [chat.clone(), format!("{chat}stream/")] {
+        let (s, _, _) = member.raw(Method::GET, &path, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(member.delete(&chat).await.0, StatusCode::NO_CONTENT);
+}
+
+/// The server that worked on a chat can stop without a word. Who follows the chat then gets
+/// all of it, not only the news that it has ended.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_stream_that_finds_the_run_ended_sends_what_was_stored() {
+    let Some(mut b) = Bench::new("AI unheard").await else {
+        return;
+    };
+    let gate = Arc::new(tokio::sync::Notify::new());
+    b.mock
+        .will_answer([claude(json!([]), "end_turn").after(&gate)]);
+    let id = b
+        .start(json!({"model": "claude", "messages": ["Hello"]}))
+        .await;
+    b.asked(1).await;
+    let mut follower = Client::new(b.ctx.clone());
+    follower.cookies = b.a.cookies.clone();
+    let path = format!("/api/v1/utils/chat/{id}/stream/");
+    let stream = tokio::spawn(async move { follower.raw(Method::GET, &path, None).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let m = axiom_ai::message::Msg::new(axiom_ai::message::Role::Assistant, "Unheard");
+    let m = b
+        .ctx
+        .cipher
+        .enc_json(&serde_json::to_value(&m).unwrap())
+        .unwrap();
+    axiom_db::sqlx::query(
+        "INSERT INTO chat_messages (id, thread_id, role, content) \
+         VALUES (gen_random_uuid(), $1::uuid, 'assistant', $2)",
+    )
+    .bind(&id)
+    .bind(&m)
+    .execute(&b.ctx.db.pool)
+    .await
+    .unwrap();
+    stop_silently(&b.ctx, &id).await;
+    let (_, body, _) = tokio::time::timeout(Duration::from_secs(20), stream)
+        .await
+        .expect("the stream ends")
+        .unwrap();
+    let events = sse_events(&body);
+    let end = &events[events.len() - 2..];
+    assert_eq!(end[0]["type"], "snapshot", "{events:#?}");
+    assert!(
+        end[0]["content"]["messages"]
+            .to_string()
+            .contains("Unheard")
+    );
+    assert_eq!(end[1]["content"]["status"], "cancelled");
 }

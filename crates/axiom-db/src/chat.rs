@@ -28,21 +28,9 @@ pub struct ThreadRow {
     pub agent: String,
     pub run_state: String,
     pub run_id: Option<Uuid>,
-    pub run_owner: Option<String>,
     pub run_heartbeat: Option<DateTime<Utc>>,
     /// Sealed text.
     pub run_error: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct MessageRow {
-    pub id: Uuid,
-    pub created: DateTime<Utc>,
-    pub thread_id: Uuid,
-    pub role: String,
-    /// Sealed JSON.
-    pub content: Vec<u8>,
-    pub seq: i64,
 }
 
 pub struct NewThread<'a> {
@@ -110,16 +98,15 @@ pub async fn set_agent_model(
 
 /// Marks `run_id` as the running run of the thread. False when another run is still running
 /// (one whose heartbeat is fresh).
-pub async fn claim_run(pool: &PgPool, id: Uuid, run_id: Uuid, owner: &str) -> DbResult<bool> {
+pub async fn claim_run(pool: &PgPool, id: Uuid, run_id: Uuid) -> DbResult<bool> {
     let r = sqlx::query(
-        "UPDATE chat_threads SET run_state = 'running', run_id = $2, run_owner = $3, \
+        "UPDATE chat_threads SET run_state = 'running', run_id = $2, \
              run_heartbeat = now(), run_error = NULL, updated = now() \
          WHERE id = $1 AND (run_state <> 'running' \
-             OR run_heartbeat IS NULL OR run_heartbeat < now() - make_interval(secs => $4))",
+             OR run_heartbeat IS NULL OR run_heartbeat < now() - make_interval(secs => $3))",
     )
     .bind(id)
     .bind(run_id)
-    .bind(owner)
     .bind(STALE_AFTER_SECONDS as f64)
     .execute(pool)
     .await?;
@@ -135,6 +122,28 @@ pub async fn heartbeat(pool: &PgPool, id: Uuid, run_id: Uuid) -> DbResult<bool> 
     )
     .bind(id)
     .bind(run_id)
+    .execute(pool)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}
+
+/// Ends the run of a thread when its heartbeat stopped. False when there is no such run. The
+/// database compares the times: its clock wrote them.
+pub async fn finish_stale_run(
+    pool: &PgPool,
+    id: Uuid,
+    state: &str,
+    error: &[u8],
+) -> DbResult<bool> {
+    let r = sqlx::query(
+        "UPDATE chat_threads SET run_state = $2, run_error = $3, updated = now() \
+         WHERE id = $1 AND run_state = 'running' AND (run_heartbeat IS NULL \
+             OR run_heartbeat < now() - make_interval(secs => $4))",
+    )
+    .bind(id)
+    .bind(state)
+    .bind(error)
+    .bind(STALE_AFTER_SECONDS as f64)
     .execute(pool)
     .await?;
     Ok(r.rows_affected() == 1)
@@ -169,14 +178,24 @@ pub async fn delete_thread(pool: &PgPool, id: Uuid) -> DbResult<()> {
     Ok(())
 }
 
-/// Appends a message (sealed JSON) and marks the thread as active.
+/// Appends a message (sealed JSON) of a run and marks the thread as active. False, and nothing
+/// is stored, when a later run has begun: what it sent to the model must stay as it was.
 pub async fn add_message(
     pool: &PgPool,
     thread_id: Uuid,
+    run_id: Uuid,
     role: &str,
     content: &[u8],
-) -> DbResult<()> {
+) -> DbResult<bool> {
     let mut tx = pool.begin().await?;
+    let r = sqlx::query("UPDATE chat_threads SET updated = now() WHERE id = $1 AND run_id = $2")
+        .bind(thread_id)
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Ok(false);
+    }
     sqlx::query("INSERT INTO chat_messages (id, thread_id, role, content) VALUES ($1, $2, $3, $4)")
         .bind(Uuid::new_v4())
         .bind(thread_id)
@@ -184,18 +203,14 @@ pub async fn add_message(
         .bind(content)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE chat_threads SET updated = now() WHERE id = $1")
-        .bind(thread_id)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
-/// Messages of a thread in the order they were added.
-pub async fn messages(pool: &PgPool, thread_id: Uuid) -> DbResult<Vec<MessageRow>> {
+/// Messages of a thread (sealed JSON) in the order they were added.
+pub async fn messages(pool: &PgPool, thread_id: Uuid) -> DbResult<Vec<Vec<u8>>> {
     Ok(
-        sqlx::query_as("SELECT * FROM chat_messages WHERE thread_id = $1 ORDER BY seq")
+        sqlx::query_scalar("SELECT content FROM chat_messages WHERE thread_id = $1 ORDER BY seq")
             .bind(thread_id)
             .fetch_all(pool)
             .await?,
