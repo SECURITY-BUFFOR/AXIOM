@@ -3,11 +3,17 @@
 The service has no network access and no data of its own: everything a document needs comes in
 the request. Endpoints:
 
-* ``GET /healthz`` answers ``ok``.
+* ``GET /healthz`` answers ``ok``. The header ``X-Max-Request-Bytes`` names the size of the largest
+  request.
 * ``POST /render`` takes ``{html, resources: {path: base64}, html_meta: {name: content},
   accessible_pdf, password}`` and answers ``{pdf: base64 | null, messages: [{level, message,
   details}], timings: {weasyprint, postprocess}}``. ``pdf`` is null when no document could be
-  produced; the messages then contain an error explaining why. Malformed requests get HTTP 400.
+  produced; the messages then contain an error explaining why. The header ``X-Time-Limit`` names the
+  seconds the layout may take. Malformed requests get HTTP 400, too large ones 413, and 503 means
+  that other documents took all the time.
+
+Each document is laid out in a process of its own, which is ended at the time limit or when the
+client has gone. Nothing else could stop a layout: a table with very many cells takes hours.
 
 Settings (environment):
 
@@ -22,15 +28,19 @@ import io
 import json
 import logging
 import mimetypes
+import multiprocessing
 import os
 import re
+import secrets
+import select
+import socketserver
 import sys
 import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
 
 import pikepdf
 from weasyprint import HTML
@@ -39,6 +49,12 @@ from weasyprint.urls import URLFetcher, URLFetcherResponse
 PORT = int(os.environ.get('PDF_SIDECAR_PORT', '8080'))
 WORKERS = max(1, int(os.environ.get('PDF_SIDECAR_WORKERS', '3')))
 MAX_REQUEST_BYTES = max(1, int(os.environ.get('PDF_SIDECAR_MAX_REQUEST_MB', '256'))) << 20
+
+# Time for the layout when the client names none, and for waiting until another document is done.
+DEFAULT_TIME_LIMIT = 300
+MAX_WAIT = 120
+# How often to look whether the client is still there.
+LOOK_EVERY = 0.5
 
 # Relative URLs in the document are resolved against this origin. The `.invalid` top-level
 # domain never resolves, and the fetcher below answers requests for it from the request data.
@@ -67,6 +83,14 @@ log = logging.getLogger('axiom.pdf')
 
 def message(level, text, details=None):
     return {'level': level, 'message': text, 'details': details}
+
+
+def for_administrators(what):
+    """Text for the reader of a fault that is in the log; to be called while handling it."""
+    reference = secrets.token_hex(4)
+    log.exception('%s (reference %s)', what, reference)
+    return (f'{what} Tell your administrator: the log of the PDF service has the details under the '
+            f'reference {reference}.')
 
 
 class RenderLog:
@@ -239,9 +263,9 @@ def guess_type(path):
 class RequestFetcher(URLFetcher):
     """Answers WeasyPrint's requests from the resources sent with the request.
 
-    Lookup order: the exact path, the path decoded and re-encoded (the host sends both spellings
-    of names with special characters), then the base styles for `/assets/global/...`. `data:`
-    URLs are decoded locally. Every other URL is refused and reported as a warning.
+    Lookup order: the exact path (a name can hold percent signs itself), the decoded path, then the
+    base styles for `/assets/global/...`. `data:` URLs are decoded locally. Every other URL is
+    refused and reported as a warning.
     """
 
     def __init__(self, resources, render_log):
@@ -271,7 +295,7 @@ class RequestFetcher(URLFetcher):
 
     def _lookup(self, path):
         decoded = unquote(path)
-        for candidate in (path, decoded, quote(decoded, safe='/')):
+        for candidate in (path, decoded):
             if candidate in self._resources:
                 return self._resources[candidate]
         if decoded.startswith(GLOBAL_ASSETS_PREFIX):
@@ -367,9 +391,9 @@ def render(request):
         document = html.render(**options)
         apply_metadata(document, request['meta'])
         pdf = document.write_pdf(**options)
-    except Exception as exc:
-        log.exception('layout failed')
-        render_log.add('error', 'PDF layout failed', f'{type(exc).__name__}: {exc}')
+    except Exception:
+        render_log.add('error', 'PDF layout failed',
+                       for_administrators('The document could not be laid out.'))
         pdf = None
     finally:
         ROUTER.detach()
@@ -379,10 +403,9 @@ def render(request):
         started = time.monotonic()
         try:
             pdf = encrypt(pdf, request['password'])
-        except Exception as exc:
-            log.exception('encryption failed')
+        except Exception:
             render_log.add('error', 'PDF could not be password-protected',
-                           f'{type(exc).__name__}: {exc}')
+                           for_administrators('The finished PDF could not be encrypted.'))
             pdf = None
         timings['postprocess'] = time.monotonic() - started
 
@@ -391,6 +414,65 @@ def render(request):
         'messages': render_log.finish(),
         'timings': timings,
     }
+
+
+# --------------------------------------------------------------------------------------------
+# One process for each document
+# --------------------------------------------------------------------------------------------
+
+# New processes are copies of one that has loaded this program and the layout engine already.
+PROCESSES = multiprocessing.get_context('forkserver')
+PROCESSES.set_forkserver_preload([Path(__file__).stem])
+
+
+def answer_in_process(channel):
+    """The process of one document: reads the request from the channel and writes the answer."""
+    setup_logging()
+    try:
+        # When memory runs out, this process has to go and not the database.
+        Path('/proc/self/oom_score_adj').write_text('1000')
+    except OSError:
+        pass
+    try:
+        status, answer = HTTPStatus.OK, render(parse_request(channel.recv_bytes()))
+    except BadRequest as exc:
+        status, answer = HTTPStatus.BAD_REQUEST, {'error': str(exc)}
+    channel.send((status, json.dumps(answer).encode('utf-8')))
+
+
+def failed(text, details):
+    answer = {'pdf': None, 'messages': [message('error', text, details)], 'timings': {}}
+    return HTTPStatus.OK, json.dumps(answer).encode('utf-8')
+
+
+def answer_request(body, limit, client_gone):
+    """HTTP status and body of the answer, or None when the client has gone."""
+    channel, theirs = PROCESSES.Pipe()
+    process = PROCESSES.Process(target=answer_in_process, args=(theirs,), daemon=True)
+    process.start()
+    theirs.close()
+    try:
+        channel.send_bytes(body)
+        end = time.monotonic() + limit
+        while not channel.poll(min(LOOK_EVERY, limit)):
+            if client_gone():
+                return None
+            if time.monotonic() >= end:
+                return failed(
+                    'PDF layout timed out',
+                    f'The document was not finished within {limit:g} seconds. Very long tables and '
+                    f'code blocks take the most time: shorten them, or hand them over as files.')
+        return channel.recv()
+    except (EOFError, OSError):
+        log.error('the process of a document ended without an answer')
+        return failed(
+            'PDF layout failed',
+            'The layout ended early, probably because the document needs more memory than there is. '
+            'Fewer and smaller pictures and shorter tables need less.')
+    finally:
+        process.kill()
+        process.join()
+        channel.close()
 
 
 # --------------------------------------------------------------------------------------------
@@ -403,13 +485,16 @@ RENDER_SLOTS = threading.BoundedSemaphore(WORKERS)
 class Handler(BaseHTTPRequestHandler):
     server_version = 'axiom-pdf'
     sys_version = ''
+    # For reading and writing. A client that stops in the middle must not keep its slot.
+    timeout = 60
 
     def log_message(self, format, *args):
         log.info('%s %s', self.address_string(), format % args)
 
     def do_GET(self):
         if self.path.split('?')[0] == '/healthz':
-            self.reply(HTTPStatus.OK, b'ok', 'text/plain; charset=utf-8')
+            self.reply(HTTPStatus.OK, b'ok', 'text/plain; charset=utf-8',
+                       {'X-Max-Request-Bytes': str(MAX_REQUEST_BYTES)})
         else:
             self.reply_error(HTTPStatus.NOT_FOUND, 'Unknown path.')
 
@@ -423,28 +508,63 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_error(HTTPStatus.LENGTH_REQUIRED, 'Content-Length is required.')
             return
         if length < 0 or length > MAX_REQUEST_BYTES:
+            self.drop_body(length)
             self.reply_error(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 f'The request is larger than {MAX_REQUEST_BYTES >> 20} MB '
                 f'(PDF_SIDECAR_MAX_REQUEST_MB).')
             return
         # Wait for a free slot before reading the body, so queued requests hold no memory.
-        with RENDER_SLOTS:
+        if not self.take_slot():
+            if not self.client_gone():
+                self.drop_body(length)
+                self.reply_error(HTTPStatus.SERVICE_UNAVAILABLE, 'Other documents take too long.')
+            return
+        try:
             body = self.rfile.read(length)
-            try:
-                request = parse_request(body)
-            except BadRequest as exc:
-                self.reply_error(HTTPStatus.BAD_REQUEST, str(exc))
+            if len(body) < length:
                 return
-            result = render(request)
-        self.reply(HTTPStatus.OK, json.dumps(result).encode('utf-8'), 'application/json')
+            answer = answer_request(body, self.time_limit(), self.client_gone)
+        finally:
+            RENDER_SLOTS.release()
+        if answer:
+            self.reply(*answer, 'application/json')
+
+    def time_limit(self):
+        try:
+            return max(1.0, float(self.headers.get('X-Time-Limit', DEFAULT_TIME_LIMIT)))
+        except ValueError:
+            return DEFAULT_TIME_LIMIT
+
+    def client_gone(self):
+        poll = select.poll()
+        poll.register(self.connection, select.POLLRDHUP)
+        return bool(poll.poll(0))
+
+    def take_slot(self):
+        """Waits for a free slot, unless the client goes or it takes too long."""
+        end = time.monotonic() + MAX_WAIT
+        while not RENDER_SLOTS.acquire(timeout=LOOK_EVERY):
+            if self.client_gone() or time.monotonic() >= end:
+                return False
+        return True
+
+    def drop_body(self, length):
+        """Without this the client would only see a broken connection and not the answer."""
+        while length > 0:
+            chunk = self.rfile.read(min(length, 1 << 20))
+            if not chunk:
+                return
+            length -= len(chunk)
 
     def reply_error(self, status, text):
         self.reply(status, json.dumps({'error': text}).encode('utf-8'), 'application/json')
 
-    def reply(self, status, body, content_type):
+    def reply(self, status, body, content_type, headers={}):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -453,6 +573,11 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
+
+    def server_bind(self):
+        # The one of HTTPServer looks up the name of the computer, which takes long without DNS.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = 'axiom-pdf', self.server_address[1]
 
 
 def main():

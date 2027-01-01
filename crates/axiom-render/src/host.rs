@@ -352,52 +352,10 @@ impl RenderHost {
             return out;
         }
         match &self.config.sidecar_url {
-            Some(url) => {
-                let t = Instant::now();
-                let (res, failures) = resources
-                    .for_pdf_service(&html.html, html.requested.iter().cloned())
-                    .await;
-                for f in failures {
-                    out.messages
-                        .push(Message::warning("Resource could not be loaded", Some(f)));
-                }
-                out.timings
-                    .insert("resources".into(), t.elapsed().as_secs_f64());
-                // The same report gets the same time, no matter how long it waited for a browser
-                // or whether its HTML was there already.
-                let html_time = html.timings.get("chromium").copied().unwrap_or_default();
-                let remaining = self
-                    .config
-                    .time_limit
-                    .saturating_sub(Duration::from_secs_f64(html_time));
-                let request = sidecar::Request {
-                    html: &html.html,
-                    resources: res,
-                    html_meta: &html.meta,
-                    accessible_pdf: options.accessible,
-                    password: options.password.as_deref(),
-                };
-                let t = Instant::now();
-                match sidecar::render(&self.http, url, &request, remaining).await {
-                    Ok(r) => {
-                        if r.pdf.is_none() && !message::has_errors(&r.messages) {
-                            out.messages.push(Message::error(
-                                "PDF rendering failed",
-                                Some("The PDF service returned no document.".to_string()),
-                            ));
-                        }
-                        out.messages.extend(r.messages);
-                        for (k, v) in r.timings {
-                            out.timings.insert(k, v);
-                        }
-                        out.pdf = r.pdf;
-                    }
-                    Err(e) => out
-                        .messages
-                        .push(Message::error("PDF rendering failed", Some(e))),
-                }
-                out.timings.insert("pdf".into(), t.elapsed().as_secs_f64());
-            }
+            Some(url) => match self.lay_out(url, html, &resources, options, &mut out).await {
+                Ok(pdf) => out.pdf = pdf,
+                Err(message) => out.messages.push(message),
+            },
             None => {
                 out.messages.push(Message::warning(
                     "PDF printed by Chromium (no PDF service)",
@@ -410,6 +368,56 @@ impl RenderHost {
             .insert("total".into(), started.elapsed().as_secs_f64());
         out.messages = message::tidy(std::mem::take(&mut out.messages));
         out
+    }
+
+    /// The PDF stage with the PDF service.
+    async fn lay_out(
+        &self,
+        url: &str,
+        html: Arc<HtmlResult>,
+        resources: &Resources,
+        options: &PdfOptions,
+        out: &mut PdfResult,
+    ) -> Result<Option<Vec<u8>>, Message> {
+        let t = Instant::now();
+        let max_request = sidecar::max_request(&self.http, url).await?;
+        let room = max_request.saturating_sub(html.html.len());
+        let (resources, failures) = resources
+            .for_pdf_service(&html.html, &html.requested, room)
+            .await
+            .ok_or_else(|| sidecar::too_large(max_request))?;
+        for f in failures {
+            out.messages
+                .push(Message::warning("Resource could not be loaded", Some(f)));
+        }
+        out.timings
+            .insert("resources".into(), t.elapsed().as_secs_f64());
+        // The same report gets the same time, no matter how long it waited for a browser or
+        // whether its HTML was there already.
+        let html_time = html.timings.get("chromium").copied().unwrap_or_default();
+        let limit = self
+            .config
+            .time_limit
+            .saturating_sub(Duration::from_secs_f64(html_time));
+        let document = sidecar::Document {
+            html,
+            resources,
+            accessible_pdf: options.accessible,
+            password: options.password.clone(),
+        };
+        let t = Instant::now();
+        let answer = sidecar::render(&self.http, url, document, limit).await;
+        out.timings.insert("pdf".into(), t.elapsed().as_secs_f64());
+        let answer = answer?;
+        if answer.pdf.is_none() && !message::has_errors(&answer.messages) {
+            out.messages.push(Message::error(
+                "PDF rendering failed",
+                Some("The PDF service returned no document.".to_string()),
+            ));
+        }
+        out.messages.extend(answer.messages);
+        out.timings.extend(answer.timings);
+        Ok(answer.pdf)
     }
 
     fn runtime_limit(&self) -> Duration {
@@ -443,10 +451,7 @@ impl RenderHost {
             }
         };
         let Some(_permit) = self.slot().await else {
-            return HtmlResult::failure(Message::error(
-                message::BUSY,
-                Some("It is making other reports. Try again in a moment.".to_string()),
-            ));
+            return HtmlResult::failure(message::busy());
         };
         let waited = started.elapsed();
         let mut browser = match self.take_browser().await {
@@ -1043,7 +1048,10 @@ async fn answer_request(
         return;
     };
     let raw_path = rest.split(['?', '#']).next().unwrap_or("");
-    let path = decode_path(if raw_path.is_empty() { "/" } else { raw_path });
+    let path = match ctx.resources.find(raw_path) {
+        Some(stored) => stored.to_string(),
+        None => decode_path(if raw_path.is_empty() { "/" } else { raw_path }),
+    };
     let b64 = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
     match path.as_str() {
         "/" => fulfill(200, "text/html; charset=utf-8", &b64(SHELL_HTML.as_bytes())),

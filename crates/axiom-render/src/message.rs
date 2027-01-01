@@ -70,8 +70,17 @@ impl Message {
     }
 }
 
-/// Headline when too many other reports are being made. It says nothing about the report.
-pub const BUSY: &str = "The server is busy";
+const BUSY: &str = "The server is busy";
+
+/// Too many other reports are being made. This says nothing about the report.
+pub fn busy() -> Message {
+    let details = "It is making other reports. Try again in a moment.";
+    Message::error(BUSY, details.to_string())
+}
+
+pub fn is_busy(messages: &[Message]) -> bool {
+    messages.iter().any(|m| m.message == BUSY)
+}
 
 /// This many errors and as many other messages of one render are kept. A script in a report can
 /// make any number of them.

@@ -467,6 +467,23 @@ async fn chromium_fallback_prints() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_pdf_service_is_no_riddle_and_no_secret() {
+    let address = "http://127.0.0.1:9";
+    let Some(cfg) = config(Some(address.into())) else {
+        return;
+    };
+    let host = RenderHost::new(cfg);
+    let out = host
+        .render_pdf(&job("<p>x</p>"), no_resources(), &PdfOptions::default())
+        .await;
+    assert!(out.pdf.is_none());
+    let details = out.messages[0].details.as_deref().unwrap_or_default();
+    assert!(details.contains("could not be reached"), "{details}");
+    assert!(details.contains("administrator"), "{details}");
+    assert!(!details.contains("127.0.0.1"), "{details}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pdf_service_renders_and_encrypts() {
     let Ok(url) = std::env::var("PDF_SIDECAR_URL") else {
         eprintln!("skipped: PDF_SIDECAR_URL not set");
