@@ -175,12 +175,25 @@ test('a link to a note is only ever extended', async ({ page }) => {
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
   await api(page, 'POST', `${project(pid)}/notes/${note.id}/shareinfos/`, { expire_date: day(60), permissions_write: false });
   await page.goto(`/projects/${pid}/notes/${note.id}`);
-  await page.getByRole('treeitem', { name: 'Shared' }).hover();
-  await page.getByRole('button', { name: 'Note actions' }).click();
-  await page.getByText('Share…').click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(page.getByText(`until ${day(60)}`)).toBeVisible();
   await page.getByRole('button', { name: 'Extend 14 days' }).click();
   await expect(page.getByText(`until ${day(74)}`)).toBeVisible();
+});
+
+test('the link of a finished project can be closed', async ({ page }) => {
+  await login(page);
+  const pid = await newProject(page, unique('Closed'));
+  const note = await api(page, 'POST', `${project(pid)}/notes/`, { title: 'Shared', text: '' });
+  await api(page, 'POST', `${project(pid)}/notes/${note.id}/shareinfos/`, { expire_date: '2199-01-01', permissions_write: false });
+  await api(page, 'PATCH', `${project(pid)}/readonly/`, { readonly: true });
+  await page.goto(`/projects/${pid}/notes/${note.id}`);
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Extend 14 days' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Revoke' }).click();
+  await expect(dialog.getByText('Revoked')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Reactivate' })).toHaveCount(0);
 });
 
 test('a shared note asks for its password once at a time', async ({ page }) => {

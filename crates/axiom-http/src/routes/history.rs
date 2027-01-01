@@ -138,20 +138,22 @@ pub async fn translation_timeline(
 ) -> ApiResult<Json<Value>> {
     let t = TemplateService::load(&ctx, parse_id(&id)?).await?;
     let tid = parse_id(&tid)?;
-    // Translations deleted since keep their history; only ids of other templates are refused.
-    let known = t.translations.iter().any(|x| x.row.id == tid)
-        || axiom_db::history::latest(
-            &ctx.db.pool,
-            key(HistoryObject::TemplateTranslation, &tid.to_string(), None),
-        )
+    let of = axiom_db::templates::of_translation(&ctx.db.pool, tid)
         .await
-        .map_err(ApiError::from)?
-        .is_some();
+        .map_err(ApiError::from)?;
+    let tid = tid.to_string();
+    let k = key(HistoryObject::TemplateTranslation, &tid, None);
+    // Nobody knows the template of a deleted translation, but it keeps its history.
+    let known = match of {
+        Some(template) => template == t.id(),
+        None => axiom_db::history::latest(&ctx.db.pool, k)
+            .await
+            .map_err(ApiError::from)?
+            .is_some(),
+    };
     if !known {
         return Err(ApiError::not_found().into());
     }
-    let tid = tid.to_string();
-    let k = key(HistoryObject::TemplateTranslation, &tid, None);
     timeline_response(&ctx, &headers, &uri, &q, Timeline::Object(k)).await
 }
 

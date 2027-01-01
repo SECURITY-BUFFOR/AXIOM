@@ -94,6 +94,8 @@ enum UserCmd {
     Create {
         #[arg(long)]
         username: String,
+        /// Other users of this computer can see it in the list of processes, and the shell keeps it.
+        /// Leave it out to be asked.
         #[arg(long, env = "AXIOM_PASSWORD", hide_env_values = true)]
         password: Option<String>,
         #[arg(long)]
@@ -118,6 +120,8 @@ enum UserCmd {
     SetPassword {
         #[arg(long)]
         username: String,
+        /// Other users of this computer can see it in the list of processes, and the shell keeps it.
+        /// Leave it out to be asked.
         #[arg(long, env = "AXIOM_PASSWORD", hide_env_values = true)]
         password: Option<String>,
     },
@@ -331,7 +335,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Restore { input, yes } => {
             if !yes {
                 bail!(
-                    "restoring REPLACES all data of this instance; stop axiom-worker and run again with --yes"
+                    "restoring REPLACES all data of this instance; stop axiom and axiom-worker, and run again with --yes"
                 );
             }
             let key = settings
@@ -539,7 +543,7 @@ async fn backup_command(ctx: &AppContext, output: &std::path::Path) -> anyhow::R
 fn keygen() -> anyhow::Result<()> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let secret_key = axiom_crypto::hash::random_string(64, axiom_crypto::hash::ALPHANUMERIC);
-    let key_id = uuid_v4();
+    let key_id = uuid::Uuid::new_v4();
     let key = b64.encode(axiom_crypto::hash::random_bytes(32));
     let backup_key = axiom_crypto::hash::random_string(48, axiom_crypto::hash::ALPHANUMERIC);
     println!(
@@ -555,18 +559,4 @@ fn keygen() -> anyhow::Result<()> {
     println!("ENCRYPTION_PLAINTEXT_FALLBACK=false");
     println!("BACKUP_KEY={backup_key}");
     Ok(())
-}
-
-fn uuid_v4() -> String {
-    let b = axiom_crypto::hash::random_bytes(16);
-    let h = axiom_crypto::hash::hex(&b);
-    format!(
-        "{}-{}-4{}-{}{}-{}",
-        &h[0..8],
-        &h[8..12],
-        &h[13..16],
-        ["8", "9", "a", "b"][(b[8] & 3) as usize],
-        &h[17..20],
-        &h[20..32]
-    )
 }

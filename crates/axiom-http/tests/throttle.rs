@@ -214,3 +214,24 @@ async fn one_client_cannot_ask_for_any_number_of_new_passwords() {
     assert_eq!(more, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(ask("198.51.100.88", 21).await, StatusCode::OK);
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn right_passwords_do_not_use_up_the_attempts_of_an_account() {
+    let Some(ctx) = behind_a_proxy().await else {
+        return;
+    };
+    let (name, pw) = create_user(&ctx, false).await;
+    // One attempt less than an account has in a quarter of an hour.
+    for address in 0..11 {
+        for _ in 0..9 {
+            let from = format!("192.0.2.{address}");
+            let answer = attempt(&ctx, &from, &name, "wrong").await;
+            assert_eq!(answer, StatusCode::BAD_REQUEST);
+        }
+    }
+    for _ in 0..3 {
+        let answer = attempt(&ctx, "192.0.2.99", &name, &pw).await;
+        assert_eq!(answer, StatusCode::OK);
+    }
+}

@@ -199,6 +199,16 @@ pub async fn clear_main<'e>(exec: impl PgExecutor<'e>, template_id: Uuid) -> DbR
     Ok(())
 }
 
+/// The template a translation belongs to.
+pub async fn of_translation(pool: &PgPool, id: Uuid) -> DbResult<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT template_id FROM template_translations WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
 pub async fn delete_translation<'e>(exec: impl PgExecutor<'e>, id: Uuid) -> DbResult<bool> {
     Ok(
         sqlx::query("DELETE FROM template_translations WHERE id = $1")

@@ -9,7 +9,7 @@
 //!
 //! Modules of the reporting domain (projects, designs, templates, notes, files, history,
 //! collaboration, archiving ([`archiving`]), user groups ([`groups`]), fieldwork
-//! ([`fieldwork`]), …) are added by later tasks.
+//! ([`fieldwork`]), …) follow the same pattern.
 
 pub mod access;
 pub mod apitoken;

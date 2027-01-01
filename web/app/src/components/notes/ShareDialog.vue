@@ -30,9 +30,10 @@
               <v-btn size="small" class="mt-2" color="warning" variant="flat" :disabled="readonly" @click="approve(s)">Approve files</v-btn>
             </v-alert>
           </v-card-text>
-          <v-card-actions v-if="!readonly">
+          <!-- A link of a finished project can still be closed. -->
+          <v-card-actions v-if="!readonly || !s.is_revoked">
             <v-btn size="small" variant="text" @click="update(s, { is_revoked: !s.is_revoked })">{{ s.is_revoked ? 'Reactivate' : 'Revoke' }}</v-btn>
-            <v-btn v-if="!s.is_revoked" size="small" variant="text" @click="update(s, { expire_date: addDays(14, s.expire_date) })">Extend 14 days</v-btn>
+            <v-btn v-if="!readonly && !s.is_revoked" size="small" variant="text" @click="update(s, { expire_date: addDays(14, s.expire_date) })">Extend 14 days</v-btn>
           </v-card-actions>
         </v-card>
 

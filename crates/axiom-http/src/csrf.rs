@@ -104,8 +104,10 @@ pub async fn csrf_middleware(State(ctx): State<AppContext>, req: Request, next: 
             .into_response();
         }
     }
+    // Proxies keep files for everybody, so they come without anybody's token.
+    let for_all = req.uri().path().starts_with("/static/");
     let mut response = next.run(req).await;
-    if cookie.is_none() {
+    if cookie.is_none() && !for_all {
         let token = axiom_crypto::hash::random_string(64, axiom_crypto::hash::ALPHANUMERIC);
         let c = Cookie::build((CSRF_COOKIE, token))
             .path("/")

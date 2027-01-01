@@ -419,6 +419,11 @@ impl ShareService {
         Self::json(ctx, nb, &row).await
     }
 
+    /// Whether a change does nothing but close the link.
+    pub fn only_revokes(input: &Map<String, Value>) -> bool {
+        input.len() == 1 && input.get("is_revoked") == Some(&Value::Bool(true))
+    }
+
     /// Changes expiry, password, permissions, comment or revocation.
     pub async fn update(
         ctx: &AppContext,
@@ -429,11 +434,12 @@ impl ShareService {
         input: &Map<String, Value>,
     ) -> Result<Value, ApiError> {
         let s = Self::load(ctx, nb, note_id, id).await?;
-        // Revoking is always possible; anything else follows the sharing rules.
-        let only_revoke = input.keys().all(|k| k == "is_revoked")
-            && input.get("is_revoked") == Some(&Value::Bool(true));
-        if !only_revoke {
+        // Revoking is possible in finished projects and when sharing is switched off; anything
+        // else follows the sharing rules.
+        if !Self::only_revokes(input) {
             Self::check_sharing_allowed(ctx, caller, nb)?;
+        } else if nb.project().is_some() {
+            caller.require_guest_rule(ctx, GuestRule::EditProjects)?;
         }
         let old_password = s
             .password

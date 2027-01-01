@@ -1,6 +1,7 @@
 //! Project fieldwork (`/api/v1/pentestprojects/{id}/fieldwork/…`): working files in folders.
 
 use axiom_core::fieldwork::{FieldworkService, Target};
+use axiom_core::projects::ProjectService;
 use axiom_core::{ApiError, AppContext};
 use axum::Json;
 use axum::extract::{Multipart, Path, State};
@@ -70,6 +71,7 @@ pub async fn upload(
     mp: Multipart,
 ) -> ApiResult<Response> {
     let pid = parse_id(&id)?;
+    ProjectService::get_writable(&ctx, &auth.caller(), pid).await?;
     let (upload, fields) = read_upload(mp).await?;
     let parent = folder_id(fields.get("parent").map(String::as_str))?;
     let name = upload

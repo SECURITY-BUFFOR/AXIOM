@@ -26,7 +26,7 @@ pub const LOGIN: Limit = Limit {
     window: Duration::from_secs(15 * 60),
 };
 
-/// Password logins per username from all addresses together: bounds guessing spread over many
+/// Wrong passwords per username from all addresses together: bounds guessing spread over many
 /// addresses. Each address adds at most [`LOGIN`]`.max` attempts to it.
 pub const LOGIN_ACCOUNT: Limit = Limit {
     scope: "login-account",

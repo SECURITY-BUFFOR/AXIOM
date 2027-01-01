@@ -4,8 +4,11 @@
 //! notes, comments, fieldwork and every file.
 
 use axiom_core::audit::{self, Event};
+use axiom_core::designs::DesignService;
 use axiom_core::import_export::{self, ImportOptions};
 use axiom_core::projects::ProjectService;
+use axiom_core::templates::TemplateService;
+use axiom_core::users::GuestRule;
 use axiom_core::{ApiError, AppContext};
 use axum::body::Bytes;
 use axum::extract::{Multipart, Path, State};
@@ -151,8 +154,9 @@ pub async fn design_import(
     headers: HeaderMap,
     mp: Multipart,
 ) -> ApiResult<Response> {
-    let (upload, fields) = read_upload(mp).await?;
     let caller = auth.caller();
+    DesignService::check_scope(&ctx, &caller, "private")?;
+    let (upload, fields) = read_upload(mp).await?;
     let designs = import_export::designs::import(
         &ctx,
         &caller,
@@ -207,6 +211,7 @@ pub async fn template_import(
     headers: HeaderMap,
     mp: Multipart,
 ) -> ApiResult<Response> {
+    TemplateService::require_editor(&auth.caller())?;
     let (upload, fields) = read_upload(mp).await?;
     let templates = import_export::templates::import(
         &ctx,
@@ -263,6 +268,8 @@ pub async fn project_import(
     headers: HeaderMap,
     mp: Multipart,
 ) -> ApiResult<Response> {
+    auth.caller()
+        .require_guest_rule(&ctx, GuestRule::ImportProjects)?;
     let (upload, fields) = read_upload(mp).await?;
     let projects = import_export::projects::import(
         &ctx,

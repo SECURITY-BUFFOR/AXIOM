@@ -174,6 +174,7 @@ pub async fn with_password(
     };
     throttle::clear(ctx, &throttle::LOGIN, &per_client).await;
     throttle::give_back(ctx, &throttle::LOGIN_CLIENT, &network).await;
+    throttle::give_back(ctx, &throttle::LOGIN_ACCOUNT, &per_account).await;
     if check.needs_rehash {
         let old = stored.as_deref().unwrap_or_default();
         let new = crate::password::hash_async(password.to_string()).await?;

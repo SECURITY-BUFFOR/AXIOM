@@ -259,3 +259,37 @@ async fn comments_move_with_their_field() {
         ["sections.second.data.scope", "sections.first.data.title"]
     );
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_translation_has_its_history_under_its_own_template() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut admin = admin_mode(&ctx).await;
+    let mut templates = Vec::new();
+    for title in ["Weak password", "Old software"] {
+        let translation = |main: bool, language: &str| json!({"is_main": main, "language": language, "data": {"title": title}});
+        let new =
+            json!({"translations": [translation(true, "en-US"), translation(false, "de-DE")]});
+        let (s, template) = admin.post("/api/v1/findingtemplates/", new).await;
+        assert_eq!(s, StatusCode::CREATED, "{template}");
+        templates.push(template);
+    }
+    let path = |template: &Value, translation: &Value| {
+        let (id, tid) = (text(&template["id"]), text(&translation["id"]));
+        format!("/api/v1/findingtemplates/{id}/translations/{tid}/history-timeline/")
+    };
+    let (own, other) = (&templates[0], &templates[1]);
+    let german = &own["translations"][1];
+    assert_eq!(admin.get(&path(own, german)).await.0, StatusCode::OK);
+    assert_eq!(
+        admin.get(&path(other, german)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // It keeps its history when it is deleted.
+    let base = format!("/api/v1/findingtemplates/{}/", text(&own["id"]));
+    let only = json!({"translations": [own["translations"][0]]});
+    assert_eq!(admin.patch(&base, only).await.0, StatusCode::OK);
+    assert_eq!(admin.get(&path(own, german)).await.0, StatusCode::OK);
+}

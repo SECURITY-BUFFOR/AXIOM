@@ -227,7 +227,7 @@ impl TemplateService {
         Ok(out)
     }
 
-    fn require_editor(caller: &Caller) -> Result<(), ApiError> {
+    pub fn require_editor(caller: &Caller) -> Result<(), ApiError> {
         if caller.is_template_editor() {
             Ok(())
         } else {

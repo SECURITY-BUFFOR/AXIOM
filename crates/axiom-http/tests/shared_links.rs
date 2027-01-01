@@ -264,3 +264,36 @@ async fn visitors_do_not_learn_ids_of_members() {
     .await;
     assert!(!event.to_string().contains(&me), "{event}");
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_link_is_closed_also_when_the_project_is_finished() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut shared = Shared::new(&ctx, "Found it", json!({})).await;
+    let finish = format!("/api/v1/pentestprojects/{}/readonly/", shared.project);
+    let (s, _) = shared.admin.patch(&finish, json!({"readonly": true})).await;
+    assert_eq!(s, StatusCode::OK);
+    let public = format!("/api/public/shareinfos/{}/", shared.link);
+    let mut visitor = Client::new(ctx.clone());
+    assert_eq!(visitor.get(&public).await.0, StatusCode::OK);
+
+    let link = format!(
+        "{}{}/shareinfos/{}/",
+        shared.notes, shared.note, shared.link
+    );
+    let longer = json!({"is_revoked": true, "expire_date": "2199-02-02"});
+    for more in [longer, json!({"is_revoked": false}), json!({})] {
+        let (s, answer) = shared.admin.patch(&link, more).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{answer}");
+    }
+    let (name, password) = create_user(&ctx, false).await;
+    let mut stranger = login(&ctx, &name, &password).await;
+    let revoke = json!({"is_revoked": true});
+    let (s, _) = stranger.patch(&link, revoke.clone()).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, answer) = shared.admin.patch(&link, revoke).await;
+    assert_eq!(s, StatusCode::OK, "{answer}");
+    assert_eq!(visitor.get(&public).await.0, StatusCode::NOT_FOUND);
+}

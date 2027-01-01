@@ -13,9 +13,7 @@ use serde_json::{Value, json};
 
 use crate::{ApiError, AppContext};
 
-/// `(id, interval in seconds)`. Later tasks add their maintenance jobs here (search index,
-/// stale locks, collaboration events, history thinning, unreferenced files, archive restores,
-/// automatic archiving and deletion, backup reminder) together with a branch in [`run_task`].
+/// `(id, interval in seconds)`. Each has a branch in [`run_task`].
 pub const PERIODIC_TASKS: &[(&str, i64)] = &[
     ("clear_sessions", 3600),
     ("cleanup_notifications", 86_400),
@@ -189,7 +187,7 @@ pub async fn run_now(ctx: &AppContext, id: &str) -> Result<(), ApiError> {
 
 // ---- job queue ----
 
-/// Queue a job (`{"type": "periodic", "id": …}`; later tasks add job types to [`run_job`]).
+/// Queue a job (`{"type": "periodic", "id": …}`, see [`run_job`]).
 /// Without Redis, or when no `axiom worker` is alive to read the queue, the job runs right away
 /// in the background of this process.
 pub async fn enqueue(ctx: &AppContext, job: Value) -> Result<(), ApiError> {

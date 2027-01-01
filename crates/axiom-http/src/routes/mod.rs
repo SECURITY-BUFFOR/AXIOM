@@ -5,9 +5,6 @@
 //! call per path, with the handler written as `module::function`: `openapi.rs` reads this
 //! file to describe the API, so routes registered elsewhere do not appear in the OpenAPI
 //! description.
-//!
-//! Areas of the reporting domain are added by later tasks in the placeholder functions at
-//! the end of this file (keep their handlers in their own modules).
 
 pub mod archiving;
 pub mod auth;
@@ -37,6 +34,8 @@ use axiom_core::AppContext;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, patch, post};
+use tower::Layer as _;
+use tower_http::compression::CompressionLayer;
 use tower_http::services::ServeDir;
 
 /// Every route of the application (state supplied by the caller).
@@ -56,7 +55,11 @@ pub fn router(ctx: AppContext) -> Router<AppContext> {
         .merge(collaboration_routes())
         .merge(misc_routes())
         .merge(render_routes())
-        .nest_service("/static", ServeDir::new(static_dir))
+        // Only these files: the size of a compressed answer tells about the secrets in it.
+        .nest_service(
+            "/static",
+            CompressionLayer::new().layer(ServeDir::new(static_dir)),
+        )
         .fallback(spa::fallback)
         .method_not_allowed_fallback(spa::method_not_allowed)
 }
@@ -259,8 +262,6 @@ fn utility_routes() -> Router<AppContext> {
             post(utils::periodictask_run),
         )
 }
-
-// ---- placeholders for later tasks ----
 
 /// Uploads up to the size limit of stored files (plus room for the multipart framing).
 fn upload_limit() -> DefaultBodyLimit {

@@ -69,7 +69,9 @@ async fn update_impl(
     sid: &str,
     body: Value,
 ) -> ApiResult<Json<Value>> {
-    let nb = notebook(ctx, auth, nb, true).await?;
+    let change = object(body)?;
+    // A link can also be closed when nothing else may change any more.
+    let nb = notebook(ctx, auth, nb, !ShareService::only_revokes(&change)).await?;
     Ok(Json(
         ShareService::update(
             ctx,
@@ -77,7 +79,7 @@ async fn update_impl(
             &nb,
             parse_id(nid)?,
             parse_id(sid)?,
-            &object(body)?,
+            &change,
         )
         .await?,
     ))

@@ -210,7 +210,7 @@ pub fn file_response(file: &axiom_core::files::StoredFile, data: Vec<u8>) -> Res
                 header::CONTENT_DISPOSITION,
                 format!("{disposition}; filename*=UTF-8''{encoded}"),
             ),
-            (header::CACHE_CONTROL, "private, max-age=0".to_string()),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
             (header::CONTENT_SECURITY_POLICY, USER_FILE_CSP.to_string()),
         ],
         data,

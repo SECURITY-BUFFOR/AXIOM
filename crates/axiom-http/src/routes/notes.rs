@@ -2,6 +2,7 @@
 //! (`/api/v1/pentestusers/{uid}/notes/…`, only for their owner) with their images and files,
 //! notes export/import (`notes/v1`) and importing notes as default notes of a design.
 
+use axiom_core::designs::DesignService;
 use axiom_core::files::{self, FileKind};
 use axiom_core::notes::{Actor, NoteService, Notebook};
 use axiom_core::{ApiError, AppContext, notes_io};
@@ -651,8 +652,9 @@ pub async fn design_import_notes(
     Path(id): Path<String>,
     mp: Multipart,
 ) -> ApiResult<Response> {
+    let (caller, id) = (auth.caller(), parse_id(&id)?);
+    DesignService::get_writable(&ctx, &caller, id).await?;
     let (upload, _) = read_upload(mp).await?;
-    let notes =
-        notes_io::import_into_design(&ctx, &auth.caller(), parse_id(&id)?, upload.data).await?;
+    let notes = notes_io::import_into_design(&ctx, &caller, id, upload.data).await?;
     Ok(created(json!(notes)))
 }

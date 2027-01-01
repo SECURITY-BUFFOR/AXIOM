@@ -1,6 +1,7 @@
 //! OpenAPI 3.1 description of the REST API, derived from the route table in `routes/mod.rs`
 //! (paths, methods, path parameters, handler names), and a self-contained HTML overview.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use axum::Json;
@@ -61,8 +62,53 @@ fn parse() -> Vec<Route> {
     out
 }
 
+/// Answers everybody, without signing in.
+fn is_public(path: &str) -> bool {
+    path.starts_with("/api/public")
+        || path.starts_with("/api/v1/auth/")
+        || ["/api/v1", "/api/v1/utils", "/api/v1/utils/healthcheck"].contains(&path)
+}
+
+/// How a route can be reached, as OpenAPI says it. Nothing for public routes.
+fn security(path: &str) -> Option<Value> {
+    if is_public(path) {
+        return None;
+    }
+    let mut ways = vec![json!({"session": []})];
+    if !needs_browser(path) {
+        ways.push(json!({"apiToken": []}));
+    }
+    Some(Value::Array(ways))
+}
+
+/// What an API token does not open: everything that decides who can sign in.
+fn needs_browser(path: &str) -> bool {
+    let of_user = path.strip_prefix("/api/v1/pentestusers/{uid}/");
+    of_user.is_some_and(|p| p.starts_with("apitokens") || p.starts_with("mfa"))
+        || path.starts_with("/api/v1/pentestusers/self/admin/")
+        || path == "/api/v1/pentestusers/self/change-password"
+}
+
+fn responses(path: &str, public: bool) -> Value {
+    if path.starts_with("/api/ws/") {
+        return json!({"101": {"description": "A websocket"}, "4XX": {"description": "Refused"}});
+    }
+    let mut all = json!({
+        "2XX": {"description": "Success"},
+        "400": {"description": "Validation error ({detail} or field errors)"},
+        "403": {"description": "Permission denied"},
+        "404": {"description": "Not found"},
+        "default": {"description": "Another error ({detail, code})"},
+    });
+    if !public {
+        all["401"] = json!({"description": "Not signed in"});
+    }
+    all
+}
+
 fn spec() -> Value {
     let mut paths = Map::new();
+    let mut ids = HashSet::new();
     for r in parse() {
         let params: Vec<Value> = r
             .path
@@ -76,19 +122,27 @@ fn spec() -> Value {
         let path = format!("{}/", r.path.replace("{*", "{"));
         let entry = paths.entry(path).or_insert_with(|| json!({}));
         for (method, handler) in &r.ops {
-            let (tag, op) = handler
-                .split_once("::")
+            let (module, op) = handler
+                .rsplit_once("::")
                 .unwrap_or(("api", handler.as_str()));
-            let public = r.path.starts_with("/api/public/");
+            let tag = module.rsplit("::").next().unwrap_or(module);
+            let security = security(&r.path);
+            // Some handlers answer under more than one address.
+            let mut id = format!("{tag}_{op}_{method}");
+            let mut n = 1;
+            while !ids.insert(id.clone()) {
+                n += 1;
+                id = format!("{tag}_{op}_{method}_{n}");
+            }
             let mut o = json!({
-                "operationId": format!("{tag}_{op}_{method}"),
+                "operationId": id,
                 "summary": op.replace('_', " "),
                 "tags": [tag],
                 "parameters": params,
-                "responses": {"200": {"description": "Success"}, "400": {"description": "Validation error ({detail} or field errors)"}, "403": {"description": "Permission denied"}, "404": {"description": "Not found"}},
+                "responses": responses(&r.path, security.is_none()),
             });
-            if !public {
-                o["security"] = json!([{"session": []}, {"apiToken": []}]);
+            if let Some(security) = security {
+                o["security"] = security;
             }
             entry[method] = o;
         }
@@ -154,7 +208,6 @@ mod tests {
     fn describes_the_routes() {
         let s = super::spec();
         let paths = s["paths"].as_object().unwrap();
-        // Foundation, designs, templates and projects; later tasks raise this as they add theirs.
         assert!(paths.len() >= 200, "{}", paths.len());
         assert!(paths["/api/v1/utils/cwes/"]["get"].is_object());
         assert!(paths["/api/v1/pentestprojects/import/"]["post"].is_object());
