@@ -274,6 +274,10 @@ pub(crate) fn apply_body(
         merged.remove("finding_field_order");
         let fields =
             axiom_fields::parse_and_validate(&Value::Object(merged)).map_err(definition_error)?;
+        let before = DesignFields::from_design_json(&Value::Object(body.clone())).ok();
+        fields
+            .check_new_ids(before.as_ref())
+            .map_err(definition_error)?;
         fields.write_into(body);
     }
     Ok(())
@@ -700,5 +704,46 @@ mod tests {
             .find(|f| f["id"] == "custom_note")
             .unwrap();
         assert_eq!(custom["origin"], "custom");
+    }
+
+    #[test]
+    fn ids_that_reports_use_themselves_are_refused_for_new_fields() {
+        let stored = design_defaults::default_body();
+        let with = |key: &str, body: &Map<String, Value>, id: &str| {
+            let field = json!({"id": id, "type": "string", "label": "New"});
+            let mut value = body[key].clone();
+            match key {
+                "finding_fields" => value.as_array_mut().unwrap().push(field),
+                _ => value[0]["fields"].as_array_mut().unwrap().push(field),
+            }
+            Map::from_iter([(key.to_string(), value)])
+        };
+        for (key, id) in [
+            ("report_sections", "tags"),
+            ("report_sections", "language"),
+            ("report_sections", "findings"),
+            ("finding_fields", "order"),
+            ("finding_fields", "created"),
+        ] {
+            let err = apply_body(&mut stored.clone(), &with(key, &stored, id)).unwrap_err();
+            let message = err.body[key][0].as_str().unwrap_or_default().to_string();
+            assert!(message.contains(&format!("\"{id}\"")), "{}", err.body);
+            assert!(message.contains(".id: "), "{}", err.body);
+        }
+
+        // The value of a finding field "tags" is in the report.
+        apply_body(
+            &mut stored.clone(),
+            &with("finding_fields", &stored, "tags"),
+        )
+        .unwrap();
+        // A design that has such a field already can still be changed.
+        let mut old = stored.clone();
+        old.insert(
+            "finding_fields".into(),
+            with("finding_fields", &stored, "order")["finding_fields"].clone(),
+        );
+        let input = with("finding_fields", &old, "another");
+        apply_body(&mut old, &input).unwrap();
     }
 }
