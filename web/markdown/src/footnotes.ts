@@ -125,12 +125,14 @@ function isCall(token: Token | undefined): boolean {
 }
 
 /** Footnote text: a lone paragraph is rendered without its `<p>`. */
-function renderBlocks(blocks: Token[], options: Options, env: Env, self: Renderer, unwrap: boolean): string {
-  if (unwrap && blocks.length === 3 && blocks[0].type === 'paragraph_open' && blocks[1].type === 'inline') {
+function renderBlocks(blocks: Token[], options: Options, env: Env, self: Renderer): string {
+  if (blocks.length === 3 && blocks[0].type === 'paragraph_open' && blocks[1].type === 'inline') {
     return self.renderInline(blocks[1].children ?? [], options, env);
   }
-  // Line breaks between block tags would show up as line breaks in the footnote area.
-  return self.render(blocks, options, env).trim().replace(/>\n+</g, '><');
+  // Line breaks between block tags would show up as line breaks in the footnote area. Those in
+  // code belong to the text.
+  const parts = self.render(blocks, options, env).trim().split(/(?=<pre)|(?<=<\/pre>)/);
+  return parts.map((part) => (part.startsWith('<pre') ? part : part.replace(/(?<=^|>)\n+(?=<|$)/g, ''))).join('');
 }
 
 /** Renders footnote text; soft line breaks inside it come out as spaces. */
@@ -154,7 +156,7 @@ function renderCall(tokens: Token[], idx: number, options: Options, env: Env, se
     if (label === null) body = asFootnoteText(state, () => self.renderInline(token.children ?? [], options, env));
     else if (!state.expanding.has(label)) {
       state.expanding.add(label);
-      body = asFootnoteText(state, () => renderBlocks(state.footnoteDefs.get(label) ?? [], options, env, self, true));
+      body = asFootnoteText(state, () => renderBlocks(state.footnoteDefs.get(label) ?? [], options, env, self));
       state.expanding.delete(label);
     }
     return `${separator ? '<span class="footnote-call-separator"></span>' : ''}<footnote>${body}</footnote>`;
@@ -177,7 +179,7 @@ function renderList(_tokens: Token[], _idx: number, options: Options, env: Env, 
   for (let i = 0; i < state.previewNotes.length; i++) {
     const note = state.previewNotes[i];
     const body = asFootnoteText(state, () =>
-      note.inline ? self.renderInline(note.inline, options, env) : renderBlocks(note.blocks ?? [], options, env, self, true),
+      note.inline ? self.renderInline(note.inline, options, env) : renderBlocks(note.blocks ?? [], options, env, self),
     );
     items.push(`<li>${body}</li>`);
   }

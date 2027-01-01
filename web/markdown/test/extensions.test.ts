@@ -67,6 +67,15 @@ describe('2. footnotes', () => {
     expect(html).toBe('<p>X<footnote><p>First.</p><p>Second.</p></footnote></p>\n<p>After</p>\n');
   });
 
+  it('keeps the lines of code in a footnote', () => {
+    const json = ['{"a": "b",', '"c": "d"}', '', '"e"'].join('\n');
+    const code = (text: string) => /<pre[\s\S]*<\/pre>/.exec(text)?.[0];
+    const block = '```json\n' + json + '\n```';
+    const src = 'A[^a]\n\n[^a]: See\n\n' + block.replace(/^(?=.)/gm, '    ');
+    expect(code(render(src))).toBe(code(render(block)));
+    expect(code(preview(src))).toBe(code(preview(block)));
+  });
+
   it('emits soft line breaks inside footnote text as spaces', () => {
     const src = 'A[^a] b^[one\ntwo]\nnext line\n\n[^a]: first\n    second';
     expect(render(src)).toBe('<p>A<footnote>first second</footnote> b<footnote>one two</footnote>\nnext line</p>\n');
