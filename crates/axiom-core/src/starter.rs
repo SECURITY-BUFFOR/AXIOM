@@ -50,14 +50,14 @@ pub fn design_json() -> Value {
 }
 
 /// The archive for the import of a design with the files of the starter design.
-pub fn archive(design: &Value) -> Result<Vec<u8>, ApiError> {
-    let id = archive_id(design);
-    let mut w = ArchiveWriter::default();
-    w.add_json(id, design);
+pub async fn archive(design: Value) -> Result<Vec<u8>, ApiError> {
+    let id = archive_id(&design);
+    let mut w = ArchiveWriter::start();
+    w.add_json(id, design).await;
     for (name, data) in ASSETS {
-        w.add_file(&format!("{id}-assets/{name}"), data);
+        w.add_file(&format!("{id}-assets/{name}"), *data).await;
     }
-    w.finish()
+    w.finish().await
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -91,13 +91,13 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
     let opts = ImportOptions::default();
 
     let design = design_json();
-    let name = design["name"].as_str().unwrap_or_default();
+    let name = design["name"].clone();
     let have_design = axiom_db::designs::list_global(&ctx.db.pool)
         .await?
         .iter()
-        .any(|d| d.name == name);
+        .any(|d| name == d.name.as_str());
     if !have_design {
-        let archive = archive(&design)?;
+        let archive = archive(design).await?;
         out.designs = import_export::designs::import(ctx, &caller, archive, Some("global"), &opts)
             .await?
             .len();
@@ -110,7 +110,7 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
         .filter_map(|t| starter_key(&t.tags).map(str::to_string))
         .collect();
     let all: Vec<Value> = serde_json::from_str(TEMPLATES).expect("valid starter templates");
-    let mut w = ArchiveWriter::default();
+    let mut w = ArchiveWriter::start();
     let mut n = 0;
     for t in all {
         let tags: Vec<String> = t["tags"]
@@ -123,11 +123,11 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
         if starter_key(&tags).is_some_and(|k| have.iter().any(|h| h == k)) {
             continue;
         }
-        w.add_json(archive_id(&t), &t);
+        w.add_json(archive_id(&t), t).await;
         n += 1;
     }
     if n > 0 {
-        out.templates = import_export::templates::import(ctx, &caller, w.finish()?, &opts)
+        out.templates = import_export::templates::import(ctx, &caller, w.finish().await?, &opts)
             .await?
             .len();
     }

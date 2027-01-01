@@ -50,13 +50,13 @@ pub(crate) async fn design_object(
 
 /// Exports designs the caller can see (404 for any other id).
 pub async fn export(ctx: &AppContext, caller: &Caller, ids: &[Uuid]) -> Result<Vec<u8>, ApiError> {
-    let mut w = ArchiveWriter::default();
+    let mut w = ArchiveWriter::start();
     for id in ids {
         let d = DesignService::get_readable(ctx, caller, *id).await?;
         let obj = design_object(ctx, &mut w, &d).await?;
-        w.add_json(d.id(), &obj);
+        w.add_json(d.id(), obj).await;
     }
-    w.finish()
+    w.finish().await
 }
 
 /// A design read from an archive, checked and ready to be stored.

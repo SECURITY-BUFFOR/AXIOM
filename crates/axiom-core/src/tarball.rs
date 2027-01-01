@@ -7,9 +7,12 @@
 //! is a validation error and nothing has been written yet when it is reported.
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 
+use chrono::{DateTime, Utc};
 use serde_json::Value;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::ApiError;
@@ -207,54 +210,92 @@ fn read(data: &[u8], limits: &Limits) -> Result<Archive, ApiError> {
     Ok(out)
 }
 
-/// Writes an archive.
-pub struct ArchiveWriter {
-    builder: tar::Builder<flate2::write::GzEncoder<Vec<u8>>>,
-    error: Option<std::io::Error>,
+/// What an archive has at a path.
+enum Content {
+    File(Vec<u8>),
+    Json(Value),
+    Folder,
 }
 
-impl Default for ArchiveWriter {
-    fn default() -> Self {
-        let enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        let mut builder = tar::Builder::new(enc);
-        builder.mode(tar::HeaderMode::Deterministic);
-        ArchiveWriter {
-            builder,
-            error: None,
-        }
-    }
+struct Entry {
+    path: String,
+    modified: DateTime<Utc>,
+    content: Content,
+}
+
+/// Writes an archive. A thread of its own packs what comes, so that other requests go on.
+pub struct ArchiveWriter {
+    entries: mpsc::Sender<Entry>,
+    packing: JoinHandle<io::Result<Vec<u8>>>,
 }
 
 impl ArchiveWriter {
+    pub fn start() -> Self {
+        // One that waits: files are read as fast as they are packed.
+        let (entries, receive) = mpsc::channel(1);
+        ArchiveWriter {
+            entries,
+            packing: tokio::task::spawn_blocking(move || pack(receive)),
+        }
+    }
+
+    async fn add(&mut self, path: String, modified: DateTime<Utc>, content: Content) {
+        let entry = Entry {
+            path,
+            modified,
+            content,
+        };
+        // When the packing has failed, `finish` says why.
+        let _ = self.entries.send(entry).await;
+    }
+
     /// Adds a file at `path` (`<name>` or `<dir>/<name>`).
-    pub fn add_file(&mut self, path: &str, data: &[u8]) {
-        if self.error.is_some() {
-            return;
-        }
-        let mut header = tar::Header::new_gnu();
-        header.set_size(data.len() as u64);
-        header.set_mode(0o644);
-        header.set_entry_type(tar::EntryType::Regular);
-        header.set_mtime(chrono::Utc::now().timestamp().max(0) as u64);
-        if let Err(e) = self.builder.append_data(&mut header, path, data) {
-            self.error = Some(e);
-        }
+    pub async fn add_file(&mut self, path: &str, data: impl Into<Vec<u8>>) {
+        let content = Content::File(data.into());
+        self.add(path.to_string(), Utc::now(), content).await;
+    }
+
+    /// Adds something that says when it was changed; without `data` a folder.
+    pub async fn add_dated(&mut self, path: String, changed: DateTime<Utc>, data: Option<Vec<u8>>) {
+        let content = data.map_or(Content::Folder, Content::File);
+        self.add(path, changed, content).await;
     }
 
     /// Adds `<id>.json`.
-    pub fn add_json(&mut self, id: Uuid, v: &Value) {
-        let data = serde_json::to_vec_pretty(v).unwrap_or_default();
-        self.add_file(&format!("{id}.json"), &data);
+    pub async fn add_json(&mut self, id: Uuid, v: Value) {
+        self.add(format!("{id}.json"), Utc::now(), Content::Json(v))
+            .await;
     }
 
-    pub fn finish(self) -> Result<Vec<u8>, ApiError> {
-        if let Some(e) = self.error {
-            return Err(ApiError::internal(e));
-        }
-        let mut enc = self.builder.into_inner().map_err(ApiError::internal)?;
-        enc.flush().map_err(ApiError::internal)?;
-        enc.finish().map_err(ApiError::internal)
+    pub async fn finish(self) -> Result<Vec<u8>, ApiError> {
+        drop(self.entries);
+        let packed = self.packing.await.map_err(ApiError::internal)?;
+        packed.map_err(ApiError::internal)
     }
+}
+
+fn pack(mut entries: mpsc::Receiver<Entry>) -> io::Result<Vec<u8>> {
+    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut tar = tar::Builder::new(gz);
+    while let Some(entry) = entries.blocking_recv() {
+        let mut header = tar::Header::new_gnu();
+        header.set_mtime(entry.modified.timestamp().max(0) as u64);
+        header.set_mode(0o644);
+        let data = match entry.content {
+            Content::File(data) => data,
+            Content::Json(v) => serde_json::to_vec_pretty(&v)?,
+            Content::Folder => {
+                header.set_entry_type(tar::EntryType::Directory);
+                header.set_mode(0o755);
+                Vec::new()
+            }
+        };
+        header.set_size(data.len() as u64);
+        tar.append_data(&mut header, entry.path, data.as_slice())?;
+    }
+    let mut gz = tar.into_inner()?;
+    gz.flush()?;
+    gz.finish()
 }
 
 #[cfg(test)]
@@ -262,25 +303,45 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn round_trip() {
+    #[tokio::test]
+    async fn round_trip() {
         let id = Uuid::new_v4();
-        let mut w = ArchiveWriter::default();
-        w.add_json(id, &json!({"format": "notes/v1"}));
-        w.add_file(&format!("{id}-images/a.png"), b"png");
-        let data = w.finish().unwrap();
+        let mut w = ArchiveWriter::start();
+        w.add_json(id, json!({"format": "notes/v1"})).await;
+        w.add_file(&format!("{id}-images/a.png"), b"png").await;
+        let data = w.finish().await.unwrap();
         let a = read(&data, &Limits::default()).unwrap();
         assert_eq!(a.objects[0].0, id.to_string());
         assert_eq!(a.files_of(&id.to_string(), "images")["a.png"], b"png");
     }
 
-    #[test]
-    fn refuses_garbage_and_limits() {
+    #[tokio::test]
+    async fn others_go_on_while_an_archive_is_packed() {
+        let noise = |n: u32| n.wrapping_mul(2_654_435_761).to_le_bytes();
+        let noise: Vec<u8> = (0..1_000_000).flat_map(noise).collect();
+        let packed = async {
+            let mut w = ArchiveWriter::start();
+            w.add_file("a/noise.bin", noise).await;
+            w.finish().await.unwrap()
+        };
+        let mut turns = 0;
+        let others = async {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                turns += 1;
+            }
+        };
+        tokio::select! { _ = packed => {}, () = others => {} }
+        assert!(turns > 3, "{turns}");
+    }
+
+    #[tokio::test]
+    async fn refuses_garbage_and_limits() {
         assert!(read(b"not an archive", &Limits::default()).is_err());
-        let mut w = ArchiveWriter::default();
-        w.add_json(Uuid::new_v4(), &json!({}));
-        w.add_file("x/y.bin", &[0; 100]);
-        let data = w.finish().unwrap();
+        let mut w = ArchiveWriter::start();
+        w.add_json(Uuid::new_v4(), json!({})).await;
+        w.add_file("x/y.bin", &[0; 100]).await;
+        let data = w.finish().await.unwrap();
         let tight = Limits {
             max_total_bytes: 50,
             ..Limits::default()

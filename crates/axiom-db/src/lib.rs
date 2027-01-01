@@ -119,7 +119,8 @@ impl Db {
     /// starting; the first query waits for it (up to the acquire timeout).
     pub async fn connect(url: &str, max_connections: u32) -> DbResult<Self> {
         let pool = PgPoolOptions::new()
-            .max_connections(max_connections.max(1))
+            // Who archives a project holds one all the time, and needs two to change it.
+            .max_connections(max_connections.max(3))
             .acquire_timeout(Duration::from_secs(30))
             .connect_lazy(url)?;
         Ok(Self { pool })

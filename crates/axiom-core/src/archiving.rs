@@ -35,6 +35,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -58,6 +59,10 @@ const ARCHIVE_KEY_ID: &str = "archive";
 
 const NOT_GENUINE: &str = "This is not the decrypted key part of this archive. Paste the complete \
      decrypted text of the message for this key part.";
+
+/// Archiving and restoring keep a connection to the database all the time, and the whole project
+/// in memory.
+static ONE_AT_A_TIME: Semaphore = Semaphore::const_new(1);
 
 fn threshold(ctx: &AppContext) -> usize {
     ctx.config
@@ -227,7 +232,8 @@ async fn archive_project(
     p: &Project,
     candidates: Vec<Candidate>,
 ) -> Result<ArchiveRow, ApiError> {
-    // One archiving run per project at a time; the project must still exist once it holds.
+    let _turn = ONE_AT_A_TIME.acquire().await.map_err(ApiError::internal)?;
+    // No other server archives it at the same time; the project must still exist once it holds.
     let mut lock = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
     if !axiom_db::archive::try_lock_project(&mut lock, p.id()).await? {
         return Err(ApiError::conflict("The project is being archived already."));
@@ -298,11 +304,11 @@ async fn archive_locked(
     }
 
     // Export with everything, encrypted with a key that exists only as shares afterwards.
-    let mut writer = ArchiveWriter::default();
+    let mut writer = ArchiveWriter::start();
     let object =
         import_export::projects::project_object(ctx, &mut writer, p, Scope::Archive).await?;
-    writer.add_json(p.id(), &object);
-    let export = Zeroizing::new(writer.finish()?);
+    writer.add_json(p.id(), object).await;
+    let export = Zeroizing::new(writer.finish().await?);
     let key = EncryptionKey::generate(ARCHIVE_KEY_ID);
     let sealed =
         axiom_crypto::container::encrypt_with_key(&key, &export).map_err(ApiError::internal)?;
@@ -649,6 +655,7 @@ pub async fn release(
         parse_released(data, id, &part).ok_or_else(|| ApiError::field("data", NOT_GENUINE))?;
     let sealed = ctx.cipher.enc_bytes(&share)?;
 
+    let _turn = ONE_AT_A_TIME.acquire().await.map_err(ApiError::internal)?;
     // Serialise releases of one archive: the row stays locked until the restore is done.
     let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
     let row = axiom_db::archive::lock(&mut tx, id)

@@ -6,7 +6,6 @@
 //! right to change project content (not finished, guest rules), as for other content.
 
 use std::collections::HashMap;
-use std::io::Write;
 
 use axiom_db::fieldwork::{FieldworkRow, NewItem};
 use axiom_storage::Storage;
@@ -17,6 +16,7 @@ use crate::access::Caller;
 use crate::files::MAX_UPLOAD_BYTES;
 use crate::lookup::{Purpose, digests};
 use crate::projects::{Project, ProjectService};
+use crate::tarball::ArchiveWriter;
 use crate::users::User;
 use crate::{ApiError, AppContext};
 
@@ -419,39 +419,22 @@ impl FieldworkService {
             parts.reverse();
             parts.join("/")
         };
-        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        let mut tar = tar::Builder::new(gz);
+        let mut archive = ArchiveWriter::start();
         for item in &items {
             if Some(item.row.id) == folder {
                 continue;
             }
             let path = format!("{root_name}/{}", path_of(item));
-            let mut header = tar::Header::new_gnu();
-            header.set_mtime(item.row.updated.timestamp().max(0) as u64);
-            if item.row.kind == FOLDER {
-                header.set_entry_type(tar::EntryType::Directory);
-                header.set_mode(0o755);
-                header.set_size(0);
-                tar.append_data(&mut header, format!("{path}/"), std::io::empty())
-                    .map_err(ApiError::internal)?;
-            } else if let Some(key) = &item.row.storage_key {
-                let data = ctx
-                    .storages
-                    .files
-                    .get(key)
-                    .await
-                    .map_err(ApiError::internal)?;
-                header.set_mode(0o644);
-                header.set_size(data.len() as u64);
-                tar.append_data(&mut header, &path, data.as_slice())
-                    .map_err(ApiError::internal)?;
-            }
+            let data = match (&item.row.storage_key, item.row.kind == FOLDER) {
+                (_, true) => None,
+                (None, _) => continue,
+                (Some(key), _) => {
+                    let data = ctx.storages.files.get(key).await;
+                    Some(data.map_err(ApiError::internal)?)
+                }
+            };
+            archive.add_dated(path, item.row.updated, data).await;
         }
-        let mut gz = tar.into_inner().map_err(ApiError::internal)?;
-        gz.flush().map_err(ApiError::internal)?;
-        Ok((
-            format!("{root_name}.tar.gz"),
-            gz.finish().map_err(ApiError::internal)?,
-        ))
+        Ok((format!("{root_name}.tar.gz"), archive.finish().await?))
     }
 }

@@ -19,7 +19,7 @@ pub const FORMAT: &str = "templates/v2";
 
 /// Exports templates (every signed-in user reads templates).
 pub async fn export(ctx: &AppContext, ids: &[Uuid]) -> Result<Vec<u8>, ApiError> {
-    let mut w = ArchiveWriter::default();
+    let mut w = ArchiveWriter::start();
     for id in ids {
         let t = TemplateService::load(ctx, *id).await?;
         let images = files::list(ctx, Owner::template(t.id()), FileKind::Image).await?;
@@ -41,7 +41,7 @@ pub async fn export(ctx: &AppContext, ids: &[Uuid]) -> Result<Vec<u8>, ApiError>
             .collect();
         w.add_json(
             t.id(),
-            &json!({
+            json!({
                 "format": FORMAT,
                 "id": t.id(),
                 "created": t.row.created,
@@ -50,9 +50,10 @@ pub async fn export(ctx: &AppContext, ids: &[Uuid]) -> Result<Vec<u8>, ApiError>
                 "translations": translations,
                 "images": images,
             }),
-        );
+        )
+        .await;
     }
-    w.finish()
+    w.finish().await
 }
 
 struct ParsedTemplate {

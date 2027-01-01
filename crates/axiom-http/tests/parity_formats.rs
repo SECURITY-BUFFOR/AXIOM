@@ -597,9 +597,9 @@ async fn design_template_features_render() {
     design["report_preview_data"]["report"]["customer_short"] = json!("Example Corp");
     design["report_preview_data"]["report"]["executive_summary"] =
         json!("Prepared for {{ report.customer_short }} by the test team.");
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(uuid::Uuid::new_v4(), &design);
-    let archive = w.finish().unwrap();
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(uuid::Uuid::new_v4(), design).await;
+    let archive = w.finish().await.unwrap();
     let (s, imported) = c
         .post_multipart(
             "/api/v1/projecttypes/import/",

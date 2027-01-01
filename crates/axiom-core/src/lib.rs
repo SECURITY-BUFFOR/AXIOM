@@ -132,6 +132,7 @@ impl AppContext {
         let hub = collab::Hub::new(
             cipher.clone(),
             settings.redis_url.clone().zip(redis.clone()),
+            settings.database_pool_max,
         );
         let ctx = Self {
             events: tokio::sync::broadcast::channel(events::CAPACITY).0,

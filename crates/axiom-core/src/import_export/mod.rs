@@ -176,7 +176,7 @@ pub(crate) async fn write_files(
     let mut entries = Vec::with_capacity(list.len());
     for f in list {
         let data = files::content(ctx, f).await?;
-        w.add_file(&format!("{id}-{dir}/{}", f.name), &data);
+        w.add_file(&format!("{id}-{dir}/{}", f.name), data).await;
         entries.push(file_entry(f));
     }
     Ok(entries)

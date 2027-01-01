@@ -65,7 +65,7 @@ pub async fn export(
         .map(|f| f.row.id)
         .collect();
     let id = Uuid::new_v4();
-    let mut w = ArchiveWriter::default();
+    let mut w = ArchiveWriter::start();
     let mut lists = HashMap::new();
     for (kind, dir) in [(FileKind::Image, "images"), (FileKind::File, "files")] {
         let mut entries = Vec::new();
@@ -74,22 +74,23 @@ pub async fn export(
                 continue;
             }
             let data = files::content(ctx, &f).await?;
-            w.add_file(&format!("{id}-{dir}/{}", f.name), &data);
+            w.add_file(&format!("{id}-{dir}/{}", f.name), data).await;
             entries.push(file_entry(&f));
         }
         lists.insert(dir, entries);
     }
     w.add_json(
         id,
-        &json!({
+        json!({
             "format": FORMAT,
             "id": id,
             "notes": list,
             "images": lists.remove("images").unwrap_or_default(),
             "files": lists.remove("files").unwrap_or_default(),
         }),
-    );
-    w.finish()
+    )
+    .await;
+    w.finish().await
 }
 
 /// Notes and files of an archive.

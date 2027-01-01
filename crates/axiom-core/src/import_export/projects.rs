@@ -63,14 +63,14 @@ pub async fn export(
     ids: &[Uuid],
     all: bool,
 ) -> Result<Vec<u8>, ApiError> {
-    let mut w = ArchiveWriter::default();
+    let mut w = ArchiveWriter::start();
     for id in ids {
         let p = ProjectService::get_visible(ctx, caller, *id).await?;
         let scope = if all { Scope::All } else { Scope::Report };
         let obj = project_object(ctx, &mut w, &p, scope).await?;
-        w.add_json(p.id(), &obj);
+        w.add_json(p.id(), obj).await;
     }
-    w.finish()
+    w.finish().await
 }
 
 fn user_ref(users: &HashMap<Uuid, User>, id: Option<Uuid>) -> Value {
@@ -309,7 +309,7 @@ async fn fieldwork_export(
             let data = ctx.storages.files.get(key).await.map_err(|e| {
                 ApiError::internal(format!("fieldwork file {} cannot be read: {e}", r.id))
             })?;
-            w.add_file(&format!("{pid}-fieldwork/{}", r.id), &data);
+            w.add_file(&format!("{pid}-fieldwork/{}", r.id), data).await;
         }
         out.push(json!({
             "id": r.id,

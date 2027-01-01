@@ -19,7 +19,7 @@ use axiom_db::Cipher;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::{RwLock, broadcast};
+use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore, broadcast};
 use uuid::Uuid;
 
 const CAPACITY: usize = 4096;
@@ -58,6 +58,8 @@ struct Inner {
     /// Per-stream locks inside this process (taken before the database lock, so a process
     /// never has more than one connection waiting for the same stream).
     locks: Mutex<HashMap<Uuid, Weak<RwLock<()>>>>,
+    /// How many may hold a stream in the database at the same time.
+    holders: Arc<Semaphore>,
 }
 
 struct RedisBus {
@@ -69,8 +71,14 @@ struct RedisBus {
 
 impl Hub {
     /// A bus for this process. With `redis` (URL and an open connection) it also subscribes to
-    /// the shared channel in the background.
-    pub fn new(cipher: Cipher, redis: Option<(String, redis::aio::ConnectionManager)>) -> Hub {
+    /// the shared channel in the background. `connections` are those to the database.
+    pub fn new(
+        cipher: Cipher,
+        redis: Option<(String, redis::aio::ConnectionManager)>,
+        connections: u32,
+    ) -> Hub {
+        // Who holds a stream keeps a connection and needs more for what is read and written then.
+        let holders = (connections as usize).saturating_sub(2).max(1);
         let (local, _) = broadcast::channel(CAPACITY);
         let bus = redis.as_ref().map(|(url, conn)| RedisBus {
             conn: conn.clone(),
@@ -83,6 +91,7 @@ impl Hub {
                 local,
                 redis: bus,
                 locks: Mutex::new(HashMap::new()),
+                holders: Arc::new(Semaphore::new(holders)),
             }),
         };
         if let Some((url, _)) = redis {
@@ -118,6 +127,12 @@ impl Hub {
             }
         }
         let _ = self.inner.local.send(Arc::new(env));
+    }
+
+    /// Waits until one more may take a connection to hold a stream.
+    pub(crate) async fn turn(&self) -> OwnedSemaphorePermit {
+        let holders = self.inner.holders.clone();
+        holders.acquire_owned().await.expect("never closed")
     }
 
     /// The in-process lock of a stream.

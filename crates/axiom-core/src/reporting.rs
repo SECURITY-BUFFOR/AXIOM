@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use axiom_db::findings::{FindingRow, NewFinding};
 use axiom_db::sections::SectionRow;
-use axiom_db::sqlx::PgConnection;
+use axiom_db::sqlx::{PgConnection, PgExecutor};
 use axiom_fields::finding_order::{OrderOptions, order_findings};
 use axiom_fields::{DesignFields, Field, NormalizeOptions, normalize};
 use serde_json::{Map, Value, json};
@@ -76,7 +76,16 @@ impl ReportingService {
         ctx: &AppContext,
         project_id: Uuid,
     ) -> Result<Vec<Section>, ApiError> {
-        axiom_db::sections::list(&ctx.db.pool, project_id)
+        Self::read_sections(ctx, &ctx.db.pool, project_id).await
+    }
+
+    /// The same through a connection that is in use already.
+    async fn read_sections<'e>(
+        ctx: &AppContext,
+        exec: impl PgExecutor<'e>,
+        project_id: Uuid,
+    ) -> Result<Vec<Section>, ApiError> {
+        axiom_db::sections::list(exec, project_id)
             .await?
             .into_iter()
             .map(|row| {
@@ -90,7 +99,16 @@ impl ReportingService {
         ctx: &AppContext,
         project_id: Uuid,
     ) -> Result<Vec<Finding>, ApiError> {
-        axiom_db::findings::list(&ctx.db.pool, project_id)
+        Self::read_findings(ctx, &ctx.db.pool, project_id).await
+    }
+
+    /// The same through a connection that is in use already.
+    async fn read_findings<'e>(
+        ctx: &AppContext,
+        exec: impl PgExecutor<'e>,
+        project_id: Uuid,
+    ) -> Result<Vec<Finding>, ApiError> {
+        axiom_db::findings::list(exec, project_id)
             .await?
             .into_iter()
             .map(|row| {
@@ -848,7 +866,7 @@ impl ReportingService {
         extra: &mut Map<String, Value>,
         fields: &DesignFields,
     ) -> Result<(), ApiError> {
-        let sections = Self::load_sections(ctx, p.id()).await?;
+        let sections = Self::read_sections(ctx, &mut *tx, p.id()).await?;
         let mut merged = Self::report_data(p, &sections);
         if !merged.contains_key("title") {
             merged.insert("title".into(), json!(p.name));
@@ -880,7 +898,7 @@ impl ReportingService {
         axiom_db::sections::delete_others(&mut *tx, p.id(), &keep_keys).await?;
         comments::follow_sections(&mut *tx, p.id(), &fields.report_sections).await?;
         extra.insert("report_extra".into(), Value::Object(merged));
-        for f in Self::load_findings(ctx, p.id()).await? {
+        for f in Self::read_findings(ctx, &mut *tx, p.id()).await? {
             let object = f.row.id.to_string();
             let mut kept = fielddata::take_kept(extra, &object);
             let data = fielddata::migrate(&fields.finding_fields, &f.data, &mut kept);

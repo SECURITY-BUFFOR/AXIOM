@@ -95,7 +95,7 @@ async fn starter_content_seeds_and_renders() {
         "Starter render {}",
         axiom_crypto::hash::random_hex(3)
     ));
-    let archive = axiom_core::starter::archive(&fresh).unwrap();
+    let archive = axiom_core::starter::archive(fresh.clone()).await.unwrap();
     let (s, imported) = c
         .post_multipart(
             "/api/v1/projecttypes/import/",

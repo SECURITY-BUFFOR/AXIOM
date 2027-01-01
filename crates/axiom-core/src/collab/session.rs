@@ -543,6 +543,7 @@ impl Session {
     async fn init(&mut self, ctx: &AppContext) -> Result<Value, ApiError> {
         let lock = ctx.collab.stream_lock(self.related);
         let _local = lock.read().await;
+        let _turn = ctx.collab.turn().await;
         let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
         axiom_db::collab::lock(&mut tx, self.related, true).await?;
         let version = axiom_db::collab::head(&mut *tx, self.related).await?;

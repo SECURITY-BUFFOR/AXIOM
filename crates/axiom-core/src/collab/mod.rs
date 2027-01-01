@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 
 use axiom_db::sqlx::{PgConnection, Postgres, Transaction};
 use serde_json::{Map, Value, json};
-use tokio::sync::OwnedRwLockWriteGuard;
+use tokio::sync::{OwnedRwLockWriteGuard, OwnedSemaphorePermit};
 use uuid::Uuid;
 
 pub use hub::{Envelope, Hub};
@@ -169,6 +169,7 @@ pub(crate) async fn within<F: std::future::Future>(
 struct Held {
     _local: OwnedRwLockWriteGuard<()>,
     tx: Transaction<'static, Postgres>,
+    _turn: OwnedSemaphorePermit,
 }
 
 /// Changes of one write, stored and published together under the stream lock.
@@ -194,11 +195,16 @@ pub async fn begin(ctx: &AppContext, related: Uuid) -> Result<Batch, ApiError> {
         });
     }
     let local = ctx.collab.stream_lock(related).write_owned().await;
+    let turn = ctx.collab.turn().await;
     let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
     axiom_db::collab::lock(&mut tx, related, false).await?;
     Ok(Batch {
         related,
-        held: Some(Held { _local: local, tx }),
+        held: Some(Held {
+            _local: local,
+            tx,
+            _turn: turn,
+        }),
         nested: None,
         changes: Vec::new(),
         recheck: false,

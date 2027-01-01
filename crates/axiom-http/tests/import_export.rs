@@ -243,41 +243,46 @@ async fn hostile_archives_and_limits() {
             ]),
         ),
         ("too many entries", {
-            let mut w = axiom_core::import_export::ArchiveWriter::default();
-            w.add_json(id, &serde_json::from_str(&template).unwrap());
+            let mut w = axiom_core::import_export::ArchiveWriter::start();
+            w.add_json(id, serde_json::from_str(&template).unwrap())
+                .await;
             for i in 0..6 {
-                w.add_file(&format!("{id}-images/{i}.png"), b"x");
+                w.add_file(&format!("{id}-images/{i}.png"), b"x").await;
             }
-            w.finish().unwrap()
+            w.finish().await.unwrap()
         }),
         ("unpacked too large (compression bomb)", {
-            let mut w = axiom_core::import_export::ArchiveWriter::default();
-            w.add_json(id, &serde_json::from_str(&template).unwrap());
-            w.add_file(&format!("{id}-images/zeros.png"), &vec![0u8; 1024 * 1024]);
-            w.finish().unwrap()
+            let mut w = axiom_core::import_export::ArchiveWriter::start();
+            w.add_json(id, serde_json::from_str(&template).unwrap())
+                .await;
+            w.add_file(&format!("{id}-images/zeros.png"), vec![0u8; 1024 * 1024])
+                .await;
+            w.finish().await.unwrap()
         }),
         ("JSON too large", {
-            let mut w = axiom_core::import_export::ArchiveWriter::default();
+            let mut w = axiom_core::import_export::ArchiveWriter::start();
             w.add_json(
                 id,
-                &json!({"format": "templates/v1", "data": {"title": "x".repeat(20_000)}}),
-            );
-            w.finish().unwrap()
+                json!({"format": "templates/v1", "data": {"title": "x".repeat(20_000)}}),
+            )
+            .await;
+            w.finish().await.unwrap()
         }),
         ("no objects", {
-            let mut w = axiom_core::import_export::ArchiveWriter::default();
-            w.add_file("readme.txt", b"hello");
-            w.finish().unwrap()
+            let mut w = axiom_core::import_export::ArchiveWriter::start();
+            w.add_file("readme.txt", b"hello").await;
+            w.finish().await.unwrap()
         }),
         ("invalid JSON", {
-            let mut w = axiom_core::import_export::ArchiveWriter::default();
-            w.add_file(&json_name, b"{not json");
-            w.finish().unwrap()
+            let mut w = axiom_core::import_export::ArchiveWriter::start();
+            w.add_file(&json_name, b"{not json").await;
+            w.finish().await.unwrap()
         }),
         ("wrong format", {
-            let mut w = axiom_core::import_export::ArchiveWriter::default();
-            w.add_json(id, &json!({"format": "projecttypes/v2", "name": "x"}));
-            w.finish().unwrap()
+            let mut w = axiom_core::import_export::ArchiveWriter::start();
+            w.add_json(id, json!({"format": "projecttypes/v2", "name": "x"}))
+                .await;
+            w.finish().await.unwrap()
         }),
     ];
     let (_, before) = c.get("/api/v1/findingtemplates/?page_size=1000").await;
@@ -299,13 +304,14 @@ async fn hostile_archives_and_limits() {
         "nothing imported"
     );
     // The same archive minus the hostile part imports.
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(id, &serde_json::from_str(&template).unwrap());
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(id, serde_json::from_str(&template).unwrap())
+        .await;
     let (s, body) = c
         .post_multipart(
             "/api/v1/findingtemplates/import/",
             &[],
-            Some(("file", "t.tar.gz", &w.finish().unwrap())),
+            Some(("file", "t.tar.gz", &w.finish().await.unwrap())),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
@@ -322,32 +328,35 @@ async fn failed_imports_leave_nothing_behind() {
     // The second project's image is not an image: found while writing, after the first
     // project was stored.
     let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
     w.add_json(
         a,
-        &project_object(
+        project_object(
             a,
             &good,
             minimal_design(Uuid::new_v4(), "D1"),
             Uuid::new_v4(),
         ),
-    );
-    w.add_file(&format!("{a}-images/shot"), &tiny_png());
+    )
+    .await;
+    w.add_file(&format!("{a}-images/shot"), tiny_png()).await;
     w.add_json(
         b,
-        &project_object(
+        project_object(
             b,
             &bad,
             minimal_design(Uuid::new_v4(), "D2"),
             Uuid::new_v4(),
         ),
-    );
-    w.add_file(&format!("{b}-images/shot"), b"<html>not an image</html>");
+    )
+    .await;
+    w.add_file(&format!("{b}-images/shot"), b"<html>not an image</html>")
+        .await;
     let (s, body) = c
         .post_multipart(
             "/api/v1/pentestprojects/import/",
             &[],
-            Some(("file", "p.tar.gz", &w.finish().unwrap())),
+            Some(("file", "p.tar.gz", &w.finish().await.unwrap())),
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
@@ -364,13 +373,14 @@ async fn failed_imports_leave_nothing_behind() {
     // An invalid design definition is found before anything is written.
     let mut broken = minimal_design(Uuid::new_v4(), "Broken");
     broken["finding_fields"] = json!([{"id": "title", "type": "number", "label": "T"}]);
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(a, &project_object(a, &good, broken, Uuid::new_v4()));
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(a, project_object(a, &good, broken, Uuid::new_v4()))
+        .await;
     let (s, body) = c
         .post_multipart(
             "/api/v1/pentestprojects/import/",
             &[],
-            Some(("file", "p.tar.gz", &w.finish().unwrap())),
+            Some(("file", "p.tar.gz", &w.finish().await.unwrap())),
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
@@ -402,10 +412,10 @@ async fn ids_references_members_and_unknown_keys() {
         {"id": note_root, "type": "text", "title": "Root", "text": "![](/images/name/shot)",
          "order": 1, "parent": null, "icon_emoji": "🧪"},
     ]);
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(pid, &obj);
-    w.add_file(&format!("{pid}-images/shot"), &tiny_png());
-    let archive = w.finish().unwrap();
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(pid, obj).await;
+    w.add_file(&format!("{pid}-images/shot"), tiny_png()).await;
+    let archive = w.finish().await.unwrap();
 
     let mut imported = Vec::new();
     for _ in 0..2 {
@@ -510,9 +520,9 @@ async fn keep_ids_bulk_export_and_permissions() {
     let Some(ctx) = context().await else { return };
     let (mut c, _) = admin(&ctx).await;
     let did = Uuid::new_v4();
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(did, &minimal_design(did, "Kept id design"));
-    let archive = w.finish().unwrap();
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(did, minimal_design(did, "Kept id design")).await;
+    let archive = w.finish().await.unwrap();
     let (s, first) = c
         .post_multipart(
             "/api/v1/projecttypes/import/",
@@ -621,15 +631,16 @@ async fn fieldwork_round_trip_and_template_images() {
         {"id": file, "parent": folder, "kind": "file", "name": "nmap.xml", "size": 5},
         {"id": folder, "parent": null, "kind": "folder", "name": "scans"},
     ]);
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
-    w.add_json(pid, &obj);
-    w.add_file(&format!("{pid}-images/shot"), &tiny_png());
-    w.add_file(&format!("{pid}-fieldwork/{file}"), b"<xml/>");
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(pid, obj).await;
+    w.add_file(&format!("{pid}-images/shot"), tiny_png()).await;
+    w.add_file(&format!("{pid}-fieldwork/{file}"), b"<xml/>")
+        .await;
     let (s, imported) = c
         .post_multipart(
             "/api/v1/pentestprojects/import/",
             &[],
-            Some(("file", "p.tar.gz", &w.finish().unwrap())),
+            Some(("file", "p.tar.gz", &w.finish().await.unwrap())),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{imported}");
@@ -656,20 +667,21 @@ async fn fieldwork_round_trip_and_template_images() {
     // Template images: names that are not image names get the image type's extension and
     // the references in the data follow.
     let tid = Uuid::new_v4();
-    let mut w = axiom_core::import_export::ArchiveWriter::default();
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
     w.add_json(
         tid,
-        &json!({"format": "templates/v2", "id": tid, "tags": ["io"], "images": [{"name": "proof"}],
+        json!({"format": "templates/v2", "id": tid, "tags": ["io"], "images": [{"name": "proof"}],
                 "translations": [{"language": "en-US", "is_main": true, "status": "no-such-status",
                                   "data": {"title": "T", "description": "![](/images/name/proof)",
                                            "custom_unknown": {"kept": true}}}]}),
-    );
-    w.add_file(&format!("{tid}-images/proof"), &tiny_png());
+    )
+    .await;
+    w.add_file(&format!("{tid}-images/proof"), tiny_png()).await;
     let (s, t) = c
         .post_multipart(
             "/api/v1/findingtemplates/import/",
             &[],
-            Some(("file", "t.tar.gz", &w.finish().unwrap())),
+            Some(("file", "t.tar.gz", &w.finish().await.unwrap())),
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{t}");

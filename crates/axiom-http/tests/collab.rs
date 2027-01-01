@@ -434,3 +434,34 @@ async fn cursors_move_with_the_text() {
     send(&mut reader, wrong).await;
     recv_until(&mut reader, "refused", |v| is_type(v, "error")).await;
 }
+
+/// Who writes holds a connection to the database, and needs another one for what is read then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs DATABASE_URL"]
+async fn many_can_write_and_connect_with_few_connections_to_the_database() {
+    let Some(ctx) = own_context(|s| s.database_pool_max = 2).await else {
+        return;
+    };
+    let addr = spawn_server(ctx.clone()).await;
+    let origin = format!("http://{addr}");
+    let mut all = Vec::new();
+    for n in 0..6 {
+        let mut c = admin_mode(&ctx).await;
+        let project = new_project(&mut c, &format!("Busy {n}")).await;
+        all.push((c, project));
+    }
+    let origin = origin.as_str();
+    let work = all.iter_mut().map(|(c, project)| async move {
+        let notes = format!("/api/v1/pentestprojects/{project}/notes/");
+        for n in 0..5 {
+            let (s, note) = c.post(&notes, json!({"title": n.to_string()})).await;
+            assert_eq!(s, StatusCode::CREATED, "{note}");
+            let ws = ws_connect(addr, project, &c.cookies, origin).await;
+            let first = recv(&mut ws.unwrap()).await.unwrap();
+            assert_eq!(first["type"], "collab.init");
+        }
+    });
+    let work = futures_util::future::join_all(work);
+    let done = tokio::time::timeout(std::time::Duration::from_secs(20), work).await;
+    assert!(done.is_ok(), "they wait for each other");
+}

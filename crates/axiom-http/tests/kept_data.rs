@@ -44,10 +44,10 @@ async fn while_others_write(
 const FINISH: &str = "UPDATE projects SET readonly = true, finished = now() WHERE id = $1";
 
 /// The archive with another id for the project in it.
-fn with_id(archive: &[u8], old: &str, new: &str) -> Vec<u8> {
+async fn with_id(archive: &[u8], old: &str, new: &str) -> Vec<u8> {
     use std::io::Read;
     let mut from = tar::Archive::new(flate2::read::GzDecoder::new(archive));
-    let mut to = axiom_core::import_export::ArchiveWriter::default();
+    let mut to = axiom_core::import_export::ArchiveWriter::start();
     for entry in from.entries().unwrap() {
         let mut entry = entry.unwrap();
         let path = entry.path().unwrap().to_string_lossy().replace(old, new);
@@ -57,9 +57,9 @@ fn with_id(archive: &[u8], old: &str, new: &str) -> Vec<u8> {
             let json = String::from_utf8(content).unwrap().replace(old, new);
             content = json.into_bytes();
         }
-        to.add_file(&path, &content);
+        to.add_file(&path, content).await;
     }
-    to.finish().unwrap()
+    to.finish().await.unwrap()
 }
 
 #[tokio::test]
@@ -180,7 +180,7 @@ async fn an_imported_project_does_not_get_the_id_of_a_user() {
         .id;
     let export = format!("/api/v1/pentestprojects/{pid}/export/");
     let (_, archive, _) = a.raw(Method::POST, &export, Some(json!({}))).await;
-    let archive = with_id(&archive, &pid, &victim.to_string());
+    let archive = with_id(&archive, &pid, &victim.to_string()).await;
     let path = "/api/v1/pentestprojects/import/";
     let file = Some(("file", "p.tar.gz", &archive[..]));
     let (s, created) = a.post_multipart(path, &[("keep_ids", "true")], file).await;
