@@ -15,18 +15,9 @@
             <v-select v-else-if="d.type === 'enum'" v-model="values[d.id]" :items="d.choices?.map((c) => ({ title: c.label || c.value, value: c.value }))" :label="d.label || d.id" hide-details :disabled="isLocked(d)" />
             <v-combobox v-else-if="d.type === 'list' && isScalarList(d)" v-model="values[d.id]" :label="d.label || d.id" hide-details multiple chips closable-chips :disabled="isLocked(d)" />
             <v-text-field v-else-if="d.type === 'number'" :model-value="values[d.id]" type="number" :label="d.label || d.id" hide-details :disabled="isLocked(d)" @update:model-value="setNumber(d.id, $event)" />
-            <v-textarea
-              v-else-if="isJson(d)"
-              :model-value="jsonText(d.id)"
-              class="code-editor"
-              :label="d.label || d.id"
-              :error-messages="invalidJson.includes(d.id) ? 'Not valid JSON' : undefined"
-              :hide-details="!invalidJson.includes(d.id)"
-              rows="4"
-              auto-grow
-              :disabled="isLocked(d)"
-              @update:model-value="setJson(d.id, $event)"
-            />
+            <!-- A setting stored as a JSON string (for example a configuration blob) stays a string. -->
+            <v-textarea v-else-if="isJson(d) && typeof original[d.id] === 'string'" v-model="values[d.id]" class="code-editor" :label="d.label || d.id" hide-details rows="4" auto-grow :disabled="isLocked(d)" />
+            <json-field v-else-if="isJson(d)" :key="loads" v-model="values[d.id]" :label="d.label || d.id" hide-details="auto" rows="4" auto-grow :disabled="isLocked(d)" @valid="setValid(d.id, $event)" />
             <v-textarea v-else-if="d.type === 'markdown'" v-model="values[d.id]" :label="d.label || d.id" hide-details rows="3" auto-grow :disabled="isLocked(d)" />
             <v-text-field v-else v-model="values[d.id]" :label="d.label || d.id" hide-details :disabled="isLocked(d)" :type="d.secret || d.type === 'secret' ? 'password' : 'text'" />
             <div class="setting-help ax-meta">
@@ -46,7 +37,9 @@
 import { computed, onMounted, ref } from 'vue';
 import { isEqual, cloneDeep } from 'lodash-es';
 import { api } from '@/api/client';
+import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
+import JsonField from '@/components/JsonField.vue';
 
 type Def = {
   id: string;
@@ -61,12 +54,15 @@ type Def = {
   secret?: boolean;
   plugin?: string | null;
 };
+const auth = useAuthStore();
 const toast = useToastStore();
 const defs = ref<Def[]>([]);
 const values = ref<Record<string, unknown>>({});
 const original = ref<Record<string, unknown>>({});
-// Raw text of JSON settings while they do not parse.
-const drafts = ref<Record<string, string>>({});
+/** Settings whose JSON cannot be read at the moment. */
+const invalidJson = ref<string[]>([]);
+/** Goes up when the fields start again from the stored values. */
+const loads = ref(0);
 const open = ref<number[]>([0]);
 const busy = ref(false);
 // Plugin settings are grouped by plugin id and titled with the plugin's name (their `group`).
@@ -78,8 +74,7 @@ const groups = computed(() => {
   }
   return Object.entries(by).map(([name, g]) => ({ name, ...g }));
 });
-const dirty = computed(() => !isEqual(values.value, original.value) || Object.keys(drafts.value).length > 0);
-const invalidJson = computed(() => Object.keys(drafts.value));
+const dirty = computed(() => !isEqual(values.value, original.value) || invalidJson.value.length > 0);
 // Settings coming from the environment, and settings that may only be set there, cannot be edited here.
 const isLocked = (d: Def) => !!(d.read_only || d.set_in_env);
 // Lists of plain values are edited as chips; lists of objects (status definitions, models) as JSON.
@@ -94,51 +89,33 @@ function groupTitle(name: string) {
 async function load() {
   const [def, vals] = await Promise.all([api<{ core: Def[]; plugins: Def[] }>('GET', '/api/v1/utils/configuration/definition/'), api<Record<string, unknown>>('GET', '/api/v1/utils/configuration/')]);
   defs.value = [...def.core, ...def.plugins];
-  values.value = cloneDeep(vals);
+  show(vals);
+}
+function show(vals: Record<string, unknown>) {
   original.value = cloneDeep(vals);
-  drafts.value = {};
+  values.value = cloneDeep(vals);
+  invalidJson.value = [];
+  loads.value++;
 }
 onMounted(() => load().catch((e) => toast.error(e)));
 
-function jsonText(id: string) {
-  if (id in drafts.value) return drafts.value[id];
-  const v = values.value[id];
-  return typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2);
-}
-function setJson(id: string, text: string) {
-  // A setting stored as a JSON string (for example a configuration blob) stays a string.
-  if (typeof original.value[id] === 'string') {
-    values.value[id] = text;
-    return;
-  }
-  if (!text.trim()) {
-    values.value[id] = null;
-    delete drafts.value[id];
-    return;
-  }
-  try {
-    values.value[id] = JSON.parse(text);
-    delete drafts.value[id];
-  } catch {
-    drafts.value[id] = text;
-  }
+function setValid(id: string, valid: boolean) {
+  invalidJson.value = invalidJson.value.filter((x) => x !== id);
+  if (!valid) invalidJson.value.push(id);
 }
 function setNumber(id: string, v: string | number) {
   values.value[id] = v === '' || v == null ? null : Number(v);
 }
-function discard() {
-  values.value = cloneDeep(original.value);
-  drafts.value = {};
-}
+const discard = () => show(original.value);
 async function saveAll() {
   busy.value = true;
   try {
     const changed = Object.fromEntries(Object.entries(values.value).filter(([k, v]) => !isEqual(v, original.value[k])));
     const res = await api<Record<string, unknown>>('PATCH', '/api/v1/utils/configuration/', changed);
-    values.value = cloneDeep(res);
-    original.value = cloneDeep(res);
-    drafts.value = {};
+    show(res);
     toast.success('Settings saved');
+    // Languages, roles and the assistant come from here as well.
+    void auth.fetchSettings().catch(() => undefined);
   } catch (e) {
     toast.error(e);
   } finally {

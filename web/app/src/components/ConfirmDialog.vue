@@ -29,6 +29,7 @@ const busy = ref(false);
 const typed = ref('');
 watch(open, () => (typed.value = ''));
 async function confirm() {
+  if (busy.value) return;
   busy.value = true;
   try {
     await props.action();

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/finalize-dist.mjs",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "check": "cd ../.. && node web/app/src/collab/engine.check.mjs && node web/app/src/util/cvss.check.mjs && node web/app/src/util/findingOrder.check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

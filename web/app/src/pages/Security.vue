@@ -26,7 +26,9 @@
             <td class="muted">{{ m.method_type }}<v-chip v-if="m.is_primary" size="x-small" class="ml-2">primary</v-chip></td>
             <td class="text-right">
               <v-btn v-if="!m.is_primary" size="small" variant="text" @click="setPrimary(m)">Make primary</v-btn>
-              <v-btn size="small" variant="text" icon="mdi-delete" @click="deleteMfa(m)" />
+              <confirm-dialog title="Remove second factor?" :text="`You can no longer sign in with “${m.name}”.`" button-text="Remove" :action="() => deleteMfa(m)">
+                <template #activator="{ props: p }"><v-btn v-bind="p" size="small" variant="text" icon="mdi-delete" title="Remove" aria-label="Remove" /></template>
+              </confirm-dialog>
             </td>
           </tr>
         </tbody>
@@ -80,7 +82,11 @@
             <td>{{ t.name }}</td>
             <td class="muted">{{ t.expire_date || 'never' }}</td>
             <td class="muted">{{ relative(t.last_used) || 'never' }}</td>
-            <td class="text-right"><v-btn size="small" variant="text" icon="mdi-delete" @click="deleteToken(t)" /></td>
+            <td class="text-right">
+              <confirm-dialog title="Revoke token?" :text="`Programs that use “${t.name}” can no longer sign in.`" button-text="Revoke" :action="() => deleteToken(t)">
+                <template #activator="{ props: p }"><v-btn v-bind="p" size="small" variant="text" icon="mdi-delete" title="Revoke" aria-label="Revoke" /></template>
+              </confirm-dialog>
+            </td>
           </tr>
         </tbody>
       </v-table>
@@ -115,6 +121,7 @@ import { onMounted, ref, watch } from 'vue';
 import { api } from '@/api/client';
 import { createCredential, webauthnSupported } from '@/util/webauthn';
 import type { ApiToken, MfaMethod } from '@/api/types';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { useCopy } from '@/composables/copy';
 import { useReauth } from '@/composables/reauth';
 import { useToastStore } from '@/stores/toast';
@@ -166,6 +173,7 @@ async function load() {
 onMounted(load);
 
 async function changePassword() {
+  if (busy.value) return;
   busy.value = true;
   const ok = await guarded(() => api('POST', '/api/v1/pentestusers/self/change-password/', { password: newPassword.value }));
   busy.value = false;
@@ -183,6 +191,7 @@ async function startTotp() {
   }
 }
 async function finishTotp() {
+  if (busy.value) return;
   busy.value = true;
   const res = await guarded(() => api('POST', '/api/v1/pentestusers/self/mfa/register/totp/complete/', { code: totpCode.value, name: 'Authenticator app' }));
   busy.value = false;
@@ -215,6 +224,7 @@ async function deleteMfa(m: MfaMethod) {
   if (r !== undefined) await load();
 }
 async function createToken() {
+  if (busy.value) return;
   busy.value = true;
   const res = await guarded(() => api<ApiToken>('POST', '/api/v1/pentestusers/self/apitokens/', { name: tokenName.value, expire_date: tokenExpire.value || null }));
   busy.value = false;

@@ -7,9 +7,7 @@
 import type { Directive } from 'vue';
 import { RangeSetBuilder } from '@codemirror/state';
 import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import { TODO_PATTERN, TODO_PATTERN_SOURCE } from '@axiom/markdown';
-
-export { TODO_PATTERN };
+import { TODO_PATTERN_SOURCE } from '@axiom/markdown';
 
 // ---- plain inputs ----
 

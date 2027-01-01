@@ -27,7 +27,14 @@ whenSignedOut(() => (auth.ended = auth.loggedIn));
 /** Somebody comes back to this tab, perhaps signed in again. */
 async function look() {
   if (!auth.ended || document.visibilityState !== 'visible') return;
-  await auth.refresh().then(() => (auth.ended = false), () => undefined);
+  try {
+    await auth.refresh();
+  } catch {
+    return;
+  }
+  auth.ended = false;
+  // What is open for live editing goes on, with what was typed meanwhile.
+  (await import('@/collab/engine')).signedInAgain();
 }
 document.addEventListener('visibilitychange', look);
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', look));

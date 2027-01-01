@@ -5,11 +5,13 @@
       <v-text-field :model-value="spec.id" label="ID" density="compact" :readonly="spec.origin === 'core' || spec.origin === 'predefined' || nested" :rules="[idRule]" style="max-width: 200px" @update:model-value="update('id', $event)" />
       <v-text-field :model-value="spec.label || ''" label="Label" density="compact" @update:model-value="update('label', $event)" />
       <v-select :model-value="spec.type" :items="TYPES" label="Type" density="compact" :readonly="spec.origin === 'core'" style="max-width: 160px" @update:model-value="changeType($event)" />
-      <v-btn icon="mdi-chevron-down" size="small" variant="text" :class="{ 'rotate-180': open }" @click="open = !open" />
+      <v-btn icon="mdi-chevron-down" size="small" variant="text" aria-label="Details" :aria-expanded="open" :class="{ 'rotate-180': open }" @click="open = !open" />
       <template v-if="!nested && !readonly">
-        <v-btn icon="mdi-chevron-up" size="small" variant="text" :disabled="!canUp" @click="emit('move', -1)" />
-        <v-btn icon="mdi-chevron-down" size="small" variant="text" :disabled="!canDown" @click="emit('move', 1)" />
-        <v-btn icon="mdi-delete" size="small" variant="text" :disabled="spec.origin === 'core'" @click="emit('remove')" />
+        <v-btn icon="mdi-chevron-up" size="small" variant="text" aria-label="Move up" :disabled="!canUp" @click="emit('move', -1)" />
+        <v-btn icon="mdi-chevron-down" size="small" variant="text" aria-label="Move down" :disabled="!canDown" @click="emit('move', 1)" />
+        <confirm-dialog title="Delete field?" :text="`“${spec.label || spec.id}” is removed from the design.`" button-text="Delete" :action="() => emit('remove')">
+          <template #activator="{ props: p }"><v-btn v-bind="p" icon="mdi-delete" size="small" variant="text" aria-label="Delete field" :disabled="spec.origin === 'core'" /></template>
+        </confirm-dialog>
       </template>
     </div>
     <div v-if="open" class="mt-3">
@@ -18,7 +20,8 @@
         <v-col cols="6" md="3"><v-checkbox :model-value="spec.required ?? true" label="Required" density="compact" @update:model-value="update('required', $event)" /></v-col>
         <v-col v-if="['string', 'markdown'].includes(spec.type)" cols="6" md="3"><v-checkbox :model-value="spec.spellcheck ?? true" label="Spellcheck" density="compact" @update:model-value="update('spellcheck', $event)" /></v-col>
         <v-col v-if="['string', 'markdown', 'combobox', 'cwe', 'date', 'cvss', 'json'].includes(spec.type)" cols="12" md="6">
-          <v-textarea :model-value="spec.default == null ? '' : String(spec.default)" label="Default" density="compact" rows="1" @update:model-value="update('default', $event === '' ? null : $event)" />
+          <json-field v-if="typeof spec.default === 'object' && spec.default" :model-value="spec.default" label="Default" density="compact" rows="3" @update:model-value="update('default', $event)" />
+          <v-textarea v-else :model-value="spec.default == null ? '' : String(spec.default)" label="Default" density="compact" rows="1" @update:model-value="update('default', $event === '' ? null : $event)" />
         </v-col>
         <v-col v-if="spec.type === 'number'" cols="12" md="6"><v-text-field :model-value="spec.default ?? ''" type="number" label="Default" density="compact" @update:model-value="update('default', $event === '' ? null : Number($event))" /></v-col>
         <v-col v-if="spec.type === 'number'" cols="6" md="3"><v-text-field :model-value="spec.minimum ?? ''" type="number" label="Minimum" density="compact" @update:model-value="update('minimum', $event === '' ? null : Number($event))" /></v-col>
@@ -32,19 +35,19 @@
           <div v-for="(c, i) in spec.choices || []" :key="i" class="d-flex mb-1" style="gap: 8px">
             <v-text-field :model-value="c.value" label="Value" density="compact" @update:model-value="setChoice(i, 'value', $event)" />
             <v-text-field :model-value="c.label || ''" label="Label" density="compact" @update:model-value="setChoice(i, 'label', $event)" />
-            <v-btn icon="mdi-delete" size="small" variant="text" @click="removeChoice(i)" />
+            <v-btn v-if="!readonly" icon="mdi-delete" size="small" variant="text" aria-label="Remove choice" @click="removeChoice(i)" />
           </div>
-          <v-btn size="small" variant="outlined" prepend-icon="mdi-plus" @click="addChoice">Choice</v-btn>
-          <v-select :model-value="spec.default ?? null" :items="(spec.choices || []).map((c) => ({ title: c.label || c.value, value: c.value }))" label="Default" density="compact" clearable class="mt-2" @update:model-value="update('default', $event)" />
+          <v-btn v-if="!readonly" size="small" variant="outlined" prepend-icon="mdi-plus" @click="addChoice">Choice</v-btn>
+          <v-select :model-value="spec.default ?? null" :items="(spec.choices || []).map((c) => ({ title: c.label || c.value, value: c.value }))" label="Default" density="compact" :clearable="!readonly" class="mt-2" @update:model-value="update('default', $event)" />
         </v-col>
-        <v-col v-if="spec.type === 'json'" cols="12"><v-textarea :model-value="spec.schema ? JSON.stringify(spec.schema, null, 2) : ''" label="JSON schema" class="code-editor" density="compact" rows="3" :error-messages="schemaError" @update:model-value="setSchema($event)" /></v-col>
+        <v-col v-if="spec.type === 'json'" cols="12"><json-field :model-value="spec.schema ?? null" label="JSON schema" density="compact" rows="3" @update:model-value="update('schema', $event)" /></v-col>
         <v-col v-if="spec.type === 'object'" cols="12">
           <div class="text-caption muted mb-1">Properties</div>
-          <field-list-editor :model-value="spec.properties || []" nested @update:model-value="update('properties', $event)" />
+          <field-list-editor :model-value="spec.properties || []" nested :readonly="readonly" @update:model-value="update('properties', $event)" />
         </v-col>
         <v-col v-if="spec.type === 'list'" cols="12">
           <div class="text-caption muted mb-1">Item</div>
-          <field-spec-editor :spec="spec.items || { id: '', type: 'string', label: 'Item' }" nested @update:spec="update('items', $event)" />
+          <field-spec-editor :spec="spec.items || { id: '', type: 'string', label: 'Item' }" nested :readonly="readonly" @update:spec="update('items', $event)" />
         </v-col>
       </v-row>
     </div>
@@ -54,7 +57,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { FieldSpec } from '@/api/types';
+import ConfirmDialog from './ConfirmDialog.vue';
 import FieldListEditor from './FieldListEditor.vue';
+import JsonField from './JsonField.vue';
 
 const props = defineProps<{ spec: FieldSpec; nested?: boolean; readonly?: boolean; canUp?: boolean; canDown?: boolean }>();
 const emit = defineEmits<{ (e: 'update:spec', v: FieldSpec): void; (e: 'remove'): void; (e: 'move', dir: number): void }>();
@@ -62,7 +67,6 @@ const open = ref(false);
 const TYPES = ['string', 'markdown', 'cvss', 'cwe', 'date', 'number', 'boolean', 'enum', 'combobox', 'user', 'json', 'object', 'list'];
 const ICONS: Record<string, string> = { string: 'mdi-form-textbox', markdown: 'mdi-language-markdown', cvss: 'mdi-gauge', cwe: 'mdi-bug', date: 'mdi-calendar', number: 'mdi-numeric', boolean: 'mdi-checkbox-marked-outline', enum: 'mdi-format-list-bulleted', combobox: 'mdi-form-dropdown', user: 'mdi-account', json: 'mdi-code-json', object: 'mdi-code-braces', list: 'mdi-view-list' };
 const idRule = (v: string) => /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(v) || 'letters, digits, _ and -';
-const schemaError = ref<string[]>([]);
 const canUp = computed(() => props.canUp ?? true);
 const canDown = computed(() => props.canDown ?? true);
 
@@ -86,19 +90,6 @@ function addChoice() {
 }
 function removeChoice(i: number) {
   update('choices', (props.spec.choices || []).filter((_, j) => j !== i));
-}
-function setSchema(v: string) {
-  if (!v.trim()) {
-    schemaError.value = [];
-    update('schema', null);
-    return;
-  }
-  try {
-    update('schema', JSON.parse(v));
-    schemaError.value = [];
-  } catch (e) {
-    schemaError.value = [(e as Error).message];
-  }
 }
 </script>
 

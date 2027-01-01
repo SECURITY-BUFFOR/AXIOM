@@ -7,8 +7,8 @@
       <v-table class="ax-table">
         <thead><tr><th>Username</th><th>Name</th><th class="d-none d-sm-table-cell">Email</th><th>Roles</th><th>Active</th></tr></thead>
         <tbody>
-          <tr v-for="u in items as User[]" :key="u.id" class="list-row" @click="open(u)">
-            <td>{{ u.username }}</td>
+          <tr v-for="u in items as User[]" :key="u.id" class="list-row" @click="router.push(pageOf(u))">
+            <td><router-link :to="pageOf(u)" class="row-link" @click.stop>{{ u.username }}</router-link></td>
             <td>{{ u.name }}</td>
             <td class="muted d-none d-sm-table-cell">{{ u.email }}</td>
             <td><v-chip v-for="s in roles(u)" :key="s" size="x-small" class="mr-1">{{ s }}</v-chip></td>
@@ -40,8 +40,5 @@ const ROLE_FLAGS: [keyof User, string][] = [
   ['is_system_user', 'system user'],
 ];
 const roles = (u: User) => ROLE_FLAGS.filter(([flag]) => u[flag] === true).map(([, label]) => label);
-function open(u: User) {
-  if (u.id === auth.user?.id) void router.push({ name: 'self' });
-  else void router.push({ name: 'user', params: { userId: u.id } });
-}
+const pageOf = (u: User) => (u.id === auth.user?.id ? { name: 'self' } : { name: 'user', params: { userId: u.id } });
 </script>

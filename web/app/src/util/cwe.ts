@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import { api } from '@/api/client';
 
-export type CweItem = { value: string; title: string };
+type CweItem = { value: string; title: string };
 export const cweItems = ref<CweItem[]>([]);
 let loading: Promise<void> | null = null;
 

@@ -9,7 +9,7 @@
     <div class="ax-two-col">
       <v-card class="pa-5">
         <h2 class="ax-section-title mb-1">Create a backup</h2>
-        <div class="ax-meta mb-4">Last backup: <strong>{{ status?.last_backup ? relative(status.last_backup) : 'never' }}</strong></div>
+        <div class="ax-meta mb-4">Last backup: <strong>{{ lastBackup }}</strong></div>
         <v-alert v-if="status && !status.configured" type="warning" variant="tonal" density="compact" class="mb-4">
           Backups are off: set <code>BACKUP_KEY</code> (at least 20 characters) on the server.
         </v-alert>
@@ -41,7 +41,7 @@
 
       <section>
         <h2 class="ax-section-title mb-3">History</h2>
-        <v-table v-if="logs.length" class="ax-table">
+        <v-table v-if="logs?.length" class="ax-table">
           <thead>
             <tr><th>When</th><th>What</th><th>By</th></tr>
           </thead>
@@ -53,7 +53,8 @@
             </tr>
           </tbody>
         </v-table>
-        <div v-else class="ax-empty">
+        <div v-else-if="logs === null" class="text-error" role="alert">The history could not be read. Load the page again.</div>
+        <div v-else-if="logs" class="ax-empty">
           <v-icon icon="mdi-database-off-outline" size="36" />
           <div>No backups yet.</div>
         </div>
@@ -70,17 +71,23 @@ import { dateTime, relative } from '@/util/format';
 
 const toast = useToastStore();
 interface Status { configured: boolean; last_backup: string | null; missing_files: number }
-const status = ref<Status | null>(null);
+/** `null` when it could not be read, and nothing until that is known. */
+const status = ref<Status | null>();
 const key = ref('');
 const showKey = ref(false);
 const busy = ref(false);
 const TYPES: Record<string, string> = { backup: 'Backup', backup_finished: 'Backup', backup_started: 'Backup started', restore: 'Restore', restore_finished: 'Restore', restore_started: 'Restore started', setup: 'Setup' };
+const lastBackup = computed(() => {
+  if (!status.value) return status.value === null ? 'could not be read' : '…';
+  return status.value.last_backup ? relative(status.value.last_backup) : 'never';
+});
 const stale = computed(() => !!status.value?.last_backup && Date.now() - new Date(status.value.last_backup).getTime() > 7 * 86_400_000);
 
 async function load() {
   status.value = await api<Status>('GET', '/api/v1/utils/backup/').catch(() => null);
 }
 async function download() {
+  if (busy.value) return;
   busy.value = true;
   try {
     const { blob, filename } = await apiBlob('POST', '/api/v1/utils/backup/', { key: key.value });
@@ -95,12 +102,13 @@ async function download() {
   }
 }
 
-const logs = ref<{ id: string; created: string; type: string; user: { username: string } | null }[]>([]);
+type Log = { id: string; created: string; type: string; user: { username: string } | null };
+const logs = ref<Log[] | null>();
 async function loadLogs() {
   try {
-    logs.value = (await api<{ results: typeof logs.value }>('GET', '/api/v1/utils/backuplogs/')).results;
+    logs.value = (await api<{ results: Log[] }>('GET', '/api/v1/utils/backuplogs/')).results;
   } catch {
-    logs.value = [];
+    logs.value = null;
   }
 }
 void load();

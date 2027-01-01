@@ -72,14 +72,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { cloneDeep, debounce } from 'lodash-es';
+import { debounce } from 'lodash-es';
 import type { EditorView } from '@codemirror/view';
 import { api, apiAll } from '@/api/client';
-import type { Design, UploadedFile } from '@/api/types';
+import type { UploadedFile } from '@/api/types';
 import { useDesignStore } from '@/stores/design';
-import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
-import { useAutoSave } from '@/composables/autosave';
+import { useDesignForm } from '@/composables/designForm';
 import { usePdfPreview } from '@/composables/render';
 import { lintCss, lintTemplate } from '@/util/designLint';
 import SaveState from '@/components/SaveState.vue';
@@ -87,7 +86,6 @@ import PdfPreview from '@/components/PdfPreview.vue';
 import CodeEditor from '@/components/CodeEditor.vue';
 import PreviewDataEditor from '@/components/PreviewDataEditor.vue';
 
-type Form = Pick<Design, 'report_template' | 'report_styles' | 'report_preview_data'>;
 const TABS = [
   { id: 'html', label: 'HTML', icon: 'mdi-language-html5' },
   { id: 'css', label: 'CSS', icon: 'mdi-language-css3' },
@@ -96,20 +94,13 @@ const TABS = [
 ] as const;
 
 const store = useDesignStore();
-const auth = useAuthStore();
 const toast = useToastStore();
-const form = ref<Form | null>(null);
+const { form, save } = useDesignForm(['report_template', 'report_styles', 'report_preview_data'], 1500);
 const tab = ref<(typeof TABS)[number]['id']>('html');
 const assets = ref<UploadedFile[]>([]);
 const assetInput = ref<HTMLInputElement>();
 const assetToDelete = ref<UploadedFile | null>(null);
-const readonly = computed(() => !!store.design?.lock_info && store.design.lock_info.user.id !== auth.user?.id);
-
-const pick = (d: Design): Form => cloneDeep({ report_template: d.report_template, report_styles: d.report_styles, report_preview_data: d.report_preview_data });
-watch(() => store.design?.id, () => {
-  if (store.design) form.value = pick(store.design);
-}, { immediate: true });
-const save = useAutoSave(form, async (f) => pick(await store.save(f)), { delay: 1500, readonly });
+const readonly = computed(() => store.readonly);
 
 // ---- lint ----
 const assetNames = computed(() => assets.value.map((a) => a.name));
@@ -119,12 +110,17 @@ const lintStyles = (v: EditorView) => lintCss(v, assetsLoaded.value ? assetNames
 // ---- preview: re-rendered shortly after changes (or on demand) ----
 const preview = usePdfPreview();
 const autoRefresh = ref(true);
+let shown = '';
 function refresh() {
   if (!form.value || !store.design) return;
-  void preview.run(`/api/v1/projecttypes/${store.design.id}/preview/`, { report_template: form.value.report_template, report_styles: form.value.report_styles, report_preview_data: form.value.report_preview_data });
+  shown = JSON.stringify(form.value);
+  void preview.run(`/api/v1/projecttypes/${store.design.id}/preview/`, form.value);
 }
-const debouncedRefresh = debounce(refresh, 1500);
-watch(() => [form.value?.report_template, form.value?.report_styles, form.value?.report_preview_data], () => autoRefresh.value && debouncedRefresh(), { deep: true });
+const refreshChanged = debounce(() => {
+  // Saving puts the server's copy into the form, which is the same most of the time.
+  if (JSON.stringify(form.value) !== shown) refresh();
+}, 1500);
+watch(form, () => autoRefresh.value && refreshChanged(), { deep: true });
 
 // ---- split ----
 const editWidth = ref(52);

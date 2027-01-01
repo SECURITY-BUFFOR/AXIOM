@@ -35,21 +35,21 @@
               <strong>{{ a.user?.name || a.user?.username || 'Deleted user' }}</strong>
               <span class="muted">{{ formatTime(a.created) }}</span>
               <v-spacer />
-              <v-btn v-if="!readonly" icon="mdi-delete-outline" size="x-small" variant="text" density="compact" title="Delete reply" @click="deleteAnswer(c, a.id)" />
+              <v-btn v-if="!readonly && isOwn(a)" icon="mdi-delete-outline" size="x-small" variant="text" density="compact" title="Delete reply" @click="deleteAnswer(c, a.id)" />
             </div>
             <div class="comment-text">{{ a.text }}</div>
           </div>
 
           <div v-if="!readonly" class="d-flex align-center mt-2" style="gap: 4px">
             <v-text-field v-model="replies[c.id]" placeholder="Reply…" density="compact" hide-details variant="outlined" @keydown.enter.prevent="reply(c)" />
-            <v-btn icon="mdi-send" size="small" variant="text" :disabled="!replies[c.id]?.trim()" @click="reply(c)" />
+            <v-btn icon="mdi-send" size="small" variant="text" aria-label="Send reply" :disabled="!replies[c.id]?.trim()" @click="reply(c)" />
             <v-menu>
-              <template #activator="{ props: p }"><v-btn v-bind="p" icon="mdi-dots-vertical" size="small" variant="text" /></template>
+              <template #activator="{ props: p }"><v-btn v-bind="p" icon="mdi-dots-vertical" size="small" variant="text" aria-label="More actions" /></template>
               <v-list density="compact">
                 <v-list-item v-if="c.status === 'open'" prepend-icon="mdi-check" title="Resolve" @click="setStatus(c, 'resolved')" />
                 <v-list-item v-else prepend-icon="mdi-restore" title="Reopen" @click="setStatus(c, 'open')" />
                 <v-list-item v-if="isOwn(c)" prepend-icon="mdi-pencil" title="Edit" @click="startEdit(c)" />
-                <v-list-item prepend-icon="mdi-delete" title="Delete" @click="remove(c)" />
+                <v-list-item v-if="isOwn(c)" prepend-icon="mdi-delete" title="Delete" @click="remove(c)" />
               </v-list>
             </v-menu>
           </div>
@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
 import { api } from '@/api/client';
-import type { Comment, FieldSpec } from '@/api/types';
+import type { Comment, FieldSpec, UserShort } from '@/api/types';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 import { textOn } from '@/plugins/vuetify';
@@ -78,7 +78,8 @@ const editText = ref('');
 
 const visible = computed(() => props.comments.filter((c) => showResolved.value || c.status === 'open'));
 const base = computed(() => `/api/v1/pentestprojects/${props.projectId}/comments`);
-const isOwn = (c: Comment) => c.user?.id === auth.user?.id || auth.isAdmin;
+/** The author and project administrators can change and delete it. */
+const isOwn = ({ user }: { user?: UserShort | null }) => user?.id === auth.user?.id || auth.isAdmin || !!auth.user?.scope.includes('project_admin');
 const initial = (s?: string) => (s?.[0] ?? '?').toUpperCase();
 const formatTime = (s: string) => new Date(s).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
@@ -103,11 +104,17 @@ function fieldLabel(path: string): string {
   return out.join(' › ');
 }
 
+const busy = ref(false);
+/** One after the other: a second press of Enter would send the same answer again. */
 async function run(fn: () => Promise<unknown>) {
+  if (busy.value) return;
+  busy.value = true;
   try {
     await fn();
   } catch (e) {
     toast.error(e);
+  } finally {
+    busy.value = false;
   }
 }
 const reply = (c: Comment) =>

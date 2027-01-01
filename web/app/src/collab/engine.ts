@@ -11,7 +11,10 @@
 // or cannot be opened. After a connection loss the session reconnects with the same client id;
 // unconfirmed changes are sent again through the fallback endpoint (the server ignores those it
 // already applied) together with the events that were missed. When the server answers `resync`
-// the data is loaded again.
+// the data is loaded again and the local changes are put on top of it. A change that the server
+// refuses takes back its own field only.
+//
+// What happens to local changes is checked by `engine.check.mjs`.
 
 import { reactive } from 'vue';
 import { ChangeSet, EditorSelection, Text } from '@codemirror/state';
@@ -21,7 +24,8 @@ import type { CollabClientInfo, Comment, SelectionJSON } from '@/api/types';
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'fallback' | 'offline' | 'denied';
 export type ReloadReason = 'permissions' | 'resync' | 'design';
 export type ConnectOptions = { base: string; websockets?: boolean };
-export type UpdateKeyOptions = { sort?: { id: number; order: number }[]; updateAwareness?: boolean };
+/** `sort` says for each entry of a list where it is now (`order`), or that it is gone (null). */
+export type UpdateKeyOptions = { sort?: { id: number; order: number | null }[]; updateAwareness?: boolean };
 
 export type CollabState<T> = {
   connection: ConnectionState;
@@ -40,11 +44,29 @@ export type RemoteCursor = { clientId: string; color: string; name: string; sele
 type Msg = Record<string, unknown> & { type: string };
 
 /** Sync state of one text field: one batch on the way, later typing collected meanwhile. */
-type TextSync = { inflight: ChangeSet | null; inflightMsg: Msg | null; queued: ChangeSet | null; queuedSelection: SelectionJSON | null };
+type TextSync = {
+  /** The text without the local changes. */
+  stored: string;
+  inflight: ChangeSet | null;
+  inflightMsg: Msg | null;
+  queued: ChangeSet | null;
+  queuedSelection: SelectionJSON | null;
+  /** The text was replaced while a batch was on the way: that one will be refused, `queued` has it, too. */
+  overtaken: boolean;
+  /** Refused and put on top of newer data already once. */
+  retried: boolean;
+};
+/** A value that is on its way: how often, the last message, and what the server had before. */
+type KeySync = { stored: unknown; count: number; msg: Msg };
 
 const CLOSE_FORBIDDEN = 4443;
 const POLL_MS = 1500;
 const PING_MS = 25000;
+/** How long the answer to a ping may take. */
+const PONG_MS = 10000;
+/** First pause before a session that polls tries a websocket again. */
+const UPGRADE_MS = 60000;
+const NO_ACCESS = [401, 403, 404];
 
 // ---- paths: `a.b.[2].c` ----
 
@@ -55,7 +77,7 @@ function index(seg: string): number | null {
   const m = /^\[(\d+)\]$/.exec(seg);
   return m ? Number(m[1]) : null;
 }
-export function getAt(root: unknown, path: string): unknown {
+function getAt(root: unknown, path: string): unknown {
   let cur = root as Record<string, unknown> | unknown[] | null | undefined;
   for (const s of segments(path)) {
     if (cur == null || typeof cur !== 'object') return undefined;
@@ -64,14 +86,15 @@ export function getAt(root: unknown, path: string): unknown {
   }
   return cur;
 }
+/** Creates objects that are missing on the way, but not the finding or note itself. */
 function setAt(root: unknown, path: string, value: unknown): boolean {
   const segs = segments(path);
   let cur = root as Record<string, unknown>;
-  for (const s of segs.slice(0, -1)) {
+  for (const [depth, s] of segs.slice(0, -1).entries()) {
     const i = index(s);
     let next = (i !== null && Array.isArray(cur) ? (cur as unknown[])[i] : cur[s]) as Record<string, unknown> | undefined;
     if (next == null || typeof next !== 'object') {
-      if (i !== null) return false;
+      if (i !== null || depth < 2) return false;
       next = {};
       cur[s] = next;
     }
@@ -79,8 +102,10 @@ function setAt(root: unknown, path: string, value: unknown): boolean {
   }
   const last = segs[segs.length - 1];
   const i = index(last);
-  if (i !== null && Array.isArray(cur)) (cur as unknown[])[i] = value;
-  else cur[last] = value;
+  if (i !== null && Array.isArray(cur)) {
+    if (i >= cur.length) return false;
+    cur[i] = value;
+  } else cur[last] = value;
   return true;
 }
 function deleteAt(root: unknown, path: string) {
@@ -112,6 +137,17 @@ export function diffText(a: string, b: string): ChangeSet {
   return ChangeSet.of([{ from: start, to: endA, insert: b.slice(start, endB) }], a.length, '\n');
 }
 
+/**
+ * Editors count a line break as one character, also where an imported text has two (`\r\n`): the
+ * first change makes one of them.
+ */
+function forStored(text: string, changes: ChangeSet): ChangeSet {
+  if (changes.length === text.length || !text.includes('\r')) return changes;
+  const breaks = Array.from(text.matchAll(/\r(\n?)/g), (m) => ({ from: m.index, to: m.index + 1, insert: m[1] ? '' : '\n' }));
+  const unified = ChangeSet.of(breaks, text.length, '\n');
+  return unified.newLength === changes.length ? unified.compose(changes) : changes;
+}
+
 /** Applies a change set to a plain string (only `\n` separates lines, as on the server). */
 export function applyText(changes: ChangeSet, text: string): string {
   return changes.apply(Text.of(text.split('\n'))).sliceString(0, undefined, '\n');
@@ -119,30 +155,50 @@ export function applyText(changes: ChangeSet, text: string): string {
 const isHigh = (c: number) => c >= 0xd800 && c < 0xdc00;
 const isLow = (c: number) => c >= 0xdc00 && c < 0xe000;
 
+/** Positions come from others and from stored comments: they may be behind the end of the text. */
+const mapPos = (pos: number, changes: ChangeSet, side: number) => changes.mapPos(Math.max(0, Math.min(pos, changes.length)), side);
 function mapSelection(sel: SelectionJSON, changes: ChangeSet): SelectionJSON {
-  return { main: sel.main, ranges: sel.ranges.map((r) => ({ anchor: changes.mapPos(r.anchor, 1), head: changes.mapPos(r.head, 1) })) };
+  return { main: sel.main, ranges: sel.ranges.map((r) => ({ anchor: mapPos(r.anchor, changes, 1), head: mapPos(r.head, changes, 1) })) };
 }
+/** The selection of somebody else, if it is one. */
+function receivedSelection(value: unknown): SelectionJSON | null {
+  const ranges = (value as SelectionJSON | null)?.ranges;
+  const valid = Array.isArray(ranges) && ranges.every((r) => Number.isFinite(r?.anchor) && Number.isFinite(r?.head));
+  return valid ? (value as SelectionJSON) : null;
+}
+const canWriteAfter = (init: Msg) => !!(init.permissions as { write?: boolean } | undefined)?.write;
 function selectionJSON(sel: EditorSelection | SelectionJSON | null | undefined): SelectionJSON | null {
   if (!sel) return null;
   if (sel instanceof EditorSelection) return sel.toJSON() as SelectionJSON;
   return sel;
 }
 
+/** Sessions that wait until somebody is signed in again. */
+const signedOut = new Set<() => void>();
+/** Somebody is signed in again: open sessions connect and send what was kept. */
+export function signedInAgain() {
+  const waiting = [...signedOut];
+  signedOut.clear();
+  for (const connect of waiting) connect();
+}
+
 export class CollabSession<T extends object> {
   readonly state: CollabState<T>;
-  protected readonly kind: string;
   private base: string | null = null;
   private target: string | null = null;
   private useWebsockets = true;
   private ws: WebSocket | null = null;
   private generation = 0;
   private texts = new Map<string, TextSync>();
-  /** Paths with update_key messages awaiting their echo, and the last message per path. */
-  private keyCounts = new Map<string, number>();
-  private keyMsgs = new Map<string, Msg>();
+  /** Values awaiting their echo, the last one set at the end. */
+  private keys = new Map<string, KeySync>();
   private outbox: Msg[] = [];
   private polling = false;
+  /** A poll is waiting for its answer. */
+  private asking = false;
   private pollTimer: number | null = null;
+  private upgradeTimer: number | null = null;
+  private upgrades = 0;
   private pingTimer: number | null = null;
   private retryTimer: number | null = null;
   private retries = 0;
@@ -150,13 +206,13 @@ export class CollabSession<T extends object> {
   private holding: Msg[] | null = null;
   private remoteListeners = new Map<string, Set<(changes: ChangeSet) => void>>();
   private reloadListeners = new Set<(reason: ReloadReason) => void>();
+  private refusedListeners = new Set<(message: string) => void>();
   private settleWaiters: (() => void)[] = [];
   private awareness: { path: string | null; selection: SelectionJSON | null } = { path: null, selection: null };
   private awarenessTimer: number | null = null;
   protected createWaiters: { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = [];
 
-  constructor(kind: string) {
-    this.kind = kind;
+  constructor() {
     this.state = reactive({
       connection: 'disconnected',
       permissions: { read: false, write: false },
@@ -189,6 +245,7 @@ export class CollabSession<T extends object> {
     this.generation++;
     this.closeSocket();
     this.stopTimers();
+    signedOut.delete(this.signedIn);
     this.target = null;
     this.base = null;
     this.reset();
@@ -204,21 +261,31 @@ export class CollabSession<T extends object> {
     return () => this.reloadListeners.delete(cb);
   }
 
+  /** Calls `cb` with the reason when a local change was not taken and its field was set back. */
+  onRefused(cb: (message: string) => void): () => void {
+    this.refusedListeners.add(cb);
+    return () => this.refusedListeners.delete(cb);
+  }
+
   private reset() {
     this.texts.clear();
-    this.keyCounts.clear();
-    this.keyMsgs.clear();
+    this.keys.clear();
     this.outbox = [];
     this.holding = null;
-    for (const w of this.createWaiters) w.reject(new Error('Connection reset'));
-    this.createWaiters = [];
+    this.failCreates();
     this.updatePending();
   }
 
+  /** Whatever was being created: its answer will not come any more. */
+  private failCreates() {
+    for (const w of this.createWaiters.splice(0)) w.reject(new Error('The connection was lost before the server answered.'));
+  }
+
   private stopTimers() {
-    for (const t of [this.pollTimer, this.pingTimer, this.retryTimer, this.awarenessTimer]) if (t !== null) window.clearTimeout(t);
-    this.pollTimer = this.pingTimer = this.retryTimer = this.awarenessTimer = null;
+    for (const t of [this.pollTimer, this.upgradeTimer, this.pingTimer, this.retryTimer, this.awarenessTimer]) if (t !== null) window.clearTimeout(t);
+    this.pollTimer = this.upgradeTimer = this.pingTimer = this.retryTimer = this.awarenessTimer = null;
     this.polling = false;
+    this.asking = false;
   }
 
   private closeSocket() {
@@ -238,7 +305,7 @@ export class CollabSession<T extends object> {
   private open() {
     const gen = this.generation;
     if (!this.useWebsockets) {
-      void this.startPolling(gen);
+      void this.probe(gen);
       return;
     }
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -256,45 +323,93 @@ export class CollabSession<T extends object> {
       } catch {
         return;
       }
+      if (this.pingTimer !== null) this.keepAlive(gen);
       this.receive(msg, 'ws');
     };
     ws.onclose = (e) => {
       if (gen !== this.generation || this.ws !== ws) return;
       this.ws = null;
-      if (this.pingTimer !== null) window.clearTimeout(this.pingTimer);
-      if (e.code === CLOSE_FORBIDDEN) {
-        this.denied();
-        return;
-      }
-      if (!opened) {
-        // The handshake was refused or the network is down: ask the fallback why.
-        void this.probe(gen);
-        return;
-      }
-      this.state.connection = 'offline';
-      this.scheduleRetry(gen);
+      // The handshake was refused or the network is down: ask over HTTP why.
+      if (!opened) void this.probe(gen);
+      else if (e.code === CLOSE_FORBIDDEN) void this.askForAccess(gen);
+      else this.lost(gen);
     };
   }
 
-  /** The websocket could not be opened: no access, no network, or no websockets (proxy). */
+  /** The connection is gone: local changes are kept, and it is tried again. */
+  private lost(gen: number) {
+    this.closeSocket();
+    this.offline();
+    this.scheduleRetry(gen);
+  }
+
+  private offline() {
+    if (this.pingTimer !== null) window.clearTimeout(this.pingTimer);
+    this.pingTimer = null;
+    this.holding = null;
+    this.state.connection = 'offline';
+    this.state.clients = [];
+    this.failCreates();
+  }
+
+  /** No websocket (they are off, a proxy lets none through, no network): polls over HTTP if that works. */
   private async probe(gen: number) {
     try {
       const init = await api<Msg>('GET', this.url('fallback/'));
       if (gen !== this.generation) return;
-      // Reachable over HTTP but not over a websocket (e.g. a proxy): poll instead.
-      this.useWebsockets = false;
       this.polling = true;
       await this.onInit(init, 'fallback');
+      if (gen !== this.generation) return;
       this.schedulePoll(POLL_MS);
+      this.scheduleUpgrade(gen);
+    } catch (e) {
+      if (gen === this.generation) this.unreachable(e, gen);
+    }
+  }
+
+  /** A request of its own did not work: there is no connection, nobody is signed in, or no access. */
+  private unreachable(e: unknown, gen: number) {
+    const status = e instanceof ApiError ? e.status : 0;
+    if (!NO_ACCESS.includes(status)) return this.lost(gen);
+    this.stopTimers();
+    this.closeSocket();
+    if ((e as ApiError).code === 'not_authenticated') {
+      // Local changes are kept until somebody is signed in again.
+      this.offline();
+      signedOut.add(this.signedIn);
+      return;
+    }
+    this.reset();
+    this.state.connection = 'denied';
+    this.state.permissions = { read: false, write: false };
+  }
+
+  private readonly signedIn = () => {
+    this.retries = 0;
+    this.state.connection = 'connecting';
+    this.open();
+  };
+
+  /** The server ended the connection or refused a request: signed out, no access, or read-only now. */
+  private async askForAccess(gen: number) {
+    this.stopTimers();
+    this.offline();
+    try {
+      const init = await api<Msg>('GET', this.url('fallback/'));
+      if (gen !== this.generation) return;
+      if (!canWriteAfter(init)) {
+        this.reset();
+        this.state.version = 0;
+        this.state.permissions.write = false;
+        this.emitReload('permissions');
+      }
+      this.retryTimer = window.setTimeout(() => {
+        if (gen === this.generation) this.open();
+      }, 1500);
     } catch (e) {
       if (gen !== this.generation) return;
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
-        this.state.connection = 'denied';
-        this.state.permissions = { read: false, write: false };
-        return;
-      }
-      this.state.connection = 'offline';
-      this.scheduleRetry(gen);
+      this.unreachable(e, gen);
+      if (this.state.connection === 'denied') this.emitReload('permissions');
     }
   }
 
@@ -306,29 +421,34 @@ export class CollabSession<T extends object> {
     }, delay);
   }
 
-  /** Lost (write) access: show read-only, tell the page, then reconnect read-only if possible. */
-  private denied() {
-    this.state.connection = 'denied';
-    this.state.permissions.write = false;
-    this.reset();
-    this.emitReload('permissions');
-    const gen = this.generation;
-    this.retryTimer = window.setTimeout(() => {
-      if (gen === this.generation) this.open();
-    }, 1500);
+  /** Perhaps there was no websocket only for the moment, e.g. while the server was starting. */
+  private scheduleUpgrade(gen: number) {
+    if (!this.useWebsockets) return;
+    const attempt = () => {
+      if (gen !== this.generation) return;
+      if (this.asking || this.outbox.length || this.createWaiters.length) {
+        this.upgradeTimer = window.setTimeout(attempt, POLL_MS);
+        return;
+      }
+      this.stopTimers();
+      this.open();
+    };
+    this.upgradeTimer = window.setTimeout(attempt, UPGRADE_MS * 2 ** Math.min(this.upgrades++, 4));
   }
 
   private emitReload(reason: ReloadReason) {
     for (const cb of this.reloadListeners) cb(reason);
   }
 
-  /** Throws away local state and loads everything again. */
+  /** Loads everything again and puts the local changes on top of it. */
   resync(reason: ReloadReason = 'resync') {
     if (!this.base || !this.target) return;
     const gen = ++this.generation;
     this.closeSocket();
     this.stopTimers();
-    this.reset();
+    this.outbox = [];
+    this.holding = null;
+    this.failCreates();
     this.state.version = 0;
     this.state.connection = 'connecting';
     this.emitReload(reason);
@@ -344,34 +464,19 @@ export class CollabSession<T extends object> {
     // Offline: text and key changes are kept and sent again after reconnecting.
   }
 
+  /** Asks for a sign of life after a while without one. Browsers notice a dead connection only after minutes. */
   private keepAlive(gen: number) {
+    if (this.pingTimer !== null) window.clearTimeout(this.pingTimer);
     this.pingTimer = window.setTimeout(() => {
       if (gen !== this.generation) return;
       this.send({ type: 'ping' });
-      this.keepAlive(gen);
+      this.pingTimer = window.setTimeout(() => {
+        if (gen === this.generation) this.lost(gen);
+      }, PONG_MS);
     }, PING_MS);
   }
 
   // ---- polling (HTTP fallback) ----
-
-  private async startPolling(gen: number) {
-    try {
-      const init = await api<Msg>('GET', this.url('fallback/'));
-      if (gen !== this.generation) return;
-      this.polling = true;
-      await this.onInit(init, 'fallback');
-      this.schedulePoll(POLL_MS);
-    } catch (e) {
-      if (gen !== this.generation) return;
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
-        this.state.connection = 'denied';
-        this.state.permissions = { read: false, write: false };
-        return;
-      }
-      this.state.connection = 'offline';
-      this.scheduleRetry(gen);
-    }
-  }
 
   private schedulePoll(ms: number) {
     if (!this.polling) return;
@@ -388,6 +493,7 @@ export class CollabSession<T extends object> {
 
   private async poll(gen: number) {
     const messages = this.outbox.splice(0);
+    this.asking = true;
     try {
       const res = await api<{ version: number; clients: CollabClientInfo[]; permissions?: { write: boolean }; messages: Msg[] }>('POST', this.url('fallback/', false), {
         version: this.state.version,
@@ -395,6 +501,7 @@ export class CollabSession<T extends object> {
         messages,
       });
       if (gen !== this.generation) return;
+      this.asking = false;
       this.state.connection = 'fallback';
       this.retries = 0;
       for (const m of res.messages) this.receive(m, 'poll');
@@ -404,14 +511,15 @@ export class CollabSession<T extends object> {
       this.schedulePoll(this.outbox.length ? 50 : POLL_MS);
     } catch (e) {
       if (gen !== this.generation) return;
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
-        this.polling = false;
-        this.denied();
+      this.asking = false;
+      if (e instanceof ApiError && NO_ACCESS.includes(e.status)) {
+        void this.askForAccess(gen);
         return;
       }
       // Unknown outcome: send the unconfirmed changes again with the next poll.
-      this.state.connection = 'offline';
-      this.outbox.unshift(...this.unconfirmedMessages());
+      this.offline();
+      this.outbox = this.unconfirmedMessages();
+      this.updatePending();
       this.schedulePoll(Math.min(30000, 2000 * ++this.retries));
     }
   }
@@ -433,35 +541,43 @@ export class CollabSession<T extends object> {
   private async onInit(msg: Msg, connection: 'connected' | 'fallback') {
     const gen = this.generation;
     this.retries = 0;
-    const hadData = this.state.data !== null && this.state.clientId === msg.client_id;
+    const continues = this.state.data !== null && this.state.version > 0 && this.state.clientId === msg.client_id;
     this.state.clientId = msg.client_id as string;
-    this.state.permissions = { read: true, write: !!(msg.permissions as { write?: boolean })?.write };
-    this.state.clients = (msg.clients as CollabClientInfo[]) ?? [];
-    if (connection === 'connected') this.keepAlive(gen);
-    const unconfirmed = this.unconfirmedMessages();
-    const local = unconfirmed.length > 0 || [...this.texts.values()].some((t) => t.queued);
-    if (hadData && local && !this.polling) {
+    this.state.permissions = { read: true, write: canWriteAfter(msg) };
+    this.state.clients = ((msg.clients as CollabClientInfo[]) ?? []).map((c) => ({ ...c, selection: receivedSelection(c.selection) }));
+    if (connection === 'connected') {
+      this.upgrades = 0;
+      this.keepAlive(gen);
+    }
+    const local = this.texts.size > 0 || this.keys.size > 0;
+    if (local && continues) {
       // Reconnected with unsaved changes: send them again (duplicates are ignored) and fetch
       // what was missed since our version, then continue with the live events.
       this.holding = [];
       try {
-        const res = await api<{ messages: Msg[] }>('POST', this.url('fallback/', false), { version: this.state.version, client_id: this.state.clientId, messages: unconfirmed });
+        const res = await api<{ messages: Msg[] }>('POST', this.url('fallback/', false), { version: this.state.version, client_id: this.state.clientId, messages: this.unconfirmedMessages() });
         if (gen !== this.generation) return;
         for (const m of res.messages) this.dispatch(m);
-      } catch {
         if (gen !== this.generation) return;
-        this.holding = null;
-        this.resync();
+      } catch (e) {
+        if (gen !== this.generation) return;
+        if (e instanceof ApiError && NO_ACCESS.includes(e.status)) {
+          this.closeSocket();
+          void this.askForAccess(gen);
+        } else {
+          this.stopTimers();
+          this.lost(gen);
+        }
         return;
       }
       const held = this.holding ?? [];
       this.holding = null;
       for (const m of held) this.dispatch(m);
+      if (gen !== this.generation) return;
     } else {
-      this.reset();
       this.state.version = msg.version as number;
       this.state.data = ((msg.data as T) ?? null) as CollabState<T>['data'];
-      this.afterInit();
+      if (local) this.restore();
     }
     this.state.connection = connection;
     for (const path of this.texts.keys()) this.flushText(path);
@@ -469,8 +585,31 @@ export class CollabSession<T extends object> {
     this.updatePending();
   }
 
-  /** Hook for subclasses (e.g. derived state). */
-  protected afterInit() {}
+  /** Puts the local changes on top of data that was loaded anew, and sends the values again. */
+  private restore() {
+    for (const [path, key] of this.keys) {
+      key.stored = getAt(this.state.data, path);
+      if (this.state.permissions.write && setAt(this.state.data, path, key.msg.value)) {
+        key.count = 1;
+        key.msg.version = this.state.version;
+        this.send(key.msg);
+      } else this.drop(this.keys, path);
+    }
+    for (const [path, sync] of this.texts) {
+      if (sync.inflight && !sync.overtaken && getAt(this.state.data, path) === applyText(sync.inflight, sync.stored)) this.confirm(sync);
+      if (!this.state.permissions.write || !this.rebase(path, sync)) this.drop(this.texts, path);
+    }
+  }
+
+  /** There is no place for a local change any more. */
+  private drop(local: Map<string, unknown>, path: string) {
+    local.delete(path);
+    this.tellRefused('What you were editing was removed or replaced meanwhile. Your last change there was not saved.');
+  }
+
+  private tellRefused(message: string) {
+    for (const cb of this.refusedListeners) cb(message);
+  }
 
   private dispatch(msg: Msg) {
     switch (msg.type) {
@@ -491,7 +630,7 @@ export class CollabSession<T extends object> {
         const c = this.state.clients.find((x) => x.client_id === msg.client_id);
         if (c) {
           c.path = (msg.path as string | null) ?? null;
-          c.selection = (msg.selection as SelectionJSON | null) ?? null;
+          c.selection = receivedSelection(msg.selection);
         }
         return;
       }
@@ -501,6 +640,12 @@ export class CollabSession<T extends object> {
     this.state.version = msg.version;
     const mine = !!msg.client_id && msg.client_id === this.state.clientId;
     const path = msg.path as string;
+    const [kind, id, ...below] = segments(path);
+    if (below.length && !getAt(this.state.data, `${kind}.${id}`)) {
+      // Something that we do not know, e.g. a note that was moved to where we may see it.
+      this.resync();
+      return;
+    }
     switch (msg.type) {
       case 'collab.update_text':
         this.onText(path, msg, mine);
@@ -528,12 +673,35 @@ export class CollabSession<T extends object> {
       this.createWaiters.splice(waiter, 1)[0].reject(new Error(String(msg.message ?? 'Failed')));
       return;
     }
-    if (msg.code === 'resync' || (path && (this.texts.has(path) || this.keyCounts.has(path)))) {
-      // The server did not take a local change: start again from the stored data.
+    const sync = path ? this.texts.get(path) : undefined;
+    if (sync?.overtaken) {
+      sync.overtaken = false;
+      sync.inflight = null;
+      this.flushText(path!);
+    } else if (msg.code === 'resync' && (!path || (sync && !sync.retried))) {
+      if (sync) sync.retried = true;
       this.resync();
-      return;
+    } else if (path && (sync || this.keys.has(path))) this.refuse(path, String(msg.message ?? 'A change was not saved.'));
+    else console.warn('collaboration error', msg);
+    this.updatePending();
+  }
+
+  /** The server did not take a change: its field gets back what is stored, everything else stays. */
+  private refuse(path: string, message: string) {
+    const sync = this.texts.get(path);
+    if (sync) {
+      this.texts.delete(path);
+      const text = getAt(this.state.data, path);
+      if (!this.isReplaced(path) && typeof text === 'string') {
+        this.afterTextChange(path, diffText(text, sync.stored));
+        setAt(this.state.data, path, sync.stored);
+      }
+    } else {
+      const { stored } = this.keys.get(path)!;
+      this.keys.delete(path);
+      this.setStored(path, stored);
     }
-    console.warn('collaboration error', msg);
+    this.tellRefused(message);
   }
 
   // ---- text ----
@@ -542,13 +710,13 @@ export class CollabSession<T extends object> {
     const sync = this.texts.get(path);
     if (mine && sync?.inflight) {
       // Our batch is stored: the next one can go.
-      sync.inflight = null;
-      sync.inflightMsg = null;
+      this.confirm(sync);
       if (!sync.queued) this.texts.delete(path);
       this.flushText(path);
       return;
     }
-    if (mine) return;
+    // Our value for all of it is on its way and will win.
+    if (mine || this.isReplaced(path)) return;
     const doc = getAt(this.state.data, path);
     let text = typeof doc === 'string' ? doc : '';
     for (const u of (msg.updates as { changes: unknown }[]) ?? []) {
@@ -558,6 +726,10 @@ export class CollabSession<T extends object> {
       } catch {
         this.resync();
         return;
+      }
+      if (sync) {
+        if (c.length !== sync.stored.length) return this.resync();
+        sync.stored = applyText(c, sync.stored);
       }
       if (sync?.inflight) {
         if (c.length !== sync.inflight.length) return this.resync();
@@ -579,25 +751,55 @@ export class CollabSession<T extends object> {
     }
   }
 
-  /** A local text change (from an editor): applied at once, sent when the field is free. */
-  updateText(path: string, changes: ChangeSet, selection?: EditorSelection | SelectionJSON | null) {
-    if (!this.state.data || changes.empty) return;
-    const doc = getAt(this.state.data, path);
-    const text = typeof doc === 'string' ? doc : '';
-    if (changes.length !== text.length) return this.resync();
-    setAt(this.state.data, path, applyText(changes, text));
-    this.afterTextChange(path, changes);
+  /** The batch on the way is stored. */
+  private confirm(sync: TextSync) {
+    sync.stored = applyText(sync.inflight!, sync.stored);
+    sync.inflight = null;
+    sync.inflightMsg = null;
+    sync.retried = false;
+  }
+
+  /** `state.data` has another stored text now: puts the local changes on top. False when there is no text. */
+  private rebase(path: string, sync: TextSync): boolean {
+    const text = getAt(this.state.data, path) ?? '';
+    if (typeof text !== 'string') return false;
+    const local = sync.inflight && sync.queued ? sync.inflight.compose(sync.queued) : (sync.inflight ?? sync.queued);
+    if (!local) return false;
+    const mapped = local.map(diffText(sync.stored, text), false);
+    if (!setAt(this.state.data, path, applyText(mapped, text))) return false;
+    this.afterTextChange(path, mapped);
+    Object.assign(sync, { stored: text, inflight: null, inflightMsg: null, queued: mapped, overtaken: false });
+    return true;
+  }
+
+  /**
+   * A local text change (from an editor): applied at once, sent when the field is free. False when
+   * it does not fit the text here or nothing may be changed.
+   */
+  updateText(path: string, change: ChangeSet, selection?: EditorSelection | SelectionJSON | null): boolean {
+    if (!this.state.data || !this.canWrite) return false;
+    const doc = getAt(this.state.data, path) ?? '';
+    if (typeof doc !== 'string') return false;
+    const changes = forStored(doc, change);
+    if (changes.length !== doc.length) return false;
+    if (changes.empty) return true;
+    const text = applyText(changes, doc);
+    if (this.setMissingParent(path, text)) return true;
+    if (!setAt(this.state.data, path, text)) return false;
+    // The change is kept first: nothing after this may lose it.
     let sync = this.texts.get(path);
     if (!sync) {
-      sync = { inflight: null, inflightMsg: null, queued: null, queuedSelection: null };
+      sync = { stored: doc, inflight: null, inflightMsg: null, queued: null, queuedSelection: null, overtaken: false, retried: false };
       this.texts.set(path, sync);
     }
     sync.queued = sync.queued ? sync.queued.compose(changes) : changes;
     sync.queuedSelection = selectionJSON(selection);
+    this.afterTextChange(path, changes);
     // The server announces the selection sent with the change to the others.
     if (sync.queuedSelection) this.awareness = { path, selection: sync.queuedSelection };
     this.flushText(path);
     this.updatePending();
+    return true;
   }
 
   /** Replace a text value (plain inputs): sent as a minimal change set. */
@@ -612,7 +814,8 @@ export class CollabSession<T extends object> {
   private flushText(path: string) {
     const sync = this.texts.get(path);
     if (!sync || sync.inflight || !sync.queued) return;
-    if (!this.isOnline()) return;
+    // The server refuses changes of a text that is replaced: they go after the new value.
+    if (!this.isOnline() || this.isReplaced(path)) return;
     const msg: Msg = {
       type: 'collab.update_text',
       path,
@@ -627,7 +830,13 @@ export class CollabSession<T extends object> {
   }
 
   private isOnline() {
-    return (this.ws && this.ws.readyState === WebSocket.OPEN && this.holding === null) || this.polling;
+    return this.holding === null && ((this.ws && this.ws.readyState === WebSocket.OPEN) || this.polling);
+  }
+
+  /** A value for `path` or something around it is on its way. */
+  private isReplaced(path: string): boolean {
+    for (const key of this.keys.keys()) if (within(path, key)) return true;
+    return false;
   }
 
   /** Comments ranges and remote cursors follow text changes. */
@@ -637,8 +846,8 @@ export class CollabSession<T extends object> {
       for (const c of Object.values(comments)) {
         if (c.path !== path || !c.text_range) continue;
         const wasEmpty = c.text_range.from >= c.text_range.to;
-        const from = changes.mapPos(c.text_range.from, 1);
-        const to = Math.max(from, changes.mapPos(c.text_range.to, -1));
+        const from = mapPos(c.text_range.from, changes, 1);
+        const to = Math.max(from, mapPos(c.text_range.to, changes, -1));
         c.text_range = !wasEmpty && from >= to ? null : { from, to };
       }
     }
@@ -663,29 +872,52 @@ export class CollabSession<T extends object> {
   // ---- other values ----
 
   updateKey(path: string, value: unknown, opts: UpdateKeyOptions = {}) {
-    if (!this.state.data) return;
-    setAt(this.state.data, path, value);
+    if (!this.state.data || !this.canWrite) return;
+    if (this.setMissingParent(path, value)) return;
+    const before = this.keys.get(path);
+    const stored = before ? before.stored : getAt(this.state.data, path);
+    if (!setAt(this.state.data, path, value)) return;
+    // The new value has what was typed below it.
+    for (const [p, sync] of this.texts) {
+      if (!within(p, path)) continue;
+      sync.queued = null;
+      if (!sync.inflight || sync.overtaken) this.texts.delete(p);
+    }
     const msg: Msg = { type: 'collab.update_key', path, value, version: this.state.version, ...(opts.sort ? { sort: opts.sort } : {}) };
-    this.keyCounts.set(path, (this.keyCounts.get(path) ?? 0) + 1);
-    this.keyMsgs.set(path, msg);
+    this.keys.delete(path);
+    this.keys.set(path, { stored, count: (before?.count ?? 0) + 1, msg });
     this.send(msg);
     if (opts.updateAwareness) this.setAwareness(path);
     this.updatePending();
   }
 
-  private onKey(path: string, value: unknown, mine: boolean) {
-    if (mine && this.keyCounts.has(path)) {
-      const n = (this.keyCounts.get(path) ?? 1) - 1;
-      if (n > 0) {
-        this.keyCounts.set(path, n);
-        return;
-      }
-      this.keyCounts.delete(path);
-      this.keyMsgs.delete(path);
-    } else if (this.keyCounts.has(path)) {
-      // Our newer value is on its way and will win.
-      return;
+  /**
+   * An object that is not stored yet (a field that was added to the design later) has no place for
+   * values below it: the object is set, with the value in it.
+   */
+  private setMissingParent(path: string, value: unknown): boolean {
+    const segs = segments(path);
+    for (let end = 3; end < segs.length; end++) {
+      const parent = segs.slice(0, end).join('.');
+      if (getAt(this.state.data, parent) != null) continue;
+      const below = segs.slice(end);
+      if (below.some((s) => index(s) !== null)) return false;
+      this.updateKey(parent, below.reduceRight<unknown>((inner, s) => ({ [s]: inner }), value));
+      return true;
     }
+    return false;
+  }
+
+  protected onKey(path: string, value: unknown, mine: boolean) {
+    const key = this.keys.get(path);
+    if (key) {
+      key.stored = value;
+      if (mine) key.count--;
+      // Our newer value is on its way and will win.
+      if (!mine || key.count > 0) return;
+      this.keys.delete(path);
+    }
+    if (this.isReplaced(path)) return;
     if (path === 'project.project_type') {
       this.resync('design');
       return;
@@ -696,7 +928,27 @@ export class CollabSession<T extends object> {
       else this.resync('permissions');
       return;
     }
+    this.setStored(path, value);
+  }
+
+  /** A value of the server replaces what was there; local changes below it stay. */
+  private setStored(path: string, value: unknown) {
     setAt(this.state.data, path, value);
+    for (const [p, key] of this.keys) {
+      if (!within(p, path)) continue;
+      key.stored = getAt(this.state.data, p);
+      if (!setAt(this.state.data, p, key.msg.value)) this.drop(this.keys, p);
+    }
+    for (const [p, sync] of this.texts) {
+      if (!within(p, path)) continue;
+      const underway = !!sync.inflight;
+      if (!this.rebase(p, sync)) this.drop(this.texts, p);
+      else if (underway) {
+        // The server had the other text when our batch came, or will have it: that one is refused.
+        sync.inflight = ChangeSet.empty(sync.stored.length);
+        sync.overtaken = true;
+      } else this.flushText(p);
+    }
   }
 
   protected applyCreate(path: string, value: unknown, mine: boolean) {
@@ -710,15 +962,16 @@ export class CollabSession<T extends object> {
 
   protected applyDelete(path: string) {
     deleteAt(this.state.data, path);
+    for (const local of [this.texts, this.keys]) for (const p of local.keys()) if (within(p, path)) local.delete(p);
   }
 
   protected applySort(path: string, items: Record<string, unknown>[]) {
     const list = getAt(this.state.data, path) as Record<string, Record<string, unknown>> | undefined;
     if (!list) return;
+    // Something that we do not know was moved to where we may see it.
+    if (items.some((it) => !list[String(it.id)])) return this.resync();
     for (const it of items) {
-      const obj = list[String(it.id)];
-      if (!obj) continue;
-      for (const [k, v] of Object.entries(it)) if (k !== 'id') obj[k] = v;
+      for (const [k, v] of Object.entries(it)) if (k !== 'id') list[String(it.id)][k] = v;
     }
   }
 
@@ -765,18 +1018,25 @@ export class CollabSession<T extends object> {
 
   // ---- bookkeeping ----
 
-  /** Messages of changes the server has not confirmed (sent again after reconnecting). */
+  /** Changes the server has not confirmed, to be sent again: one message for each field from now on. */
   private unconfirmedMessages(): Msg[] {
     const out: Msg[] = [];
-    for (const sync of this.texts.values()) if (sync.inflightMsg) out.push(sync.inflightMsg);
-    for (const m of this.keyMsgs.values()) out.push(m);
+    for (const sync of this.texts.values()) {
+      if (sync.inflightMsg) out.push(sync.inflightMsg);
+      else sync.inflight = null; // its refusal went with the connection
+      sync.overtaken = false;
+    }
+    for (const key of this.keys.values()) {
+      key.count = 1;
+      out.push(key.msg);
+    }
     return out;
   }
 
   private updatePending() {
     let n = 0;
     for (const s of this.texts.values()) n += (s.inflight ? 1 : 0) + (s.queued ? 1 : 0);
-    for (const c of this.keyCounts.values()) n += c;
+    for (const key of this.keys.values()) n += key.count;
     this.state.pending = n;
     if (n === 0 && this.settleWaiters.length) {
       const waiters = this.settleWaiters.splice(0);

@@ -152,7 +152,7 @@
       <div class="d-flex align-center mb-1">
         <span class="font-weight-medium">Uploads</span>
         <v-spacer />
-        <v-btn v-if="!uploading" size="x-small" variant="text" @click="uploads = []">Close</v-btn>
+        <v-btn v-if="!uploading" size="x-small" variant="text" @click="clear(true)">Close</v-btn>
       </div>
       <div v-for="u in uploads" :key="u.key" class="fw-upload">
         <span class="text-truncate" style="min-width: 0; flex: 1">{{ u.name }}</span>
@@ -221,10 +221,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { api, ApiError, apiUpload } from '@/api/client';
+import { api, ApiError } from '@/api/client';
 import type { FieldworkItem } from '@/api/types';
 import { useProjectStore } from '@/stores/project';
 import { useToastStore } from '@/stores/toast';
+import { uploadFiles, useUploads, type Picked } from '@/stores/uploads';
 import { bytes, dateTime, relative } from '@/util/format';
 
 const route = useRoute();
@@ -241,27 +242,36 @@ const loaded = ref(false);
 const byId = computed(() => new Map(items.value.map((i) => [i.id, i])));
 const filter = ref<string | null>('');
 
-async function load() {
+/** `quiet`: nobody asked for it, so an error is not shown every five seconds. */
+async function load(quiet = false) {
+  const from = base.value;
   try {
-    items.value = await api<FieldworkItem[]>('GET', `${base.value}/`);
+    const now = await api<FieldworkItem[]>('GET', `${from}/`);
+    if (from !== base.value) return;
+    items.value = now;
     loaded.value = true;
     for (const id of [...selected]) if (!byId.value.has(id)) selected.delete(id);
     if (folderId.value && !byId.value.has(folderId.value)) void router.replace(folderRoute(null));
   } catch (e) {
-    toast.error(e);
+    if (!quiet) toast.error(e);
   }
 }
 // Others may add files too: refresh while the page is visible.
 let timer: number | undefined;
+let left = false;
 onMounted(() => {
   void load();
   timer = window.setInterval(() => {
-    if (document.visibilityState === 'visible' && !uploading.value && renaming.value === null) void load();
+    if (document.visibilityState === 'visible' && !uploading.value && renaming.value === null) void load(true);
   }, 5000);
 });
-onBeforeUnmount(() => window.clearInterval(timer));
+onBeforeUnmount(() => {
+  left = true;
+  window.clearInterval(timer);
+});
 watch(projectId, () => {
   loaded.value = false;
+  items.value = [];
   void load();
 });
 
@@ -465,51 +475,21 @@ async function doDelete() {
 }
 
 // ---- upload: picker, folder picker, or files dropped from the desktop ----
-type Upload = { key: number; name: string; progress: number; done: boolean; error: string };
-const uploads = ref<Upload[]>([]);
-const uploading = ref(false);
+const { uploads, uploading, clear } = useUploads(() => projectId.value);
 const fileInput = ref<HTMLInputElement>();
 const folderInput = ref<HTMLInputElement>();
-let uploadKey = 0;
 
-/** Create (or reuse) the folders of a relative path below `parent`; returns the last folder's id. */
-async function ensureFolders(parent: string | null, dirs: string[]): Promise<string | null> {
-  let cur = parent;
-  for (const name of dirs) {
-    // Names are unique per folder ignoring case (server rule).
-    const existing = items.value.find((i) => i.kind === 'folder' && i.parent === cur && i.name.toLowerCase() === name.toLowerCase());
-    if (existing) {
-      cur = existing.id;
-      continue;
-    }
-    const created = await api<FieldworkItem>('POST', `${base.value}/folders/`, { name, parent: cur });
-    items.value.push(created);
-    cur = created.id;
-  }
-  return cur;
-}
-
-async function uploadFiles(files: { file: File; dirs: string[] }[]) {
+async function upload(files: Picked[]) {
   if (!canWrite.value || !files.length) return;
-  uploading.value = true;
-  const target = folderId.value;
-  const entries = files.map(({ file, dirs }) => ({ file, dirs, u: reactive<Upload>({ key: uploadKey++, name: [...dirs, file.name].join('/'), progress: 0, done: false, error: '' }) }));
-  uploads.value = [...uploads.value.filter((u) => !u.done), ...entries.map((e) => e.u)];
-  for (const { file, dirs, u } of entries) {
-    try {
-      const parent = await ensureFolders(target, dirs);
-      const fd = new FormData();
-      if (parent) fd.append('parent', parent);
-      fd.append('file', file, file.name);
-      await apiUpload(`${base.value}/upload/`, fd, (p) => (u.progress = p));
-      u.done = true;
-    } catch (e) {
-      u.error = e instanceof ApiError ? e.messages.join(' ') : String(e);
-    }
-  }
-  uploading.value = false;
-  await load();
-  if (uploads.value.every((u) => u.done)) setTimeout(() => (uploads.value = uploads.value.filter((u) => !u.done)), 2500);
+  const project = projectId.value;
+  const name = store.project?.name;
+  clear();
+  const failed = await uploadFiles(project, files, folderId.value, items.value);
+  if (!left && project === projectId.value) {
+    await load();
+    if (!failed.length) setTimeout(clear, 2500);
+  } else if (failed.length) toast.error(`Not uploaded to the fieldwork of ${name}: ${failed.join(', ')}`);
+  else toast.success(`${files.length} ${files.length === 1 ? 'file' : 'files'} uploaded to the fieldwork of ${name}`);
 }
 
 function onPick(e: Event) {
@@ -519,7 +499,7 @@ function onPick(e: Event) {
     return { file, dirs: rel ? rel.split('/').slice(0, -1) : [] };
   });
   input.value = '';
-  void uploadFiles(files);
+  void upload(files);
 }
 
 const osDrag = ref(false);
@@ -542,7 +522,7 @@ function onOsDragLeave(e: DragEvent) {
 }
 
 /** Walk dropped folders (webkitGetAsEntry) so their structure is kept. */
-async function collect(entry: FileSystemEntry, dirs: string[], out: { file: File; dirs: string[] }[]) {
+async function collect(entry: FileSystemEntry, dirs: string[], out: Picked[]) {
   if (entry.isFile) {
     const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
     out.push({ file, dirs });
@@ -560,13 +540,21 @@ async function onOsDrop(e: DragEvent) {
   e.preventDefault();
   dragDepth = 0;
   osDrag.value = false;
-  const out: { file: File; dirs: string[] }[] = [];
+  const out: Picked[] = [];
+  // Read at once: the browser empties the list when this function waits for something.
+  const files = Array.from(e.dataTransfer?.files ?? []);
   const entries = Array.from(e.dataTransfer?.items ?? [])
     .map((i) => i.webkitGetAsEntry?.())
     .filter((x): x is FileSystemEntry => !!x);
-  if (entries.length) for (const en of entries) await collect(en, [], out);
-  else for (const f of Array.from(e.dataTransfer?.files ?? [])) out.push({ file: f, dirs: [] });
-  void uploadFiles(out);
+  for (const en of entries) {
+    try {
+      await collect(en, [], out);
+    } catch (err) {
+      toast.error(err, `${en.name} could not be read`);
+    }
+  }
+  if (!entries.length) for (const file of files) out.push({ file, dirs: [] });
+  void upload(out);
 }
 </script>
 

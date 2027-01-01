@@ -4,6 +4,7 @@ import { compile } from '@vue/compiler-dom';
 import { syntaxTree } from '@codemirror/language';
 import type { Diagnostic } from '@codemirror/lint';
 import type { EditorView } from '@codemirror/view';
+import { decoded } from './format';
 
 /** Bodies the renderer treats as raw text (markdown etc.): blanked so they are not parsed as template. */
 const RAW_TEXT_TAGS = ['markdown', 'mermaid-diagram', 'math-latex'];
@@ -18,7 +19,7 @@ function missingAssets(text: string, assets: string[] | null): Diagnostic[] {
   if (!assets) return [];
   const out: Diagnostic[] = [];
   for (const m of text.matchAll(/\/assets\/name\/([^"'()\s?#]+)/g)) {
-    const name = decodeURIComponent(m[1]);
+    const name = decoded(m[1]);
     if (!assets.includes(name)) {
       const from = m.index! + '/assets/name/'.length;
       out.push({ from, to: from + m[1].length, severity: 'warning', message: `No asset named “${name}”. Upload it under Assets or fix the name.` });

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ApiError } from '@/api/client';
 
-export type Toast = { id: number; text: string; color: 'success' | 'error' | 'warning' | 'info'; timeout: number };
+type Toast = { id: number; text: string; color: 'success' | 'error' | 'warning' | 'info'; timeout: number };
 
 let counter = 0;
 

@@ -16,14 +16,15 @@ export interface FieldCollab {
   updateKey(path: string, value: unknown, opts?: UpdateKeyOptions): void;
   /** Replace a text (plain inputs); sent as a minimal change. */
   setText(path: string, text: string): void;
-  /** A change made in an editor. */
-  updateText(path: string, changes: ChangeSet, selection?: EditorSelection | null): void;
+  /** A change made in an editor. False when it is not taken: the editor has to show the stored text again. */
+  updateText(path: string, changes: ChangeSet, selection?: EditorSelection | null): boolean;
   setAwareness(path: string | null, selection?: EditorSelection | null): void;
   remoteCursors(path: string): RemoteCursor[];
   comments(path: string): Comment[];
   /** Remote changes of a text field, already rebased over local ones. */
   onRemoteChanges(path: string, cb: (changes: ChangeSet) => void): () => void;
-  createComment(path: string, range: TextRange | null, text: string): Promise<unknown>;
+  /** `range` is asked for when the comment is sent: others may type until then. */
+  createComment(path: string, range: () => TextRange | null, text: string): Promise<unknown>;
 }
 
 export const FIELD_COLLAB: InjectionKey<FieldCollab> = Symbol('field-collab');

@@ -44,7 +44,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useProjectStore } from '@/stores/project';
 import { useToastStore } from '@/stores/toast';
@@ -55,6 +55,7 @@ import { uiSettings } from '@/stores/settings';
 import { reportingCollab } from '@/collab/reporting';
 import { findingRisk, LEVELS, type Level } from '@/util/cvss';
 import { usePanelResize } from '@/composables/resize';
+import { useSessionGuard } from '@/composables/unsaved';
 import SeverityStrip from '@/components/SeverityStrip.vue';
 
 const ChatPanel = defineAsyncComponent(() => import('@/components/chat/ChatPanel.vue'));
@@ -150,8 +151,12 @@ const offReload = reportingCollab.onReload(async (reason) => {
     toast.error(e);
   }
 });
-onBeforeUnmount(() => {
+const offRefused = reportingCollab.onRefused((message) => toast.push(message, 'warning'));
+useSessionGuard(reportingCollab, 'projectId');
+// After the pages in here, which send their last change when they go.
+onUnmounted(() => {
   offReload();
+  offRefused();
   reportingCollab.disconnect();
   store.clear();
 });

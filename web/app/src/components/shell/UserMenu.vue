@@ -20,7 +20,7 @@
         <v-list-item :to="{ name: 'publickeys' }" prepend-icon="mdi-key-outline" title="Archiving keys" />
         <template v-if="auth.can.superuser">
           <v-list-item v-if="!auth.can.admin" prepend-icon="mdi-shield-account-outline" title="Enable superuser mode" @click="enableAdmin" />
-          <v-list-item v-else prepend-icon="mdi-shield-off-outline" title="Leave superuser mode" @click="auth.disableAdmin()" />
+          <v-list-item v-else prepend-icon="mdi-shield-off-outline" title="Leave superuser mode" @click="leaveAdmin" />
         </template>
       </v-list>
       <v-divider />
@@ -69,9 +69,23 @@ async function enableAdmin() {
   }
 }
 
+async function leaveAdmin() {
+  try {
+    await auth.disableAdmin();
+  } catch (e) {
+    toast.error(e);
+  }
+}
+
 async function logout() {
-  await auth.logout();
-  await router.push({ name: 'login' });
+  // The page goes first: it sends what was typed last, or asks what to do with it.
+  if (await router.push({ name: 'login', query: { local: '1' } })) return;
+  try {
+    await auth.logout();
+  } catch (e) {
+    toast.error(e);
+    router.back();
+  }
 }
 </script>
 

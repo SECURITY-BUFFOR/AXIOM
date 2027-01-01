@@ -19,10 +19,13 @@
           <div class="text-caption muted">{{ (k.public_key_info.uids || []).join(', ') }} · {{ k.public_key_info.algorithm }}</div>
         </div>
         <v-switch :model-value="k.enabled" label="Enabled" hide-details density="compact" color="primary" @update:model-value="toggle(k, !!$event)" />
-        <v-btn icon="mdi-delete" variant="text" size="small" title="Delete" @click="remove(k)" />
+        <confirm-dialog title="Delete key?" :text="`Projects that are archived from now on are no longer encrypted for “${k.name}”.`" button-text="Delete" :action="() => remove(k)">
+          <template #activator="{ props: p }"><v-btn v-bind="p" icon="mdi-delete" variant="text" size="small" title="Delete" aria-label="Delete" /></template>
+        </confirm-dialog>
       </v-card-text>
     </v-card>
-    <div v-if="!keys.length" class="text-caption muted">No keys yet. Without a key you cannot hold a share of archived projects.</div>
+    <div v-if="failed" class="text-error text-body-2" role="alert">Your keys could not be loaded. Load the page again.</div>
+    <div v-else-if="!keys.length" class="text-caption muted">No keys yet. Without a key you cannot hold a share of archived projects.</div>
 
     <v-dialog v-model="dialog" max-width="680" scrollable>
       <v-card :title="step === 1 ? 'Add OpenPGP public key' : 'Prove you hold the private key'">
@@ -54,10 +57,16 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { api } from '@/api/client';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import { useCopy } from '@/composables/copy';
+import { useReauth } from '@/composables/reauth';
 import { useToastStore } from '@/stores/toast';
 
 type Key = { id: string; name: string; enabled: boolean; public_key_info: { fingerprint?: string; uids?: string[]; algorithm?: string } };
 const toast = useToastStore();
+const guarded = useReauth();
+const copy = useCopy('message');
+const failed = ref(false);
 const keys = ref<Key[]>([]);
 const dialog = ref(false);
 const step = ref(1);
@@ -69,7 +78,12 @@ const busy = ref(false);
 const base = '/api/v1/pentestusers/self/publickeys';
 
 async function load() {
-  keys.value = await api<Key[]>('GET', `${base}/`).catch(() => []);
+  try {
+    keys.value = await api<Key[]>('GET', `${base}/`);
+    failed.value = false;
+  } catch {
+    failed.value = true;
+  }
 }
 function openRegister() {
   step.value = 1;
@@ -80,47 +94,26 @@ function openRegister() {
 }
 async function begin() {
   busy.value = true;
-  try {
-    const res = await api<{ verification: string }>('POST', `${base}/register/begin/`, { name: name.value, public_key: publicKey.value });
-    challenge.value = res.verification;
-    step.value = 2;
-  } catch (e) {
-    toast.error(e);
-  } finally {
-    busy.value = false;
-  }
+  const res = await guarded(() => api<{ verification: string }>('POST', `${base}/register/begin/`, { name: name.value, public_key: publicKey.value }));
+  busy.value = false;
+  if (!res) return;
+  challenge.value = res.verification;
+  step.value = 2;
 }
 async function complete() {
   busy.value = true;
-  try {
-    await api('POST', `${base}/register/complete/`, { verification: verification.value });
-    dialog.value = false;
-    toast.success('Key added');
-    await load();
-  } catch (e) {
-    toast.error(e);
-  } finally {
-    busy.value = false;
-  }
+  const res = await guarded(() => api('POST', `${base}/register/complete/`, { verification: verification.value }));
+  busy.value = false;
+  if (res === undefined) return;
+  dialog.value = false;
+  toast.success('Key added');
+  await load();
 }
 async function toggle(k: Key, enabled: boolean) {
-  try {
-    await api('PATCH', `${base}/${k.id}/`, { enabled });
-    k.enabled = enabled;
-  } catch (e) {
-    toast.error(e);
-  }
+  if ((await guarded(() => api('PATCH', `${base}/${k.id}/`, { enabled }))) !== undefined) k.enabled = enabled;
 }
 async function remove(k: Key) {
-  try {
-    await api('DELETE', `${base}/${k.id}/`);
-    await load();
-  } catch (e) {
-    toast.error(e);
-  }
-}
-async function copy(text: string) {
-  await navigator.clipboard.writeText(text).catch(() => undefined);
+  if ((await guarded(() => api('DELETE', `${base}/${k.id}/`))) !== undefined) await load();
 }
 void load();
 </script>

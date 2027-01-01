@@ -17,7 +17,7 @@
         <tbody>
           <tr v-for="p in items as ProjectShort[]" :key="p.id" class="list-row" @click="router.push({ name: 'reporting', params: { projectId: p.id } })">
             <td>
-              <v-icon v-if="p.readonly" icon="mdi-lock" size="16" class="mr-1 muted" />{{ p.name }}
+              <v-icon v-if="p.readonly" icon="mdi-lock" size="16" class="mr-1 muted" /><router-link :to="{ name: 'reporting', params: { projectId: p.id } }" class="row-link" @click.stop>{{ p.name }}</router-link>
             </td>
             <td class="d-none d-sm-table-cell"><v-chip v-for="t in p.tags" :key="t" size="x-small" class="mr-1">{{ t }}</v-chip></td>
             <td class="muted d-none d-sm-table-cell">{{ p.members.map((m) => m.username).join(', ') }}</td>

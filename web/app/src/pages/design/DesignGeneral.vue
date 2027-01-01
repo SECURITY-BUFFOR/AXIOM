@@ -8,12 +8,14 @@
     <div class="ax-two-col">
       <v-card class="pa-5">
         <h2 class="ax-section-title mb-4">Design</h2>
-        <v-text-field v-model="form.name" label="Name" class="mb-4" />
-        <div class="d-flex flex-wrap mb-4" style="gap: 16px">
-          <v-select v-model="form.language" :items="languages" item-title="name" item-value="code" label="Language" hint="Default language of projects using this design" persistent-hint style="flex: 1 1 220px" />
-          <div style="flex: 1 1 200px"><status-select v-model="form.status" /></div>
-        </div>
-        <v-combobox v-model="form.tags" label="Tags" multiple chips closable-chips />
+        <v-form :readonly="store.readonly" @submit.prevent>
+          <v-text-field v-model="form.name" label="Name" class="mb-4" />
+          <div class="d-flex flex-wrap mb-4" style="gap: 16px">
+            <v-select v-model="form.language" :items="languages" item-title="name" item-value="code" label="Language" hint="Default language of projects using this design" persistent-hint style="flex: 1 1 220px" />
+            <div style="flex: 1 1 200px"><status-select v-model="form.status" /></div>
+          </div>
+          <v-combobox v-model="form.tags" label="Tags" multiple chips closable-chips />
+        </v-form>
       </v-card>
 
       <div>
@@ -32,10 +34,10 @@
           <h2 class="ax-section-title mb-3">Actions</h2>
           <div class="d-flex flex-wrap" style="gap: 8px">
             <v-btn variant="outlined" prepend-icon="mdi-download" @click="exportDesign">Export</v-btn>
-            <v-btn variant="outlined" prepend-icon="mdi-content-copy" @click="copy">Duplicate</v-btn>
-            <v-btn variant="outlined" prepend-icon="mdi-note-plus-outline" @click="notesInput?.click()">Import default notes</v-btn>
+            <v-btn variant="outlined" prepend-icon="mdi-content-copy" :loading="copying" @click="copy">Duplicate</v-btn>
+            <v-btn v-if="!store.readonly" variant="outlined" prepend-icon="mdi-note-plus-outline" @click="notesInput?.click()">Import default notes</v-btn>
             <input ref="notesInput" type="file" accept=".tar.gz,.tgz,application/gzip" hidden @change="importNotes" />
-            <confirm-dialog title="Delete design?" text="Projects using this design keep their own copy. This cannot be undone." button-text="Delete" :action="remove">
+            <confirm-dialog v-if="!store.readonly" title="Delete design?" text="Projects using this design keep their own copy. This cannot be undone." button-text="Delete" :action="remove">
               <template #activator="{ props: p }"><v-btn v-bind="p" color="error" variant="outlined" prepend-icon="mdi-delete-outline">Delete</v-btn></template>
             </confirm-dialog>
           </div>
@@ -47,31 +49,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { cloneDeep } from 'lodash-es';
 import { api, apiBlob, download } from '@/api/client';
 import type { Design } from '@/api/types';
 import { useDesignStore } from '@/stores/design';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
-import { useAutoSave } from '@/composables/autosave';
+import { useDesignForm } from '@/composables/designForm';
 import { dateTime, exportFilename, relative } from '@/util/format';
 import SaveState from '@/components/SaveState.vue';
 import StatusSelect from '@/components/StatusSelect.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 
-type Form = Pick<Design, 'name' | 'language' | 'status' | 'tags'>;
 const router = useRouter();
 const store = useDesignStore();
 const auth = useAuthStore();
 const toast = useToastStore();
-const form = ref<Form | null>(null);
+const { form, save } = useDesignForm(['name', 'language', 'status', 'tags']);
 const reportFieldCount = computed(() => store.design?.report_sections.reduce((n, s) => n + s.fields.length, 0) ?? 0);
 const languages = computed(() => (auth.settings?.languages || []).filter((l) => l.enabled));
-const pick = (d: Design): Form => cloneDeep({ name: d.name, language: d.language, status: d.status, tags: d.tags });
-watch(() => store.design?.id, () => { if (store.design) form.value = pick(store.design); }, { immediate: true });
-const save = useAutoSave(form, async (f) => pick(await store.save(f)));
 
 const notesInput = ref<HTMLInputElement | null>(null);
 async function importNotes(ev: Event) {
@@ -97,12 +94,18 @@ async function exportDesign() {
     toast.error(e);
   }
 }
+const copying = ref(false);
 async function copy() {
+  if (copying.value) return;
+  copying.value = true;
   try {
+    await save.flush();
     const d = await api<Design>('POST', `/api/v1/projecttypes/${store.design!.id}/copy/`, { name: `${store.design!.name} (copy)` });
     await router.push({ name: 'design', params: { designId: d.id } });
   } catch (e) {
     toast.error(e);
+  } finally {
+    copying.value = false;
   }
 }
 async function remove() {

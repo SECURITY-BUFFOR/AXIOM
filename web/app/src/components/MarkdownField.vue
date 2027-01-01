@@ -20,7 +20,7 @@
           <tool-btn class="hide-narrow" icon="mdi-table" title="Table" @click="run((v) => insertBlock(v, TABLE_TEMPLATE, 2))" />
           <span class="md-sep" />
           <tool-btn icon="mdi-link-variant" title="Link" keys="Ctrl+K" @click="run(insertLink)" />
-          <v-menu v-if="referenceItems.length" :close-on-content-click="true" max-height="360">
+          <v-menu v-if="hasReferences" :close-on-content-click="true" max-height="360">
             <template #activator="{ props: p }">
               <tool-btn v-bind="p" icon="mdi-alpha-f-box-outline" title="Reference a finding" />
             </template>
@@ -104,6 +104,7 @@ import { useToastStore } from '@/stores/toast';
 import type { Finding, UploadedFile } from '@/api/types';
 import { FIELD_COLLAB } from '@/collab/context';
 import { reportingCollab } from '@/collab/reporting';
+import { decoded } from '@/util/format';
 import { findingRisk } from '@/util/cvss';
 import { CODE_BLOCK, insertBlock, insertLink, insertText, TABLE_TEMPLATE, toggleLinePrefix, toggleWrap } from '@/util/mdCommands';
 import { uiSettings, type EditorMode } from '@/stores/settings';
@@ -224,37 +225,52 @@ function startHeightResize(e: PointerEvent) {
 }
 
 // Findings of the open project, for "reference a finding" (sections and findings only).
+const hasReferences = computed(() => /^(sections|findings)\./.test(props.collabPath ?? '') && Object.keys(reportingCollab.state.data?.findings ?? {}).length > 0);
+/** Only read by the open menu. */
 const referenceItems = computed(() => {
-  if (!props.collabPath || !/^(sections|findings)\./.test(props.collabPath)) return [];
   const findings = Object.values(reportingCollab.state.data?.findings ?? {}) as Finding[];
   return findings
     .map((f) => ({ id: f.id, title: (f.data.title as string) || 'Untitled finding', level: findingRisk(f.data).level }))
     .sort((a, b) => a.title.localeCompare(b.title));
 });
 
-const html = computed(() => renderMarkdown(props.modelValue ?? '', props.imageBase));
+const html = computed(() => (mode.value === 'edit' ? '' : renderMarkdown(props.modelValue ?? '', props.imageBase)));
 const previewEl = ref<HTMLElement>();
 let diagramCounter = 0;
+/** Drawings by their source: every key press gives a new preview, and most diagrams in it are the same. */
+const diagrams = new Map<string, string>();
 
 /** Replace mermaid sources in the preview with rendered diagrams (library loaded on first use). */
 async function renderDiagrams() {
   await nextTick();
-  const blocks = Array.from(previewEl.value?.querySelectorAll<HTMLElement>('pre.mermaid-src') ?? []);
+  const all = Array.from(previewEl.value?.querySelectorAll<HTMLElement>('pre.mermaid-src') ?? []);
+  const blocks = all.filter((block) => {
+    const svg = diagrams.get(block.textContent || '');
+    if (svg) showDiagram(block, svg);
+    return !svg;
+  });
   if (!blocks.length) return;
   const { default: mermaid } = await import('mermaid');
   mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', htmlLabels: false, flowchart: { htmlLabels: false } });
   for (const block of blocks) {
+    const source = block.textContent || '';
     try {
-      const { svg } = await mermaid.render(`md-preview-${diagramCounter++}`, block.textContent || '');
-      const holder = document.createElement('div');
-      holder.className = 'mermaid-preview';
-      holder.innerHTML = svg;
-      block.replaceWith(holder);
+      const { svg } = await mermaid.render(`md-preview-${diagramCounter++}`, source);
+      showDiagram(block, svg);
+      diagrams.set(source, svg);
+      // Each state of a diagram that somebody is typing is one more.
+      if (diagrams.size > 50) diagrams.delete(diagrams.keys().next().value!);
     } catch (e) {
       block.classList.add('mermaid-error');
       block.title = (e as Error).message;
     }
   }
+}
+function showDiagram(block: HTMLElement, svg: string) {
+  const holder = document.createElement('div');
+  holder.className = 'mermaid-preview';
+  holder.innerHTML = svg;
+  block.replaceWith(holder);
 }
 watch([html, mode], () => {
   if (mode.value !== 'edit') void renderDiagrams();
@@ -274,7 +290,9 @@ async function upload(files: FileList | File[]) {
       fd.append('file', f, f.name);
       try {
         const res = await api<UploadedFile>('POST', props.uploadUrl, fd);
-        editor.value?.insertText(`\n![${f.name.replace(/\.[^.]+$/, '')}](${res.resource})\n`);
+        // Somebody went on to another text while the picture was on its way.
+        if (!editor.value) toast.push(`${f.name} was uploaded but not inserted, because the text is no longer open.`, 'warning');
+        else editor.value.insertText(`\n![${f.name.replace(/\.[^.]+$/, '')}](${res.resource})\n`);
       } catch (e) {
         toast.error(e, 'Upload failed');
       }
@@ -303,7 +321,7 @@ const imageAtCursor = computed(() => {
 const imageOpen = ref(false);
 const imageTarget = ref<{ src: string; orig: string; name: string } | null>(null);
 function openImageEditor(orig: string) {
-  imageTarget.value = { src: `${props.imageBase}${orig}`, orig, name: decodeURIComponent(orig.split('/').pop() || 'image') };
+  imageTarget.value = { src: `${props.imageBase}${orig}`, orig, name: decoded(orig.split('/').pop() || 'image') };
   imageOpen.value = true;
 }
 function onPreviewClick(e: MouseEvent) {
@@ -316,18 +334,22 @@ function onPreviewClick(e: MouseEvent) {
 /** Upload the edited image as a new file and point this field's references at it. */
 async function saveEditedImage(blob: Blob) {
   const t = imageTarget.value;
-  if (!t || !props.uploadUrl) return;
+  if (!t || !props.uploadUrl || uploading.value) return;
+  uploading.value = true;
   try {
     const base = t.name.replace(/\.[^.]+$/, '').replace(/-edited(-\d+)?$/, '');
     const fd = new FormData();
     fd.append('file', new File([blob], `${base}-edited.png`, { type: 'image/png' }));
     const res = await api<UploadedFile>('POST', props.uploadUrl, fd);
-    const n = editor.value?.replaceAll(`(${t.orig}`, `(${res.resource}`) ?? 0;
-    if (!n) editor.value?.insertText(`\n![${base}](${res.resource})\n`);
+    if (!editor.value) throw new Error('The text with the image is no longer open.');
+    const n = editor.value.replaceAll(`(${t.orig}`, `(${res.resource}`);
+    if (!n) editor.value.insertText(`\n![${base}](${res.resource})\n`);
     imageOpen.value = false;
     toast.success('Image saved');
   } catch (e) {
     toast.error(e, 'The image could not be saved');
+  } finally {
+    uploading.value = false;
   }
 }
 
@@ -347,12 +369,22 @@ function openComment() {
   commentText.value = '';
   commentDialog.value = true;
 }
+// The passage stays the same one when others type above it meanwhile.
+watch(commentDialog, (open, _, onCleanup) => {
+  if (!open || !collab || !props.collabPath) return;
+  onCleanup(
+    collab.onRemoteChanges(props.collabPath, (changes) => {
+      const r = commentRange.value;
+      if (r) commentRange.value = { from: changes.mapPos(r.from, 1), to: changes.mapPos(r.to, -1) };
+    }),
+  );
+});
 async function submitComment() {
-  if (!collab || !props.collabPath || !commentText.value.trim()) return;
+  if (!collab || !props.collabPath || !commentText.value.trim() || commentBusy.value) return;
   commentBusy.value = true;
   try {
-    const r = commentRange.value;
-    await collab.createComment(props.collabPath, r && r.to > r.from ? r : null, commentText.value.trim());
+    const range = () => (commentRange.value && commentRange.value.to > commentRange.value.from ? commentRange.value : null);
+    await collab.createComment(props.collabPath, range, commentText.value.trim());
     commentDialog.value = false;
   } catch (e) {
     toast.error(e);

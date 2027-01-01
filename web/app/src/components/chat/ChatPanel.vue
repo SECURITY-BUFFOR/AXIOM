@@ -15,7 +15,9 @@
         <v-list-item v-for="t in threads" :key="t.id" :title="t.title || 'Untitled'" :subtitle="`${t.agent === 'project_agent' ? 'Agent' : 'Ask'} · ${new Date(t.created).toLocaleString()}`" @click="openThread(t.id)">
           <template #append>
             <v-progress-circular v-if="t.run_status === 'running'" indeterminate size="14" width="2" class="mr-2" />
-            <v-btn icon="mdi-delete-outline" size="x-small" variant="text" title="Delete chat" @click.stop="remove(t.id)" />
+            <confirm-dialog title="Delete chat?" :text="`“${t.title || 'Untitled'}” is deleted.`" button-text="Delete" :action="() => remove(t.id)">
+              <template #activator="{ props: p }"><v-btn v-bind="p" icon="mdi-delete-outline" size="x-small" variant="text" title="Delete chat" aria-label="Delete chat" @click.stop /></template>
+            </confirm-dialog>
           </template>
         </v-list-item>
         <v-list-item v-if="!threads.length" title="No chats yet" subtitle="Ask about this project or let the agent work on it." />
@@ -40,8 +42,7 @@
             <summary>Reasoning</summary>
             <div class="pre">{{ m.reasoning }}</div>
           </details>
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div v-if="m.text" class="markdown-preview text-body-2" v-html="renderMarkdown(m.text)" />
+          <chat-text v-if="m.text" :text="m.text" />
         </div>
       </template>
       <div v-if="running && !lastIsStreaming" class="text-medium-emphasis text-body-2 my-2"><v-progress-circular indeterminate size="14" width="2" class="mr-1" /> Working…</div>
@@ -69,7 +70,7 @@
           density="compact"
           hide-details
           variant="outlined"
-          :disabled="running"
+          :disabled="running || busy"
           @keydown.enter.exact.prevent="send"
         />
         <div class="d-flex align-center ga-1 mt-1">
@@ -91,9 +92,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { ApiError } from '@/api/client';
+import ChatText from '@/components/chat/ChatText.vue';
 import ToolCallItem from '@/components/chat/ToolCallItem.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { QUESTION_TOOL, cancelRun, deleteThread, emptyState, followThread, listThreads, startRun, type ChatState, type ThreadSummary } from '@/chat/stream';
-import { renderMarkdown } from '@/util/markdown';
 import { useAuthStore } from '@/stores/auth';
 import { useToastStore } from '@/stores/toast';
 
@@ -149,27 +152,44 @@ const pageContext = computed(() => ({
 }));
 
 async function refreshList() {
+  const project = props.projectId;
   try {
-    threads.value = await listThreads(props.projectId);
+    const now = await listThreads(project);
+    if (project === props.projectId) threads.value = now;
   } catch (e) {
     toast.error(e);
   }
 }
 
-function follow(id: string) {
+/** Shows what a chat does until its run ends; a stream that breaks before that is opened again. */
+async function follow(id: string, tries = 0) {
   abort?.abort();
   abort = new AbortController();
-  const signal = abort.signal;
-  followThread(id, state, signal)
-    .catch((e) => {
-      if (!signal.aborted) state.error = String(e?.message || e);
-    })
-    .finally(() => {
-      if (!signal.aborted) refreshList();
-    });
+  const { signal } = abort;
+  const started = Date.now();
+  let failure: Error | null = null;
+  try {
+    await followThread(id, state, signal);
+  } catch (e) {
+    failure = e as Error;
+  }
+  if (signal.aborted) return;
+  const refused = failure instanceof ApiError && failure.status < 500;
+  if (state.status === 'running' && !refused) {
+    const again = Date.now() - started > 30_000 ? 0 : tries;
+    return void window.setTimeout(() => !signal.aborted && void follow(id, again + 1), Math.min(1000 * 2 ** again, 30_000));
+  }
+  if (failure) {
+    state.error = failure.message;
+    state.status = null;
+  }
+  void refreshList();
 }
 
+/** Another one for each chat that is shown: an answer may come when somebody has gone on already. */
+let visit = 0;
 function reset() {
+  visit++;
   abort?.abort();
   Object.assign(state, emptyState());
 }
@@ -193,13 +213,16 @@ function openThread(id: string) {
   if (t?.model && models.value.some((m) => m.id === t.model)) model.value = t.model;
   remember(id);
   view.value = 'thread';
-  follow(id);
+  void follow(id);
 }
 
-async function run(body: Parameters<typeof startRun>[0]) {
+/** False when the message was not taken. */
+async function run(body: Parameters<typeof startRun>[0]): Promise<boolean> {
+  const mine = visit;
   busy.value = true;
   try {
     const r = await startRun(body);
+    if (mine !== visit) return true;
     state.status = 'running';
     state.error = null;
     state.interrupts = [];
@@ -207,9 +230,11 @@ async function run(body: Parameters<typeof startRun>[0]) {
       state.threadId = r.thread_id;
       remember(r.thread_id);
     }
-    follow(r.thread_id);
+    void follow(r.thread_id);
+    return true;
   } catch (e) {
     toast.error(e);
+    return false;
   } finally {
     busy.value = false;
   }
@@ -217,14 +242,13 @@ async function run(body: Parameters<typeof startRun>[0]) {
 
 async function send() {
   const text = input.value.trim();
-  if (!text || running.value) return;
-  input.value = '';
-  await run({ id: state.threadId, agent: mode.value, model: model.value, project: props.projectId, messages: [text], context: pageContext.value });
+  if (!text || running.value || busy.value) return;
+  if (await run({ id: state.threadId, agent: mode.value, model: model.value, project: props.projectId, messages: [text], context: pageContext.value })) input.value = '';
 }
 
 async function answer(id: string, value: string) {
-  otherAnswer.value = '';
-  await run({ id: state.threadId, agent: mode.value, model: model.value, project: props.projectId, resume: { [id]: value }, context: pageContext.value });
+  if (busy.value) return;
+  if (await run({ id: state.threadId, agent: mode.value, model: model.value, project: props.projectId, resume: { [id]: value }, context: pageContext.value })) otherAnswer.value = '';
 }
 
 async function stop() {
@@ -258,9 +282,11 @@ watch(
 
 watch(
   () => props.projectId,
-  async () => {
+  async (project) => {
     reset();
+    threads.value = [];
     await refreshList();
+    if (project !== props.projectId) return;
     const last = remembered();
     if (last && threads.value.some((t) => t.id === last)) openThread(last);
     else view.value = 'thread';
