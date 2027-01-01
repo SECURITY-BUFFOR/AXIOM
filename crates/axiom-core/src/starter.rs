@@ -104,7 +104,7 @@ pub async fn seed(ctx: &AppContext, user: &User) -> Result<Seeded, ApiError> {
     }
 
     let filter = axiom_db::templates::TemplateListFilter::default();
-    let have: Vec<String> = axiom_db::templates::list(&ctx.db.pool, &filter)
+    let have: Vec<String> = axiom_db::templates::list(&ctx.db.pool, &filter, None)
         .await?
         .iter()
         .filter_map(|t| starter_key(&t.tags).map(str::to_string))

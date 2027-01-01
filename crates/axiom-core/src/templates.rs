@@ -5,6 +5,8 @@
 //! them. Translation data holds only the fields it sets; other translations take missing
 //! fields from the main one.
 
+use std::collections::HashMap;
+
 use axiom_db::templates::{TemplateListFilter, TemplateRow, TranslationRow};
 use axiom_fields::{Field, fields_to_json};
 use serde_json::{Map, Value, json};
@@ -85,6 +87,14 @@ impl Template {
                 out
             }
             _ => main,
+        }
+    }
+
+    /// Score and level of the main translation.
+    fn risk(&self) -> (Option<f64>, String) {
+        match self.main() {
+            Some(t) => risk_of(&t.data),
+            None => risk_of(&Map::new()),
         }
     }
 
@@ -205,23 +215,18 @@ impl TemplateService {
         rows: Vec<TemplateRow>,
     ) -> Result<Vec<Template>, ApiError> {
         let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-        let mut trs = axiom_db::templates::translations(&ctx.db.pool, &ids).await?;
+        let mut found: HashMap<Uuid, Vec<Translation>> = HashMap::new();
+        for t in axiom_db::templates::translations(&ctx.db.pool, &ids).await? {
+            let data = match ctx.cipher.dec_json::<Value>(&t.data)? {
+                Value::Object(m) => m,
+                _ => Map::new(),
+            };
+            let of = found.entry(t.template_id).or_default();
+            of.push(Translation { row: t, data });
+        }
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let mine: Vec<TranslationRow> = {
-                let (a, b): (Vec<_>, Vec<_>) =
-                    trs.into_iter().partition(|t| t.template_id == row.id);
-                trs = b;
-                a
-            };
-            let mut translations = Vec::with_capacity(mine.len());
-            for t in mine {
-                let data = match ctx.cipher.dec_json::<Value>(&t.data)? {
-                    Value::Object(m) => m,
-                    _ => Map::new(),
-                };
-                translations.push(Translation { row: t, data });
-            }
+            let translations = found.remove(&row.id).unwrap_or_default();
             out.push(Template { row, translations });
         }
         Ok(out)
@@ -279,10 +284,22 @@ impl TemplateService {
         f: &TemplateListFilter,
         page: PageRequest,
     ) -> Result<Page<Template>, ApiError> {
-        let mut rows = axiom_db::templates::list(&ctx.db.pool, f).await?;
-        // Narrow down through the blind index before opening any sealed data; the exact
-        // check below removes trigram false positives.
-        if let Some(needle) = f.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let needle = f.search.as_deref().map(str::trim).unwrap_or_default();
+        let by_risk = f.ordering.as_deref().filter(|o| o.ends_with("risk"));
+        if needle.is_empty() && f.risk_level.is_empty() && by_risk.is_none() {
+            let window = (page.offset, page.limit + 1);
+            let rows = axiom_db::templates::list(&ctx.db.pool, f, Some(window)).await?;
+            let page = page.finish(rows);
+            return Ok(Page {
+                items: Self::with_translations(ctx, page.items).await?,
+                next: page.next,
+                previous: page.previous,
+            });
+        }
+        // What is sealed can only be looked at here. The blind index leaves most of it closed;
+        // the exact check below removes what it found by mistake.
+        let mut rows = axiom_db::templates::list(&ctx.db.pool, f, None).await?;
+        if !needle.is_empty() {
             crate::search::refresh_templates(ctx).await?;
             if let Some(ids) = crate::search::matching(ctx, crate::search::TEMPLATE, needle).await?
             {
@@ -290,44 +307,24 @@ impl TemplateService {
             }
         }
         let mut all = Self::with_translations(ctx, rows).await?;
-        if let Some(needle) = f.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            let words: Vec<String> = needle
-                .to_lowercase()
-                .split_whitespace()
-                .map(str::to_string)
-                .collect();
+        if !needle.is_empty() {
+            let needle = needle.to_lowercase();
             all.retain(|t| {
                 let text = t.search_text();
-                words.iter().all(|w| text.contains(w))
-            });
-        }
-        if !f.language.is_empty() {
-            all.retain(|t| {
-                t.translations
-                    .iter()
-                    .any(|x| f.language.contains(&x.row.language))
-            });
-        }
-        if !f.status.is_empty() {
-            all.retain(|t| {
-                t.translations
-                    .iter()
-                    .any(|x| f.status.contains(&x.row.status))
+                needle.split_whitespace().all(|w| text.contains(w))
             });
         }
         if !f.risk_level.is_empty() {
-            all.retain(|t| f.risk_level.contains(&risk_of(&t.data_for(None)).1));
+            all.retain(|t| f.risk_level.contains(&t.risk().1));
         }
-        match f.ordering.as_deref() {
-            Some("risk") => all.sort_by(|a, b| {
-                let (x, y) = (risk_of(&a.data_for(None)).0, risk_of(&b.data_for(None)).0);
-                x.unwrap_or(-1.0).total_cmp(&y.unwrap_or(-1.0))
-            }),
-            Some("-risk") => all.sort_by(|a, b| {
-                let (x, y) = (risk_of(&a.data_for(None)).0, risk_of(&b.data_for(None)).0);
-                y.unwrap_or(-1.0).total_cmp(&x.unwrap_or(-1.0))
-            }),
-            _ => {}
+        if let Some(order) = by_risk {
+            let score = |t: &Template| t.risk().0.unwrap_or(-1.0);
+            let mut scored: Vec<_> = all.into_iter().map(|t| (score(&t), t)).collect();
+            match order {
+                "risk" => scored.sort_by(|a, b| a.0.total_cmp(&b.0)),
+                _ => scored.sort_by(|a, b| b.0.total_cmp(&a.0)),
+            }
+            all = scored.into_iter().map(|(_, t)| t).collect();
         }
         Ok(page.slice(all))
     }

@@ -657,8 +657,7 @@ impl ShareService {
             .await?
             .ok_or_else(ApiError::not_found)?;
         let notebook = NoteService::notebook_of(ctx, &root).await?;
-        let rows = axiom_db::notes::list(&ctx.db.pool, notebook.key()).await?;
-        let pairs: Vec<(Uuid, Option<Uuid>)> = rows.iter().map(|r| (r.id, r.parent_id)).collect();
+        let pairs = axiom_db::notes::tree(&ctx.db.pool, notebook.key()).await?;
         let ids = subtree_ids(&pairs, s.note_id);
         Ok(ShareAccess {
             scope: Subtree {

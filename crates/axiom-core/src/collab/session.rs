@@ -534,8 +534,8 @@ impl Session {
     }
 
     async fn load_tree(&mut self, ctx: &AppContext) -> Result<(), ApiError> {
-        let rows = axiom_db::notes::list(&ctx.db.pool, self.access.notebook().key()).await?;
-        self.tree = rows.iter().map(|r| (r.id, r.parent_id)).collect();
+        let pairs = axiom_db::notes::tree(&ctx.db.pool, self.access.notebook().key()).await?;
+        self.tree = pairs.into_iter().collect();
         Ok(())
     }
 

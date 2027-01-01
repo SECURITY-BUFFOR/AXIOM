@@ -563,7 +563,7 @@ impl NoteService {
 
     /// Live clients re-sort their trees: `[{id, parent, order}]` of every note.
     async fn tree_change(ctx: &AppContext, nb: &Notebook) -> Result<Change, ApiError> {
-        let rows = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
+        let rows = axiom_db::notes::places(&ctx.db.pool, nb.key()).await?;
         Ok(Change::sort(
             "notes",
             rows.iter()
@@ -658,7 +658,7 @@ impl NoteService {
             _ => Uuid::new_v4(),
         };
         let mut batch = Self::begin(ctx, nb).await?;
-        let rows = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
+        let rows = axiom_db::notes::places(&ctx.db.pool, nb.key()).await?;
         let mut parent = inp.parent.flatten();
         if let Some(s) = scope {
             parent = Some(parent.unwrap_or(s.root));
@@ -1004,7 +1004,7 @@ impl NoteService {
         nb: &Notebook,
         moves: &[(Uuid, Option<Uuid>, i64)],
     ) -> Result<Vec<(Uuid, Option<Uuid>, i32)>, ApiError> {
-        let rows = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
+        let rows = axiom_db::notes::places(&ctx.db.pool, nb.key()).await?;
         let mut parent_of: HashMap<Uuid, Option<Uuid>> =
             rows.iter().map(|r| (r.id, r.parent_id)).collect();
         let position_of: HashMap<Uuid, i32> = rows.iter().map(|r| (r.id, r.position)).collect();
@@ -1166,8 +1166,8 @@ impl NoteService {
         notes: Vec<NewNote>,
     ) -> Result<Vec<Note>, ApiError> {
         let mut batch = Self::begin(ctx, nb).await?;
-        let existing = axiom_db::notes::list(&ctx.db.pool, nb.key()).await?;
-        let mut top = existing.iter().filter(|r| r.parent_id.is_none()).count() as i32;
+        let existing = axiom_db::notes::tree(&ctx.db.pool, nb.key()).await?;
+        let mut top = existing.iter().filter(|(_, p)| p.is_none()).count() as i32;
         let new_ids: HashSet<Uuid> = notes.iter().map(|n| n.id).collect();
         let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
         let mut rows = Vec::with_capacity(notes.len());

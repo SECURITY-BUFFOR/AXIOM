@@ -477,27 +477,20 @@ fn parse_uuid(s: &str, what: &str) -> Result<Uuid, String> {
 
 async fn find_templates(env: &Env<'_>, args: &Value) -> ToolResultT {
     let p = env.view().project().await.map_err(explain)?;
-    let limit = args["limit"].as_u64().unwrap_or(20).clamp(1, 50) as usize;
+    let limit = args["limit"].as_i64().unwrap_or(20).clamp(1, 50);
     let filter = axiom_db::templates::TemplateListFilter {
         search: arg_str(args, "query").map(str::to_string),
         tags: arg_str(args, "tag")
             .map(|t| vec![t.to_string()])
             .unwrap_or_default(),
+        ordering: Some("-usage".into()),
         ..Default::default()
     };
-    let page = TemplateService::list(
-        env.ctx,
-        env.caller,
-        &filter,
-        PageRequest {
-            offset: 0,
-            limit: 500,
-        },
-    )
-    .await
-    .map_err(explain)?;
-    let mut all = page.items;
-    all.sort_by_key(|t| std::cmp::Reverse(t.row.usage_count));
+    let wanted = PageRequest { offset: 0, limit };
+    let page = TemplateService::list(env.ctx, env.caller, &filter, wanted)
+        .await
+        .map_err(explain)?;
+    let all = page.items;
     if all.is_empty() {
         return done(
             "No templates match. Try other words, or create the finding without a template.",
@@ -505,7 +498,7 @@ async fn find_templates(env: &Env<'_>, args: &Value) -> ToolResultT {
         );
     }
     let mut out = String::from("id | title | severity | tags | languages\n");
-    for t in all.iter().take(limit) {
+    for t in &all {
         let data = t.data_for(Some(&p.row.language));
         let (_, level) = risk_of(&data);
         let langs: Vec<&str> = t
@@ -525,8 +518,8 @@ async fn find_templates(env: &Env<'_>, args: &Value) -> ToolResultT {
             langs.join(", ")
         );
     }
-    if all.len() > limit {
-        let _ = write!(out, "… {} more; narrow the search.", all.len() - limit);
+    if page.next.is_some() {
+        out.push_str("There are more; narrow the search.");
     }
     done(out, json!({"count": all.len()}))
 }

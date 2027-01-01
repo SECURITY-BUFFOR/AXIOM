@@ -516,7 +516,7 @@ SH
   }
   keeps_secrets_out_of_git() {
     local file
-    for file in deploy/backups/axiom-1.axiombak deploy/app.env deploy/app.env.new deploy/app.env.bak deploy/.env deploy/.env.old x.axiombak; do
+    for file in deploy/backups/axiom-1.axiombak deploy/app.env deploy/app.env.new deploy/app.env.bak deploy/.env deploy/.env.old deploy/other.env x.axiombak; do
       in_git check-ignore -q "$file" || fail "git would take $file"
     done
     if in_git check-ignore -q deploy/app.env.example; then fail "git leaves out the example"; fi

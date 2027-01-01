@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use futures_util::{StreamExt, stream};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -28,6 +29,9 @@ use crate::{ApiError, AppContext};
 
 /// Length of a stored token in bytes.
 pub const TOKEN_LEN: usize = 16;
+
+/// How many projects one search opens at the same time.
+const OPENED_AT_ONCE: usize = 4;
 
 pub const PROJECT: &str = "project";
 pub const TEMPLATE: &str = "template";
@@ -135,11 +139,19 @@ pub async fn matching_projects(
     let Some(pre) = matching(ctx, PROJECT, query).await? else {
         return Ok(None);
     };
+    let open: Vec<Uuid> = candidates
+        .iter()
+        .copied()
+        .filter(|id| pre.contains(id))
+        .collect();
+    let mut found = stream::iter(open)
+        .map(|id| async move { (id, project_texts(ctx, id).await) })
+        .buffer_unordered(OPENED_AT_ONCE);
     let mut out = HashSet::new();
-    for id in candidates.iter().filter(|id| pre.contains(id)) {
-        match project_texts(ctx, *id).await {
+    while let Some((id, texts)) = found.next().await {
+        match texts {
             Ok(Some(texts)) if texts_match(&texts, query) => {
-                out.insert(*id);
+                out.insert(id);
             }
             Ok(_) => {}
             Err(e) => tracing::warn!("search: project {id} left out: {}", e.message()),

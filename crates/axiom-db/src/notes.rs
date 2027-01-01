@@ -215,6 +215,26 @@ pub async fn tree<'e>(
     )
 }
 
+/// Where a note is in its notebook.
+#[derive(Clone, Copy, Debug, FromRow)]
+pub struct NotePlace {
+    pub id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub position: i32,
+}
+
+/// The places of all notes, in the same order as [`list`].
+pub async fn places<'e>(exec: impl PgExecutor<'e>, nb: NotebookKey) -> DbResult<Vec<NotePlace>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT id, parent_id, position FROM notes WHERE {NOTEBOOK} \
+         ORDER BY parent_id NULLS FIRST, position, created, id"
+    ))
+    .bind(nb.project_id)
+    .bind(nb.owner_id)
+    .fetch_all(exec)
+    .await?)
+}
+
 /// The sealed texts of some notes.
 pub async fn bodies<'e>(exec: impl PgExecutor<'e>, ids: &[Uuid]) -> DbResult<Vec<Vec<u8>>> {
     Ok(

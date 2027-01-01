@@ -750,3 +750,38 @@ async fn designs_are_found_by_a_part_of_a_tag() {
         assert_eq!(here, found, "{search}: {list}");
     }
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_page_of_templates_opens_only_what_it_shows() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut c = admin_mode(&ctx).await;
+    let mut ids = Vec::new();
+    for title in ["One", "Two", "Three"] {
+        let body = json!({"translations": [
+            {"language": "en-US", "is_main": true, "data": {"title": title}},
+        ]});
+        let (s, t) = c.post("/api/v1/findingtemplates/", body).await;
+        assert_eq!(s, StatusCode::CREATED, "{t}");
+        ids.push(t["id"].clone());
+    }
+    // The first of them cannot be opened any more.
+    axiom_db::sqlx::query("UPDATE template_translations SET data = '\\x00' WHERE template_id = $1")
+        .bind(id_of(ids[0].as_str().unwrap()))
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let all = "/api/v1/findingtemplates/";
+    let (s, page) = c.get(&format!("{all}?page_size=2&language=en-US")).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    let shown = page["results"].as_array().unwrap();
+    let shown: Vec<&Value> = shown.iter().map(|t| &t["id"]).collect();
+    assert_eq!(shown, [&ids[2], &ids[1]]);
+    assert!(page["next"].is_string(), "{page}");
+    let (_, none) = c.get(&format!("{all}?language=de-DE")).await;
+    assert_eq!(none["results"], json!([]));
+    let (_, none) = c.get(&format!("{all}?status=finished")).await;
+    assert_eq!(none["results"], json!([]));
+}

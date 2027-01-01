@@ -105,8 +105,13 @@ pub async fn increment_usage<'e>(exec: impl PgExecutor<'e>, id: Uuid) -> DbResul
     Ok(())
 }
 
-/// Every template with the given tags (any of them; all templates without tags), ordered.
-pub async fn list(pool: &PgPool, f: &TemplateListFilter) -> DbResult<Vec<TemplateRow>> {
+/// The templates with one of the tags, languages and states that are asked for, in order. What
+/// is sealed, a search or the risk, is up to the caller. `window` is an offset and a limit.
+pub async fn list(
+    pool: &PgPool,
+    f: &TemplateListFilter,
+    window: Option<(i64, i64)>,
+) -> DbResult<Vec<TemplateRow>> {
     let order = match f.ordering.as_deref().unwrap_or("") {
         "usage" | "usage_count" => "usage_count ASC, created DESC",
         "-usage" | "-usage_count" => "usage_count DESC, created DESC",
@@ -115,11 +120,28 @@ pub async fn list(pool: &PgPool, f: &TemplateListFilter) -> DbResult<Vec<Templat
         "-updated" => "updated DESC",
         _ => "created DESC",
     };
+    let has = |column: &str, n: u8| {
+        format!(
+            "(cardinality(${n}::text[]) = 0 OR EXISTS (SELECT 1 FROM template_translations t \
+             WHERE t.template_id = finding_templates.id AND t.{column} = ANY(${n})))"
+        )
+    };
     let sql = format!(
         "SELECT * FROM finding_templates \
-         WHERE cardinality($1::text[]) = 0 OR tags && $1 ORDER BY {order}, id"
+         WHERE (cardinality($1::text[]) = 0 OR tags && $1) AND {} AND {} \
+         ORDER BY {order}, id OFFSET $4 LIMIT $5",
+        has("language", 2),
+        has("status", 3)
     );
-    Ok(sqlx::query_as(&sql).bind(&f.tags).fetch_all(pool).await?)
+    let (offset, limit) = window.unzip();
+    Ok(sqlx::query_as(&sql)
+        .bind(&f.tags)
+        .bind(&f.language)
+        .bind(&f.status)
+        .bind(offset.unwrap_or(0))
+        .bind(limit)
+        .fetch_all(pool)
+        .await?)
 }
 
 pub async fn tags(pool: &PgPool) -> DbResult<Vec<String>> {
