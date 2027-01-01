@@ -727,3 +727,26 @@ async fn rest_writes_store_unix_line_breaks() {
     assert_eq!(s, StatusCode::CREATED, "{t}");
     assert_eq!(t["translations"][0]["data"]["description"], "p\nq");
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn designs_are_found_by_a_part_of_a_tag() {
+    let Some(ctx) = context().await else { return };
+    let mut a = admin_mode(&ctx).await;
+    let tag = format!("Web_App_{}", uuid::Uuid::new_v4().simple());
+    let design = json!({"name": "Found by its tag", "tags": [tag, "50%"]});
+    let (s, design) = a.post("/api/v1/projecttypes/", design).await;
+    assert_eq!(s, StatusCode::CREATED, "{design}");
+    for (search, found) in [
+        (tag.clone(), true),
+        (tag[2..].to_lowercase(), true),
+        (tag.replace('_', "-"), false),
+    ] {
+        let (_, list) = a
+            .get(&format!("/api/v1/projecttypes/?search={search}"))
+            .await;
+        let ids: Vec<_> = list["results"].as_array().unwrap().iter().collect();
+        let here = ids.iter().any(|d| d["id"] == design["id"]);
+        assert_eq!(here, found, "{search}: {list}");
+    }
+}

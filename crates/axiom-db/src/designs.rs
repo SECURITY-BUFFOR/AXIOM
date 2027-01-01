@@ -194,7 +194,8 @@ pub async fn list(
            AND ($3 OR scope = 'global' \
                 OR (scope = 'private' AND owner_id = $1) \
                 OR (scope = 'project' AND {visible})) \
-           AND ($4::text IS NULL OR name ILIKE '%' || $4 || '%' OR $4 = ANY(tags)) \
+           AND ($4::text IS NULL OR name ILIKE '%' || $4 || '%' \
+                OR EXISTS (SELECT 1 FROM unnest(tags) t WHERE t ILIKE '%' || $4 || '%')) \
            AND (cardinality($5::text[]) = 0 OR status = ANY($5)) \
            AND (cardinality($6::text[]) = 0 OR language = ANY($6)) \
            AND (cardinality($7::text[]) = 0 OR tags && $7) \

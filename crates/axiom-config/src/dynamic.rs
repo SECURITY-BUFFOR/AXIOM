@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 
 use crate::core_settings::core_settings;
 use crate::setting::Setting;
+use crate::settings::parse_bool;
 
 /// Shown instead of the value of a secret setting; sending it back leaves the value unchanged.
 pub const SECRET_PLACEHOLDER: &str = "********";
@@ -518,20 +519,23 @@ impl Configuration {
             .collect()
     }
 
-    /// Problems with values from the environment or the database that were ignored, for
-    /// startup warnings.
-    pub fn problems(&self) -> Vec<String> {
+    /// Values of the environment that cannot be used: those of a plugin, or of AXIOM itself.
+    /// The defaults mostly allow things, so nobody must go on with them instead.
+    pub fn env_problems(&self, plugin: Option<&str>) -> Vec<String> {
         let state = self.read();
-        let mut out: Vec<String> = state
+        let of_plugin = state
             .settings
             .iter()
-            .filter_map(|s| {
-                state
-                    .env_problems
-                    .get(s.id())
-                    .map(|e| format!("{}: environment value ignored: {e}", s.id()))
-            })
-            .collect();
+            .filter(|s| s.plugin.as_deref() == plugin);
+        of_plugin
+            .filter_map(|s| Some(format!("{}: {}", s.id(), state.env_problems.get(s.id())?)))
+            .collect()
+    }
+
+    /// Values of the database that were ignored or are questionable, for warnings.
+    pub fn problems(&self) -> Vec<String> {
+        let state = self.read();
+        let mut out = Vec::new();
         for s in &state.settings {
             if state.env.contains_key(s.id()) || s.env_only {
                 continue;
@@ -569,7 +573,7 @@ fn check(field: &Field, value: &Value) -> Result<(), String> {
 
 /// Parses an environment value by the setting's type and validates it.
 ///
-/// * boolean: `true/false`, `1/0`, `yes/no`, `on/off` (any case);
+/// * boolean: as [`parse_bool`];
 /// * number: a decimal number;
 /// * list and object: JSON; a list of text also accepts comma-separated values;
 /// * json: the text itself (it must parse as JSON);
@@ -577,10 +581,9 @@ fn check(field: &Field, value: &Value) -> Result<(), String> {
 pub fn parse_env_value(field: &Field, raw: &str) -> Result<Value, String> {
     let raw = raw.trim();
     let value = match field.field_type {
-        FieldType::Boolean => match raw.to_ascii_lowercase().as_str() {
-            "true" | "1" | "yes" | "on" => Value::Bool(true),
-            "false" | "0" | "no" | "off" => Value::Bool(false),
-            _ => return Err(format!("\"{raw}\" is not a boolean (use true or false)")),
+        FieldType::Boolean => match parse_bool(raw) {
+            Some(on) => Value::Bool(on),
+            None => return Err(format!("\"{raw}\" is not a boolean (use true or false)")),
         },
         FieldType::Number => {
             if let Ok(i) = raw.parse::<i64>() {

@@ -119,11 +119,11 @@ impl AppContext {
             tracing::warn!("{w}");
         }
         let cipher = Cipher::new(ring);
-        let db = Db::connect(&settings.database_url, settings.database_pool_max).await?;
         let config = Arc::new(Configuration::from_env());
-        for p in config.problems() {
-            tracing::warn!("configuration: {p}");
+        if let Some(problem) = config.env_problems(None).first() {
+            anyhow::bail!("invalid value for {problem}");
         }
+        let db = Db::connect(&settings.database_url, settings.database_pool_max).await?;
         let redis = match &settings.redis_url {
             Some(url) => connect_redis(url).await?,
             None => None,
@@ -155,6 +155,9 @@ impl AppContext {
                     "could not load configuration from the database (not migrated yet?): {}",
                     e.message()
                 );
+            }
+            for problem in ctx.config.problems() {
+                tracing::warn!("configuration: {problem}");
             }
             configuration::spawn_reload_listener(&ctx);
         }

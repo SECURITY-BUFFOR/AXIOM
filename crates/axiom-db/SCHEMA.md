@@ -21,7 +21,8 @@ migrations.
 
 ## Conventions
 
-* Every table has a primary key column `id` (the backup tool relies on it). Most ids are
+* Every table has a primary key column `id`, except `plugin_kv`, `collab_clients` and
+  `collab_pruned`. Most ids are
   UUIDs chosen by the application; `collab_events`, `history_entries` and `search_tokens` use `bigserial`.
 * `created` / `updated` are `timestamptz` set by the database (`updated` by the repository).
 * **Sealed columns** (`bytea`) hold an encryption container (S09) made by
@@ -49,7 +50,7 @@ migrations.
 | `user_public_keys` | user_id, name, enabled, key_format (`pgp`), armored, info (jsonb: fingerprint, algorithm, uids, …) | Referenced by `archive_key_parts` (RESTRICT). |
 | `audit_log` | event, actor_id, subject_type, subject_id, *details* | Newest-first index. |
 | `config_values` | id (setting id), *value* (JSON) | Dynamic settings saved in the settings page. |
-| `periodic_tasks` | id (task id), status, started, completed, last_success, last_error | Claimed with an atomic upsert (`periodic::try_claim`). |
+| `periodic_tasks` | id (task id), status, started, completed, last_success, last_error, found (what the check for a new version found) | Claimed with an atomic upsert (`periodic::try_claim`). |
 | `notifications` | user_id, kind, read, visible_until, project_id, notice_id, *content* (`{title, text, link_url}`) | |
 | `admin_notices` | author_id, audience (jsonb `{user_conditions, visible_for_days}`), visible_until, *content* | Delivered as `custom` notifications (`notifications.notice_id`), see `axiom_core::notices`. |
 

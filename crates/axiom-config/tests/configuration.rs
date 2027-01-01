@@ -148,9 +148,12 @@ fn environment_values_are_parsed_by_type() {
         ("no", Some(false)),
         ("off", Some(false)),
         ("OFF", Some(false)),
+        ("y", Some(true)),
+        ("T", Some(true)),
+        ("n", Some(false)),
+        ("f", Some(false)),
         ("maybe", None),
         ("2", None),
-        ("y", None),
     ];
     for (raw, want) in bool_cases {
         let config = Configuration::with_env([("DISABLE_SHARING", raw)]);
@@ -166,7 +169,10 @@ fn environment_values_are_parsed_by_type() {
                     Some(Source::Default),
                     "{raw}"
                 );
-                assert!(config.problems()[0].starts_with("DISABLE_SHARING"), "{raw}");
+                assert!(
+                    config.env_problems(None)[0].starts_with("DISABLE_SHARING"),
+                    "{raw}"
+                );
             }
         }
     }
@@ -220,18 +226,18 @@ fn environment_values_are_parsed_by_type() {
                     Some((v, Source::Environment)),
                     "{id}={raw}"
                 );
-                assert!(config.problems().is_empty(), "{id}={raw}");
+                assert!(config.env_problems(None).is_empty(), "{id}={raw}");
             }
             None => {
                 assert!(!config.is_set_in_env(id), "{id}={raw}");
-                assert_eq!(config.problems().len(), 1, "{id}={raw}");
+                assert_eq!(config.env_problems(None).len(), 1, "{id}={raw}");
             }
         }
     }
     // Empty values count as unset.
     let config = Configuration::with_env([("COMPRESS_IMAGES", "  ")]);
     assert_eq!(config.source("COMPRESS_IMAGES"), Some(Source::Default));
-    assert!(config.problems().is_empty());
+    assert!(config.env_problems(None).is_empty());
 }
 
 #[test]

@@ -179,11 +179,20 @@ pub async fn delete<'e>(exec: impl PgExecutor<'e>, id: Uuid) -> DbResult<bool> {
 /// Returns the archives that were reset.
 pub async fn reset_stale(pool: &PgPool, before: DateTime<Utc>) -> DbResult<Vec<Uuid>> {
     let mut tx = pool.begin().await?;
+    // The archives first, as `lock` does: whoever releases a part now is waited for, and counts.
+    let started: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM archived_projects WHERE restore_started < $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(before)
+    .fetch_all(&mut *tx)
+    .await?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT archive_id FROM archive_key_parts WHERE released IS NOT NULL \
+        "SELECT archive_id FROM archive_key_parts \
+         WHERE released IS NOT NULL AND archive_id = ANY($2) \
          GROUP BY archive_id HAVING max(released) < $1",
     )
     .bind(before)
+    .bind(&started)
     .fetch_all(&mut *tx)
     .await?;
     if !ids.is_empty() {

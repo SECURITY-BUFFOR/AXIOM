@@ -188,9 +188,7 @@ async fn main() -> anyhow::Result<()> {
             if let Some(b) = bind {
                 settings.bind = b.parse().context("invalid --bind")?;
             }
-            if let Some(err) = settings.fatal_misconfiguration() {
-                bail!("{err}");
-            }
+            refuse_unsafe(&settings)?;
             let ctx = AppContext::init(settings).await?;
             ctx.stopping.begin_at_signal();
             if migrate {
@@ -210,6 +208,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Command::Worker => {
+            refuse_unsafe(&settings)?;
             let ctx = AppContext::init(settings).await?;
             ctx.stopping.begin_at_signal();
             prepare(&ctx).await;
@@ -301,7 +300,7 @@ async fn main() -> anyhow::Result<()> {
             let ctx = match AppContext::init(settings).await {
                 Ok(ctx) => ctx,
                 Err(e) => {
-                    println!("database: FAILED ({e})");
+                    println!("ERROR: {e:#}");
                     std::process::exit(1);
                 }
             };
@@ -491,6 +490,13 @@ async fn plugin_command(settings: Settings, cmd: PluginCmd) -> anyhow::Result<()
             Ok(())
         }
         PluginCmd::New { .. } => unreachable!("handled before configuration loads"),
+    }
+}
+
+fn refuse_unsafe(settings: &Settings) -> anyhow::Result<()> {
+    match settings.fatal_misconfiguration() {
+        Some(problem) => bail!("{problem}"),
+        None => Ok(()),
     }
 }
 

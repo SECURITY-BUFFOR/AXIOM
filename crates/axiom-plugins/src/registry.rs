@@ -350,13 +350,16 @@ impl PluginRegistry {
 fn register_settings(ctx: &AppContext, manifest: &Manifest) -> Result<(), String> {
     let fields = manifest.configuration.clone();
     let id = manifest.id.to_string();
-    ctx.config
+    let registered = ctx
+        .config
         .register_plugin_settings(&id, &manifest.name, fields)
-        .map_err(|e| {
-            let error = format!("invalid configuration: {e}");
-            tracing::error!("plugin {}: {error}", manifest.name);
-            error
+        .map_err(|e| format!("invalid configuration: {e}"));
+    registered
+        .and_then(|()| match ctx.config.env_problems(Some(&id)).first() {
+            None => Ok(()),
+            Some(problem) => Err(format!("invalid value for {problem}")),
         })
+        .inspect_err(|error| tracing::error!("plugin {}: {error}", manifest.name))
 }
 
 /// Extra-info key of a setting kept for a former plugin name: the id of the setting that

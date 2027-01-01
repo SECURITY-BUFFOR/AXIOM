@@ -227,9 +227,8 @@ fn non_blank(s: Option<String>) -> Option<String> {
 }
 
 impl KeyRing {
-    /// Build a key ring. Fails on duplicate or empty key ids. A missing, unknown or revoked
-    /// default key is only reported by [`KeyRing::warnings`]: writes then produce plaintext when
-    /// plaintext fallback is on and fail otherwise (see [`KeyRing::encryption_key`]).
+    /// Build a key ring. Fails on duplicate or empty key ids, and when there are keys but none to
+    /// encrypt with: new data would be stored as plaintext, or not at all.
     pub fn new(
         keys: Vec<EncryptionKey>,
         default_id: Option<String>,
@@ -247,9 +246,20 @@ impl KeyRing {
                 )));
             }
         }
-        // A missing, unknown or revoked default key is not an error: see `warnings()` and
-        // `encryption_key()` (plaintext writes with fallback, failing writes without).
         let default_id = non_blank(default_id);
+        if !map.is_empty() {
+            let problem = match default_id.as_deref().map(|id| (id, map.get(id))) {
+                None => Some("is not set".to_string()),
+                Some((id, None)) => Some(format!("{id} does not name a key in ENCRYPTION_KEYS")),
+                Some((id, Some(k))) if k.revoked => {
+                    Some(format!("{id} names a revoked key, which cannot encrypt"))
+                }
+                Some(_) => None,
+            };
+            if let Some(problem) = problem {
+                return Err(config_error(format!("DEFAULT_ENCRYPTION_KEY_ID {problem}")));
+            }
+        }
         Ok(Self {
             keys: map,
             default_id,
@@ -329,39 +339,21 @@ impl KeyRing {
 
     /// Configuration problems worth logging at startup (not fatal).
     pub fn warnings(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        let consequence = if self.plaintext_fallback {
-            "new data is stored as plaintext (ENCRYPTION_PLAINTEXT_FALLBACK is on)"
-        } else {
-            "storing encrypted data will fail (ENCRYPTION_PLAINTEXT_FALLBACK is off)"
+        let warning = match (self.keys.is_empty(), self.plaintext_fallback) {
+            (true, true) => {
+                "No ENCRYPTION_KEYS configured: new data is stored as plaintext \
+                 (ENCRYPTION_PLAINTEXT_FALLBACK is on)."
+            }
+            (true, false) => {
+                "No ENCRYPTION_KEYS configured: storing encrypted data will fail \
+                 (ENCRYPTION_PLAINTEXT_FALLBACK is off)."
+            }
+            (false, true) => {
+                "ENCRYPTION_PLAINTEXT_FALLBACK is on: unencrypted data is accepted when reading."
+            }
+            (false, false) => return Vec::new(),
         };
-        if self.keys.is_empty() {
-            out.push(format!("No ENCRYPTION_KEYS configured: {consequence}."));
-        } else {
-            match self.default_id.as_deref() {
-                None => out.push(format!(
-                    "ENCRYPTION_KEYS is set but DEFAULT_ENCRYPTION_KEY_ID is not: {consequence}."
-                )),
-                Some(id) => match self.keys.get(id) {
-                    None => out.push(format!(
-                        "DEFAULT_ENCRYPTION_KEY_ID={id} does not name a key in ENCRYPTION_KEYS: \
-                         {consequence}."
-                    )),
-                    Some(k) if k.revoked => out.push(format!(
-                        "DEFAULT_ENCRYPTION_KEY_ID={id} names a revoked key, which cannot encrypt: \
-                         {consequence}."
-                    )),
-                    Some(_) => {}
-                },
-            }
-            if self.plaintext_fallback {
-                out.push(
-                    "ENCRYPTION_PLAINTEXT_FALLBACK is on: unencrypted data is accepted when reading."
-                        .into(),
-                );
-            }
-        }
-        out
+        vec![warning.into()]
     }
 }
 
@@ -450,43 +442,24 @@ mod tests {
     }
 
     #[test]
-    fn default_key_problems_are_warnings() {
+    fn keys_without_one_to_encrypt_with_are_refused() {
         let json = format!(
             r#"[{{"id": "old", "key": "{}", "revoked": true}}, {{"id": 7, "key": "{}"}}]"#,
             b64(&[1u8; 32]),
             b64(&[2u8; 32])
         );
-        for (default, warning) in [
+        for (default, problem) in [
             (Some("nope"), "does not name a key"),
             (Some("old"), "revoked key"),
-            (None, "DEFAULT_ENCRYPTION_KEY_ID is not"),
-            (Some("  "), "DEFAULT_ENCRYPTION_KEY_ID is not"),
+            (None, "DEFAULT_ENCRYPTION_KEY_ID is not set"),
+            (Some("  "), "DEFAULT_ENCRYPTION_KEY_ID is not set"),
         ] {
-            let default = default.map(str::to_string);
-            // Fallback off: the ring loads, warns, and writes fail.
-            let ring = KeyRing::from_env(Some(&json), default.clone(), false).unwrap();
-            assert!(
-                ring.warnings()
-                    .iter()
-                    .any(|w| w.contains(warning) && w.contains("will fail")),
-                "{default:?}: {:?}",
-                ring.warnings()
-            );
-            assert!(ring.encryption_key().is_err());
-            // Fallback on: writes produce plaintext.
-            let ring = KeyRing::from_env(Some(&json), default.clone(), true).unwrap();
-            assert!(
-                ring.warnings()
-                    .iter()
-                    .any(|w| w.contains(warning) && w.contains("plaintext"))
-            );
-            assert!(ring.encryption_key().unwrap().is_none());
+            for fallback in [false, true] {
+                let default = default.map(str::to_string);
+                let message = err(KeyRing::from_env(Some(&json), default, fallback));
+                assert!(message.contains(problem), "{message}");
+            }
         }
-        let ring = KeyRing::from_env(Some(&json), Some("old".into()), false).unwrap();
-        assert!(matches!(
-            ring.encryption_key(),
-            Err(CryptoError::RevokedKeyEncrypt(id)) if id == "old"
-        ));
         // Numeric ids are accepted and used as strings.
         let ring = KeyRing::from_env(Some(&json), Some("7".into()), false).unwrap();
         assert_eq!(ring.encryption_key().unwrap().unwrap().id, "7");

@@ -85,7 +85,7 @@ impl ImportLimits {
     fn from_env() -> Result<Self, SettingsError> {
         let d = ImportLimits::default();
         Ok(ImportLimits {
-            max_entries: env_number("IMPORT_MAX_ENTRIES", d.max_entries as u64)? as usize,
+            max_entries: env_number("IMPORT_MAX_ENTRIES", d.max_entries)?,
             max_unpacked_bytes: env_number("IMPORT_MAX_UNPACKED_SIZE", d.max_unpacked_bytes)?,
             max_json_bytes: env_number("IMPORT_MAX_JSON_SIZE", d.max_json_bytes)?,
         })
@@ -204,24 +204,21 @@ fn env_csv(name: &str, default: &[&str]) -> Vec<String> {
 }
 
 /// A positive whole number (`0` and garbage are refused).
-fn env_number(name: &'static str, default: u64) -> Result<u64, SettingsError> {
+fn env_number<T>(name: &'static str, default: T) -> Result<T, SettingsError>
+where
+    T: std::str::FromStr + PartialOrd + From<u8>,
+{
     match env(name) {
         None => Ok(default),
-        Some(v) => match v.parse::<u64>() {
-            Ok(n) if n > 0 => Ok(n),
+        Some(v) => match v.parse::<T>() {
+            Ok(n) if n > T::from(0) => Ok(n),
             _ => Err(SettingsError::Invalid(name, v)),
         },
     }
 }
 
 fn env_secs(name: &'static str, default_secs: u64) -> Result<Duration, SettingsError> {
-    match env(name) {
-        None => Ok(Duration::from_secs(default_secs)),
-        Some(v) => v
-            .parse::<u64>()
-            .map(Duration::from_secs)
-            .map_err(|_| SettingsError::Invalid(name, v)),
-    }
+    env_number(name, default_secs).map(Duration::from_secs)
 }
 
 /// Describes a `.env` error without the text of the line: it usually holds a secret.
@@ -260,6 +257,11 @@ fn without_port(host: &str) -> &str {
     }
 }
 
+fn database_address(user: &str, password: &str, host: &str, port: &str, name: &str) -> String {
+    let [user, password, name] = [user, password, name].map(urlencoding::encode);
+    format!("postgres://{user}:{password}@{host}:{port}/{name}")
+}
+
 impl Settings {
     /// Load `.env` (if present) and the process environment.
     pub fn from_env() -> Result<Self, SettingsError> {
@@ -284,7 +286,7 @@ impl Settings {
                 let name = env("DATABASE_NAME").unwrap_or_else(|| "axiom".into());
                 let user = env("DATABASE_USER").unwrap_or_else(|| "axiom".into());
                 let password = env("DATABASE_PASSWORD").unwrap_or_default();
-                format!("postgres://{user}:{password}@{host}:{port}/{name}")
+                database_address(&user, &password, &host, &port, &name)
             }
         };
         let bind: SocketAddr = env("BIND_ADDRESS")
@@ -308,7 +310,11 @@ impl Settings {
                 .iter()
                 .filter(|h| !matches!(h.as_str(), "localhost" | "127.0.0.1" | "[::1]"))
                 .collect();
-            if configured.len() == 1 && !configured[0].contains('*') {
+            // Security keys belong to one name.
+            if configured.len() == 1
+                && !configured[0].contains('*')
+                && !configured[0].starts_with('.')
+            {
                 Some(configured[0].clone())
             } else {
                 None
@@ -325,9 +331,7 @@ impl Settings {
             use_x_forwarded_host: env_bool("USE_X_FORWARDED_HOST", false)?,
             use_x_forwarded_for: env_bool("USE_X_FORWARDED_FOR", false)?,
             database_url,
-            database_pool_max: env("DATABASE_POOL_MAX")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(8),
+            database_pool_max: env_number("DATABASE_POOL_MAX", 8)?,
             redis_url: env("REDIS_URL"),
             frontend_dir: PathBuf::from(env("FRONTEND_DIR").unwrap_or_else(|| "./web/dist".into())),
             plugin_dirs: env_csv("PLUGIN_DIRS", &[])
@@ -345,9 +349,7 @@ impl Settings {
                 env("PDF_RENDER_SCRIPT_PATH")
                     .unwrap_or_else(|| "./web/rendering/dist/bundle.js".into()),
             ),
-            pdf_render_concurrency: env("PDF_RENDER_CONCURRENCY")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(2),
+            pdf_render_concurrency: env_number("PDF_RENDER_CONCURRENCY", 2)?,
             disable_websockets: env_bool("DISABLE_WEBSOCKETS", false)?,
             disable_periodic_tasks: env_bool("DISABLE_PERIODIC_TASKS", false)?,
             update_check_url: env_bool("UPDATE_CHECK", true)?
@@ -376,7 +378,7 @@ impl Settings {
             pdf_rendering_time_limit: env_secs("PDF_RENDERING_TIME_LIMIT", 300)?,
             email: EmailSettings {
                 host: env("EMAIL_HOST"),
-                port: env("EMAIL_PORT").and_then(|v| v.parse().ok()).unwrap_or(25),
+                port: env_number("EMAIL_PORT", 25)?,
                 user: env("EMAIL_HOST_USER").unwrap_or_default(),
                 password: env("EMAIL_HOST_PASSWORD").unwrap_or_default(),
                 use_tls: env_bool("EMAIL_USE_TLS", false)?,
@@ -433,6 +435,13 @@ impl Settings {
         self.secret_key == SECRET_KEY_PLACEHOLDER || self.secret_key.len() < 32
     }
 
+    fn has_encryption_keys(&self) -> bool {
+        let none = |json: &str| serde_json::from_str::<[(); 0]>(json).is_ok();
+        self.encryption_keys_json
+            .as_deref()
+            .is_some_and(|k| !none(k))
+    }
+
     pub fn allowed_hosts_wildcard(&self) -> bool {
         self.allowed_hosts.iter().any(|h| h == "*")
     }
@@ -461,7 +470,7 @@ impl Settings {
         if !self.secure_cookies {
             out.push("SECURE_SSL_REDIRECT is off: session cookies are not marked Secure. Enable it behind TLS.".into());
         }
-        if self.encryption_keys_json.is_none() {
+        if !self.has_encryption_keys() {
             out.push(
                 "ENCRYPTION_KEYS is empty: report data, files and secrets are stored unencrypted. \
                  Create keys with `axiom keygen`."
@@ -479,7 +488,7 @@ impl Settings {
         if self.secret_key_is_placeholder() {
             return Some("Refusing to start with the placeholder SECRET_KEY. Set SECRET_KEY or AXIOM_ALLOW_INSECURE_DEFAULTS=1 for development.".into());
         }
-        if self.encryption_keys_json.is_none() && !self.encryption_plaintext_fallback {
+        if !self.has_encryption_keys() && !self.encryption_plaintext_fallback {
             return Some("ENCRYPTION_KEYS is empty and ENCRYPTION_PLAINTEXT_FALLBACK is off, so no data could be stored. Create keys with `axiom keygen`, or allow unencrypted storage with ENCRYPTION_PLAINTEXT_FALLBACK=true (not recommended).".into());
         }
         None
@@ -488,7 +497,7 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotenv_error, without_port};
+    use super::{database_address, dotenv_error, without_port};
 
     #[test]
     fn dotenv_errors_do_not_show_values() {
@@ -498,6 +507,15 @@ mod tests {
         assert_eq!(msg, "the value of ENCRYPTION_KEYS cannot be parsed");
         let msg = dotenv_error(&dotenvy::Error::LineParse(secret.to_string(), 3));
         assert!(!msg.contains(secret), "{msg}");
+    }
+
+    #[test]
+    fn database_passwords_may_have_any_character() {
+        let url = database_address("me@work", "a/b#c%d@e:f?g", "db", "5432", "my db");
+        assert_eq!(
+            url,
+            "postgres://me%40work:a%2Fb%23c%25d%40e%3Af%3Fg@db:5432/my%20db"
+        );
     }
 
     #[test]

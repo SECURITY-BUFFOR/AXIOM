@@ -39,6 +39,15 @@ pub async fn get(pool: &PgPool, user_id: Uuid, id: Uuid) -> DbResult<Option<MfaR
     )
 }
 
+/// Two methods that are stored at the same moment would both be the primary one, or both stay.
+async fn one_at_a_time(tx: &mut sqlx::PgConnection, user_id: Uuid) -> DbResult<()> {
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+        .bind(user_id)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
 /// Add a method. With `primary` it becomes the only primary method of the user.
 pub async fn insert(
     pool: &PgPool,
@@ -49,6 +58,7 @@ pub async fn insert(
     secrets: &[u8],
 ) -> DbResult<MfaRow> {
     let mut tx = pool.begin().await?;
+    one_at_a_time(&mut tx, user_id).await?;
     if primary {
         sqlx::query("UPDATE mfa_methods SET is_primary = false WHERE user_id = $1 AND is_primary")
             .bind(user_id)
@@ -81,11 +91,7 @@ pub async fn replace(
     secrets: &[u8],
 ) -> DbResult<MfaRow> {
     let mut tx = pool.begin().await?;
-    // One after the other, so that only one of two is left.
-    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+    one_at_a_time(&mut tx, user_id).await?;
     let primary: Vec<bool> = sqlx::query_scalar(
         "DELETE FROM mfa_methods WHERE user_id = $1 AND kind = $2 RETURNING is_primary",
     )
