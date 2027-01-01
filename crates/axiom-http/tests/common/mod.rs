@@ -155,6 +155,9 @@ async fn context_with(change: impl FnOnce(&mut Settings)) -> Option<AppContext> 
     settings.encryption_plaintext_fallback = true;
     settings.redis_url = std::env::var("REDIS_URL").ok();
     settings.update_check_url = None;
+    // Most tests set values in memory only. With Redis the stored ones replace them as soon as the
+    // program listens there, and on a slow machine that is in the middle of a test.
+    settings.load_configurations_from_db = false;
     let media =
         std::env::temp_dir().join(format!("axiom-smoke-{}", axiom_crypto::hash::random_hex(4)));
     for a in [

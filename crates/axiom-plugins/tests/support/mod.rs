@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::common::{Client, create_user};
 
 /// The application with these plugins switched on and these settings. Needs a database of its own:
-/// they are stored, because with Redis AXIOM reads the stored ones again at any time.
+/// they are stored, too, as on a server.
 pub async fn app(
     ctx: &AppContext,
     plugins: &[&str],

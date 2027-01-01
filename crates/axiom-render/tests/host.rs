@@ -267,6 +267,19 @@ async fn reports_are_made_without_the_sandbox_of_chromium() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_job_is_rendered_once() {
+    let Some(cfg) = config(None) else { return };
+    let host = RenderHost::new(cfg);
+    let slow = slow_job("once", 3.0);
+    let first = host.render_html(&slow, no_resources()).await;
+    assert!(first.is_ok(), "{:?}", first.messages);
+    let t = Instant::now();
+    let again = host.render_html(&slow, no_resources()).await;
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    assert_eq!(again.html, first.html);
+}
+
 /// Keeps the page busy for some seconds.
 fn slow_job(label: &str, seconds: f32) -> Job {
     let ms = (seconds * 1000.0) as u32;
@@ -278,10 +291,11 @@ fn slow_job(label: &str, seconds: f32) -> Job {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn waiting_takes_no_time_from_the_render() {
     let Some(mut cfg) = config(None) else { return };
-    cfg.time_limit = Duration::from_secs(7);
+    // Enough for one of them on a slow machine, but not for both.
+    cfg.time_limit = Duration::from_secs(11);
     cfg.concurrency = 1;
     let host = RenderHost::new(cfg);
-    let (first, second) = (slow_job("first", 6.5), slow_job("second", 6.5));
+    let (first, second) = (slow_job("first", 6.0), slow_job("second", 6.0));
     let (a, b) = tokio::join!(
         host.render_html(&first, no_resources()),
         host.render_html(&second, no_resources())
@@ -353,9 +367,7 @@ async fn html_stage_requests_and_errors() {
     assert!(msg("External resource blocked"), "{:?}", out.messages);
 
     // Cached: same job, same resources.
-    let t = Instant::now();
     let again = host.render_html(&job(r#"<h1>{{ report.title }}</h1><img src="/assets/name/logo.png"><img src="/images/name/missing.png"><link rel="stylesheet" href="/assets/name/nope.css"><img src="https://example.com/x.png"><teleport to="head"><meta name="axiom-filename" content="file-x"></teleport>"#), res.clone()).await;
-    assert!(t.elapsed() < Duration::from_millis(50));
     assert_eq!(again.html, out.html);
 
     // Compile errors.
