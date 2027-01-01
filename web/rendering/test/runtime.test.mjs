@@ -350,6 +350,47 @@ describe('markdown', () => {
     }
   });
 
+  test('blocks in a paragraph are still there when the HTML is parsed again', async () => {
+    const note = ['Claim[^1] goes on.', '', '[^1]: First.', '', '    Second.', '', '    ```', '    a = 1', '    b = 2', '    ```', '', '    * item'].join('\n');
+    const r = await renderLive(
+      `<markdown :text="report.note" />
+<p id="scope">Scope: <markdown inline text="all **hosts**" /> only.</p>
+<p id="two">See <b><markdown :text="report.two" /></b> and <markdown inline text="three" />.</p>
+<table><tr><td><p id="cell">Cell <markdown inline text="text" /></p></td></tr></table>`,
+      { data: { report: { note, two: 'One\n\nTwo' } } },
+    );
+    try {
+      assert.deepEqual(r.messages, []);
+      // This is what the layout engine of the PDF does.
+      const read = await dom(
+        r,
+        (html) => {
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const footnote = doc.querySelector('footnote');
+          const words = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+          return {
+            footnote: words(footnote),
+            code: footnote.querySelector('pre')?.textContent,
+            around: words(footnote.closest('.markdown > p')),
+            ids: ['scope', 'two', 'cell'].map((id) => words(doc.getElementById(id))),
+            paragraphs: doc.querySelectorAll('p').length,
+            live: document.querySelectorAll('p').length,
+            shown: document.querySelector('footnote pre').getClientRects().length,
+          };
+        },
+        r.html,
+      );
+      assert.equal(read.footnote, 'First.Second.a = 1 b = 2item');
+      assert.equal(read.code, 'a = 1\nb = 2');
+      assert.match(read.around, /^Claim.* goes on\.$/);
+      assert.deepEqual(read.ids, ['Scope: all hosts only.', 'See One Two and three.', 'Cell text']);
+      assert.equal(read.paragraphs, read.live);
+      assert.equal(read.shown, 1, 'the page itself, which Chromium can print, still shows the blocks');
+    } finally {
+      await r.context.close();
+    }
+  });
+
   test('invalid template syntax inside markdown: error, raw HTML shown', async () => {
     const r = await render(browser, { template: `<markdown text="Value {{ report.( }}" />`, data: DATA });
     const e = errors(r);

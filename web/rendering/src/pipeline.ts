@@ -146,10 +146,42 @@ function addKatexStyles(): void {
   document.head.insertBefore(style, reportStyles ?? document.head.firstChild);
 }
 
+// A start tag of these elements ends an open paragraph when HTML is parsed.
+const BLOCKS =
+  'address, article, aside, blockquote, center, dd, details, dialog, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, ' +
+  'h1, h2, h3, h4, h5, h6, header, hgroup, hr, li, main, menu, nav, ol, p, pre, search, section, summary, table, ul';
+// Inside these it does not reach the paragraph around them.
+const BARRIERS = 'button, caption, marquee, object, table, td, template, th';
+
+/**
+ * The document is parsed again to make the PDF. In a paragraph that holds blocks, for example a
+ * footnote with two paragraphs, the first block would end the paragraph and leave the footnote
+ * empty. An `<object>` that is not visible itself keeps them together.
+ */
+function keepBlocksInParagraphs(): HTMLObjectElement[] {
+  const objects: HTMLObjectElement[] = [];
+  for (const block of Array.from(document.body.querySelectorAll(BLOCKS))) {
+    const holder = block.parentElement?.closest(`p, ${BARRIERS}`);
+    if (!holder?.matches('p')) continue;
+    let child: Element = block;
+    while (child.parentElement && child.parentElement !== holder) child = child.parentElement;
+    const object = document.createElement('object');
+    object.style.display = 'contents';
+    child.replaceWith(object);
+    object.append(child);
+    objects.push(object);
+  }
+  return objects;
+}
+
 function serialise(): string {
   for (const script of Array.from(document.querySelectorAll('script'))) script.remove();
   document.body.removeAttribute('data-v-app');
-  return `<!DOCTYPE html>\n${document.documentElement.outerHTML}`;
+  const objects = keepBlocksInParagraphs();
+  const html = `<!DOCTYPE html>\n${document.documentElement.outerHTML}`;
+  // Chromium prints this page itself, and it does not show what was moved into an <object>.
+  for (const object of objects) object.replaceWith(...object.childNodes);
+  return html;
 }
 
 function finish(state: JobState, status: RenderStatus, timings: Record<string, number>, started: number): RenderResult {
