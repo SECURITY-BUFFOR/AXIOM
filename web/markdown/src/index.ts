@@ -71,9 +71,26 @@ function postProcess(state: StateCore): void {
   collectFootnotes(tokens, state.env, T);
 }
 
+// The name of a file of the project up to its extension, and what may stand behind an address.
+const FILE_ADDRESS = /^\/(?:images|files)\/name\/(?:(?!\]\()[^\n]){1,300}?\.\w{1,10}(?=\s*\)|\s+["'(])/;
+const END_OF_LINK = /^\s*(?:\)|(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))\s*\))/;
+
+/** Names of files may have blanks and brackets, which otherwise end the address of a link. */
+function allowFileNames(md: MarkdownIt): void {
+  const { parseLinkDestination } = md.helpers;
+  md.helpers.parseLinkDestination = (src, start, max) => {
+    const plain = parseLinkDestination(src, start, max);
+    const ahead = (from: number) => src.slice(from, Math.min(max, from + 500));
+    if (plain.ok && END_OF_LINK.test(ahead(plain.pos))) return plain;
+    const name = FILE_ADDRESS.exec(ahead(start))?.[0];
+    return name === undefined ? plain : { ...plain, ok: true, pos: start + name.length, str: name };
+  };
+}
+
 function createParser(): MarkdownIt {
   const md = new MarkdownItFactory('default', { html: true, linkify: true, typographer: false });
   md.linkify.set({ fuzzyLink: true, fuzzyEmail: true });
+  allowFileNames(md);
 
   md.use(templatePlugin).use(mathPlugin).use(footnotePlugin).use(codePlugin);
   md.core.ruler.before('text_join', 'axiom_escaped_braces', (state) => forEachInlineList(state.tokens, hideEscapedBraces));

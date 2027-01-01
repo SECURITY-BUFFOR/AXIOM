@@ -100,6 +100,32 @@ describe('2. footnotes', () => {
   });
 });
 
+describe('links to pictures and files of a project', () => {
+  it('names may have blanks, brackets and quotes, written as they are or encoded', () => {
+    const src = (text: string) => /(?:src|href)="([^"]*)"/.exec(render(text))?.[1];
+    for (const [name, encoded] of [
+      ['My shot.png', 'My%20shot.png'],
+      ['scan (1) final.png', 'scan%20(1)%20final.png'],
+      ["client's logo 100%.png", "client's%20logo%20100%25.png"],
+      ['zażółć 2.png', 'za%C5%BC%C3%B3%C5%82%C4%87%202.png'],
+    ]) {
+      expect(src(`![x](/images/name/${name})`)).toBe(`/images/name/${encoded}`);
+      expect(src(`[x](/files/name/${name})`)).toBe(`/files/name/${encoded}`);
+      expect(src(`![x](/images/name/${encoded})`)).toBe(`/images/name/${encoded}`);
+    }
+    expect(render('A ![x](/images/name/My shot.png "Title") and ![y](/images/name/b.png) end')).toBe(
+      '<p>A <img src="/images/name/My%20shot.png" alt="x" title="Title"> and <img src="/images/name/b.png" alt="y"> end</p>\n',
+    );
+  });
+
+  it('other addresses still end at the first blank', () => {
+    expect(render('[x](/other/my shot.png)')).toBe('<p>[x](/other/my shot.png)</p>\n');
+    expect(render('[a](/files/name/README "b.txt") and [c](/files/name/READ ME) and [d](/files/name/e.txt)')).toBe(
+      '<p><a href="/files/name/README" title="b.txt">a</a> and [c](/files/name/READ ME) and <a href="/files/name/e.txt">d</a></p>\n',
+    );
+  });
+});
+
 describe('3. task lists', () => {
   it('marks items and adds disabled checkboxes', () => {
     for (const html of both('- [ ] open\n- [x] done\n- [X] also done\n- plain')) {
