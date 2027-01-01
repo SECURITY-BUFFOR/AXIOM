@@ -339,6 +339,29 @@ describe('render-mode safety', () => {
   });
 });
 
+describe('long texts', () => {
+  const texts: [string, string][] = [
+    ['opened expressions', '{{a '],
+    ['opened expressions and a closed one', '{{a {b} '],
+    ['dollar signs', '$a '],
+    ['doubled dollar signs', '$$a '],
+    ['dollar signs in front of digits', '$a$1 '],
+    ['opened footnotes', '[^'],
+    ['opened inline footnotes', '^[a '],
+    ['blanks', '          '],
+    ['blanks and braces', '{a   '],
+    ['attribute blocks with an open quote', '{a="b '],
+    ['links to files without an end', '[x](/files/name/a b'],
+    ['backticks', '`$a '],
+  ];
+  it.each(texts)('with many %s are converted quickly', (_name, part) => {
+    const text = `x ${part.repeat(300_000 / part.length)} x}}$`;
+    const started = performance.now();
+    render(text);
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 120_000);
+});
+
 describe('preview URLs', () => {
   it('resolves project images and files through the resolver', () => {
     const resolveUrl = projectUrlResolver('/api/v1/pentestprojects/p1/');

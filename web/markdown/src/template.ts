@@ -7,24 +7,47 @@ import { conversion, escapeHtml } from './shared';
 const OPEN_BRACE = 0x7b;
 const CLOSE_BRACE = 0x7d;
 
-/** End index (exclusive) of a `{{ … }}` expression starting at `start`, or -1. */
-function expressionEnd(src: string, start: number, max: number): number {
-  if (src.charCodeAt(start) !== OPEN_BRACE || src.charCodeAt(start + 1) !== OPEN_BRACE) return -1;
-  let depth = 0;
-  for (let i = start + 2; i < max; i++) {
+/**
+ * The end (exclusive) of every `{{ … }}` by its start. Braces inside an expression are counted, so
+ * that `{{ {a: {}} }}` ends at the last two. All ends come from one pass over the text from its
+ * end: a text can have any number of `{{` without an end.
+ */
+function expressionEnds(src: string): Map<number, number> {
+  const at: number[] = [];
+  const depth: number[] = [];
+  let open = 0;
+  for (let i = 0; i < src.length; i++) {
     const c = src.charCodeAt(i);
-    if (c === OPEN_BRACE) depth++;
-    else if (c === CLOSE_BRACE) {
-      if (depth > 0) depth--;
-      else if (src.charCodeAt(i + 1) === CLOSE_BRACE && i + 2 <= max) return i + 2;
-    }
+    if (c !== OPEN_BRACE && c !== CLOSE_BRACE) continue;
+    at.push(i);
+    depth.push(open);
+    open += c === OPEN_BRACE ? 1 : -1;
   }
-  return -1;
+  const ends = new Map<number, number>();
+  // Where an expression ends whose text begins at a brace: there, or where it ends from the next
+  // brace on that is not deeper. Deeper braces ahead are dropped, so each is looked at once.
+  const endFrom = new Array<number>(at.length + 1).fill(-1);
+  const ahead: number[] = [];
+  for (let k = at.length - 1; k >= 0; k--) {
+    while (ahead.length && depth[ahead[ahead.length - 1]] > depth[k]) ahead.pop();
+    const i = at[k];
+    const ending = src.charCodeAt(i) === CLOSE_BRACE && src.charCodeAt(i + 1) === CLOSE_BRACE;
+    endFrom[k] = ending ? i + 2 : ahead.length ? endFrom[ahead[ahead.length - 1]] : -1;
+    ahead.push(k);
+    const starts = src.charCodeAt(i) === OPEN_BRACE && src.charCodeAt(i + 1) === OPEN_BRACE;
+    if (starts && endFrom[k + 2] > 0) ends.set(i, endFrom[k + 2]);
+  }
+  return ends;
 }
 
+const known = new WeakMap<StateInline, Map<number, number>>();
+
 function templateExpression(state: StateInline, silent: boolean): boolean {
-  const end = expressionEnd(state.src, state.pos, state.posMax);
-  if (end < 0) return false;
+  if (state.src.charCodeAt(state.pos) !== OPEN_BRACE || state.src.charCodeAt(state.pos + 1) !== OPEN_BRACE) return false;
+  let ends = known.get(state);
+  if (!ends) known.set(state, (ends = expressionEnds(state.src)));
+  const end = ends.get(state.pos);
+  if (end === undefined || end > state.posMax) return false;
   if (!silent) {
     const token = state.push('axiom_template', '', 0);
     token.content = state.src.slice(state.pos, end);

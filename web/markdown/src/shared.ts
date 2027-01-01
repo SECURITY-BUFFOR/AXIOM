@@ -1,5 +1,5 @@
 // Shared types and small helpers used by the individual dialect extensions.
-import type { Env, Token } from 'markdown-it';
+import type { Env, StateInline, Token } from 'markdown-it';
 
 export type MarkdownMode = 'render' | 'preview';
 
@@ -103,4 +103,20 @@ export function attrsHtml(token: Pick<Token, 'attrs'> | null, ...classes: (strin
 /** `v-pre` marker for content the report template compiler must not evaluate. */
 export function vPre(state: ConversionState): string {
   return state.mode === 'render' ? ' v-pre' : '';
+}
+
+/**
+ * A search for a closing mark that remembers what it found. A text can have any number of opening
+ * marks without a closing one, and each of them would search the rest of the text again.
+ */
+export function rememberedSearch(find: (src: string, from: number) => number): (state: StateInline, from: number) => number {
+  const last = new WeakMap<StateInline, { from: number; found: number }>();
+  return (state, from) => {
+    let result = last.get(state);
+    if (!result || from < result.from || (result.found >= 0 && from > result.found)) {
+      result = { from, found: find(state.src, from) };
+      last.set(state, result);
+    }
+    return result.found;
+  };
 }
