@@ -22,7 +22,6 @@
 //! plaintext that happens to start with the magic cannot be stored unencrypted.
 //!
 //! The functions here work on complete buffers and authenticate before returning anything.
-//! For large files use [`crate::stream`].
 
 use aes_gcm::aead::consts::U16;
 use aes_gcm::aead::{AeadInPlace, KeyInit};
@@ -35,7 +34,6 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::CryptoError;
-use crate::gcm::{self, BLOCK};
 use crate::keyring::{CIPHER_NAME, EncryptionKey, KeyRing};
 
 /// First four bytes of every container.
@@ -43,7 +41,7 @@ pub const MAGIC: [u8; 4] = [0xC2, b'Y', b'P', b'T'];
 /// Nonce length used for new data.
 pub const NONCE_LEN: usize = 12;
 /// Length of the GCM tag at the end of a container.
-pub const TAG_LEN: usize = BLOCK;
+pub const TAG_LEN: usize = 16;
 /// Upper bound for the JSON header, so a reader never scans a huge input for the separator.
 pub const MAX_HEADER_LEN: usize = 16 * 1024;
 
@@ -101,7 +99,7 @@ impl Header {
             .decode(nonce_text)
             .or_else(|_| STANDARD_NO_PAD.decode(nonce_text))
             .map_err(|_| CryptoError::CorruptHeader)?;
-        if !gcm::nonce_len_supported(nonce.len()) {
+        if !matches!(nonce.len(), NONCE_LEN | 16) {
             return Err(CryptoError::UnsupportedNonce(nonce.len()));
         }
         let key_id = match obj.get("key_id") {
@@ -151,7 +149,6 @@ fn split_container(data: &[u8]) -> Result<Parts<'_>, CryptoError> {
 }
 
 /// Read the header of a container without decrypting it: `Ok(None)` for plaintext data.
-/// Useful to find data still encrypted with an old key.
 pub fn inspect(data: &[u8]) -> Result<Option<Header>, CryptoError> {
     if !is_encrypted(data) {
         return Ok(None);
@@ -173,9 +170,6 @@ pub fn encrypt(ring: &KeyRing, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError>
 pub fn encrypt_with_key(key: &EncryptionKey, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
     if key.revoked {
         return Err(CryptoError::RevokedKeyEncrypt(key.id.clone()));
-    }
-    if plaintext.len() as u64 > gcm::MAX_PLAINTEXT {
-        return Err(CryptoError::DataTooLarge);
     }
     let header = Header::fresh(&key.id);
     let json = header.to_json();
@@ -245,11 +239,16 @@ mod tests {
             nonce: nonce.to_vec(),
         };
         let mut out = Header::prefix_bytes(&header.to_json());
-        let mut st = gcm::GcmState::new(key, nonce, &out).unwrap();
         let mut body = plain.to_vec();
-        st.encrypt(&mut body).unwrap();
+        let tag = if nonce.len() == NONCE_LEN {
+            let nonce = aes_gcm::Nonce::from_slice(nonce);
+            Aes256Gcm::new(key.into()).encrypt_in_place_detached(nonce, &out, &mut body)
+        } else {
+            let nonce = aes_gcm::Nonce::<U16>::from_slice(nonce);
+            Aes256Gcm16::new(key.into()).encrypt_in_place_detached(nonce, &out, &mut body)
+        };
         out.extend_from_slice(&body);
-        out.extend_from_slice(&st.tag());
+        out.extend_from_slice(&tag.unwrap());
         out
     }
 
@@ -272,14 +271,6 @@ mod tests {
         assert_ne!(encrypt(&r, b"x").unwrap(), encrypt(&r, b"x").unwrap());
         // Empty plaintext.
         assert_eq!(decrypt(&r, &encrypt(&r, b"").unwrap()).unwrap(), b"");
-    }
-
-    #[test]
-    fn one_shot_matches_incremental_core() {
-        let key = [7u8; 32];
-        let nonce = [3u8; 12];
-        let c = container_with_nonce(&key, "k1", &nonce, b"compare me");
-        assert_eq!(decrypt(&ring(), &c).unwrap(), b"compare me");
     }
 
     /// The tag covers magic + JSON header + separator, not the JSON alone.
@@ -307,18 +298,11 @@ mod tests {
         };
         let good = build(&prefix);
         assert_eq!(decrypt(&ring(), &good).unwrap(), b"pinned");
-        let mut out = Vec::new();
-        crate::stream::decrypt_stream(&ring(), &good[..], &mut out).unwrap();
-        assert_eq!(out, b"pinned");
 
         for wrong in [&json[..], &prefix[..prefix.len() - 1], &prefix[4..], b""] {
             let bad = build(wrong);
             assert!(matches!(
                 decrypt(&ring(), &bad),
-                Err(CryptoError::AuthTagFailed)
-            ));
-            assert!(matches!(
-                crate::stream::decrypt_stream(&ring(), &bad[..], Vec::new()),
                 Err(CryptoError::AuthTagFailed)
             ));
         }

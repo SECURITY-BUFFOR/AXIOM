@@ -321,20 +321,8 @@ impl KeyRing {
         self.plaintext_fallback
     }
 
-    /// True when new data will be encrypted.
-    pub fn encrypts(&self) -> bool {
-        matches!(self.encryption_key(), Ok(Some(_)))
-    }
-
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
-    }
-
-    /// Ids of all keys, sorted.
-    pub fn key_ids(&self) -> Vec<&str> {
-        let mut ids: Vec<&str> = self.keys.keys().map(String::as_str).collect();
-        ids.sort_unstable();
-        ids
     }
 
     /// Configuration problems worth logging at startup (not fatal).
@@ -381,7 +369,6 @@ mod tests {
             b64(&[2u8; 32])
         );
         let ring = KeyRing::from_env(Some(&json), Some("b".into()), false).unwrap();
-        assert_eq!(ring.key_ids(), vec!["a", "b"]);
         assert!(ring.key("a").unwrap().revoked);
         assert_eq!(*ring.key("b").unwrap().key, [2u8; 32]);
         assert_eq!(ring.encryption_key().unwrap().unwrap().id, "b");
@@ -394,7 +381,6 @@ mod tests {
             let ring = KeyRing::from_env(v, None, true).unwrap();
             assert!(ring.is_empty());
             assert!(ring.encryption_key().unwrap().is_none());
-            assert!(!ring.encrypts());
         }
         let ring = KeyRing::from_env(None, None, false).unwrap();
         assert!(matches!(

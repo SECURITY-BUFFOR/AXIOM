@@ -125,10 +125,6 @@ impl Storage {
         }
     }
 
-    pub fn is_encrypted(&self) -> bool {
-        self.ring.is_some()
-    }
-
     /// A fresh random key: `ab/abcdef01-....`
     pub fn new_key() -> String {
         let id = uuid::Uuid::new_v4().to_string();
@@ -137,10 +133,9 @@ impl Storage {
 
     fn path(&self, key: &str) -> StorePath {
         match &self.prefix {
-            Some(p) => p.clone().join(key.replace('/', "\u{1}")).join(""),
+            Some(prefix) => StorePath::from(format!("{prefix}/{key}")),
             None => StorePath::from(key),
         }
-        .pipe_fix(key, self.prefix.as_ref())
     }
 
     pub async fn put(&self, key: &str, data: &[u8]) -> Result<(), StorageError> {
@@ -195,20 +190,6 @@ impl Storage {
             Ok(_) => Ok(true),
             Err(object_store::Error::NotFound { .. }) => Ok(false),
             Err(e) => Err(e.into()),
-        }
-    }
-}
-
-trait PathFix {
-    fn pipe_fix(self, key: &str, prefix: Option<&StorePath>) -> StorePath;
-}
-
-impl PathFix for StorePath {
-    fn pipe_fix(self, key: &str, prefix: Option<&StorePath>) -> StorePath {
-        // `child` escapes separators; build the real prefixed path from parts instead.
-        match prefix {
-            None => self,
-            Some(p) => StorePath::from(format!("{}/{}", p.as_ref().trim_matches('/'), key)),
         }
     }
 }

@@ -2,23 +2,18 @@
 //!
 //! * [`container`]: the AES-256-GCM "encrypted container" format used for every
 //!   encrypted database column and file (one-shot, whole buffers).
-//! * [`stream`]: the same format processed in chunks for large files, with explicit rules on
-//!   when decrypted output may be treated as final.
 //! * [`keyring`]: key management (`ENCRYPTION_KEYS`, default key, revocation,
 //!   plaintext fallback).
 //! * [`hash`]: SHA3/HMAC helpers and random token generation.
 
 pub mod container;
-mod gcm;
 pub mod hash;
 pub mod keyring;
 pub mod openpgp;
 pub mod shamir;
-pub mod stream;
 
 pub use container::{decrypt, encrypt, is_encrypted};
 pub use keyring::{EncryptionKey, KeyRing};
-pub use stream::{DecryptReader, EncryptWriter};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CryptoError {
@@ -54,6 +49,4 @@ pub enum CryptoError {
     InvalidKeyConfig(String),
     #[error("Nonces of {0} bytes are not supported")]
     UnsupportedNonce(usize),
-    #[error("Reading or writing encrypted data failed: {0}")]
-    Io(#[from] std::io::Error),
 }

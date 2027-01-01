@@ -6,7 +6,6 @@ use std::fmt;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use axiom_fields::{Field, FieldType, ValueChecker, validate_field_list};
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::core_settings::core_settings;
@@ -465,26 +464,9 @@ impl Configuration {
         }
     }
 
-    /// The value converted to a Rust type (`json` text is parsed first).
-    pub fn get_as<T: DeserializeOwned>(&self, id: &str) -> Option<T> {
-        let state = self.read();
-        let s = state.get(id)?;
-        let (v, _) = state.resolve(s);
-        let v = match (&s.field.field_type, v) {
-            (FieldType::Json, Value::String(t)) => serde_json::from_str(&t).ok()?,
-            (_, v) => v,
-        };
-        serde_json::from_value(v).ok()
-    }
-
     /// A registered setting.
     pub fn setting(&self, id: &str) -> Option<Setting> {
         self.read().get(id).cloned()
-    }
-
-    /// All registered settings (including internal ones), in display order.
-    pub fn settings(&self) -> Vec<Setting> {
-        self.read().settings.clone()
     }
 
     /// The definition for the settings page: `{"core": [...], "plugins": [...]}` without

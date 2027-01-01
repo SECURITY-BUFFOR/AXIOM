@@ -1,13 +1,11 @@
-//! Containers written by the previous implementation (test key only) must decrypt, one-shot
-//! and streaming. Their JSON headers have no spaces, so this also checks that the associated
-//! data is taken from the header bytes exactly as stored.
+//! Containers written by the previous implementation (test key only) must decrypt. Their JSON
+//! headers have no spaces, so this also checks that the associated data is taken from the header
+//! bytes exactly as stored.
 
-use axiom_crypto::stream::{DecryptReader, decrypt_stream};
 use axiom_crypto::{KeyRing, container};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
-use std::io::Read;
 
 fn fixture() -> Value {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/interop.json");
@@ -42,30 +40,8 @@ fn previous_implementation_containers_decrypt() {
         assert_eq!(
             container::decrypt(&ring, &sealed).unwrap(),
             plain,
-            "one-shot {i}"
+            "vector {i}"
         );
-
-        let mut out = Vec::new();
-        let n = decrypt_stream(&ring, &sealed[..], &mut out).unwrap();
-        assert_eq!((n as usize, &out), (plain.len(), &plain), "stream {i}");
-
-        // Byte-at-a-time source through the reader.
-        struct OneByte<'a>(&'a [u8]);
-        impl Read for OneByte<'_> {
-            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-                if self.0.is_empty() || buf.is_empty() {
-                    return Ok(0);
-                }
-                buf[0] = self.0[0];
-                self.0 = &self.0[1..];
-                Ok(1)
-            }
-        }
-        let mut reader = DecryptReader::new(&ring, OneByte(&sealed)).unwrap();
-        let mut out = Vec::new();
-        reader.read_to_end(&mut out).unwrap();
-        assert!(reader.is_verified());
-        assert_eq!(out, plain, "reader {i}");
 
         // Re-spacing the stored header (same JSON meaning) must break authentication.
         let spaced = String::from_utf8(sealed[4..nul].to_vec())

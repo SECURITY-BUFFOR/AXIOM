@@ -64,15 +64,6 @@ impl Cipher {
     pub fn dec_json<T: DeserializeOwned>(&self, sealed: &[u8]) -> DbResult<T> {
         Ok(serde_json::from_slice(&self.dec_bytes(sealed)?)?)
     }
-
-    /// Optional text column: `None` stays `None`.
-    pub fn enc_opt_str(&self, plain: Option<&str>) -> DbResult<Option<Vec<u8>>> {
-        plain.map(|p| self.enc_str(p)).transpose()
-    }
-
-    pub fn dec_opt_str(&self, sealed: Option<&[u8]>) -> DbResult<Option<String>> {
-        sealed.map(|s| self.dec_str(s)).transpose()
-    }
 }
 
 #[cfg(test)]

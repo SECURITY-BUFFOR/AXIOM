@@ -282,16 +282,10 @@ fn typed_getters() {
         Some(2)
     );
 
-    #[derive(serde::Deserialize, PartialEq, Debug)]
-    struct Status {
-        id: String,
-        label: String,
-        icon: String,
-    }
-    let statuses: Vec<Status> = config.get_as("STATUS_DEFINITIONS").unwrap();
-    assert_eq!(statuses[0].id, "ready-for-review");
-    let clients: Map<String, Value> = config.get_as("OIDC_AUTHLIB_OAUTH_CLIENTS").unwrap();
-    assert!(clients.contains_key("azure"));
+    let statuses = config.get("STATUS_DEFINITIONS");
+    assert_eq!(statuses[0]["id"], "ready-for-review");
+    let clients = config.get_json("OIDC_AUTHLIB_OAUTH_CLIENTS").unwrap();
+    assert!(clients.get("azure").is_some());
 }
 
 fn request(v: Value) -> Map<String, Value> {

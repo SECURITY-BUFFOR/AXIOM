@@ -37,7 +37,6 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures 0.2.17",
- "zeroize",
 ]
 
 [[package]]
@@ -402,18 +401,13 @@ dependencies = [
 name = "axiom-crypto"
 version = "1.1.0"
 dependencies = [
- "aes",
  "aes-gcm",
  "base64 0.22.1",
  "chrono",
- "ctr",
- "ghash",
  "hmac",
  "pgp",
  "rand 0.8.8",
- "serde",
  "serde_json",
- "sha2",
  "sha3",
  "subtle",
  "thiserror 2.0.21",
@@ -438,7 +432,6 @@ dependencies = [
  "serde_json",
  "sqlx",
  "thiserror 2.0.21",
- "tracing",
  "uuid",
 ]
 
@@ -584,7 +577,6 @@ dependencies = [
  "object_store",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
  "uuid",
  "zeroize",
 ]
@@ -1042,7 +1034,6 @@ checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
  "crypto-common 0.1.7",
  "inout",
- "zeroize",
 ]
 
 [[package]]
@@ -2363,7 +2354,6 @@ checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
 dependencies = [
  "opaque-debug",
  "polyval",
- "zeroize",
 ]
 
 [[package]]
