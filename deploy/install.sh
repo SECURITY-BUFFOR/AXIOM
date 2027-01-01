@@ -55,12 +55,10 @@ if [[ ! -t 0 && -n "$(host_problem)" ]]; then
   host_problem >&2
   exit 2
 fi
-# What an old backup needs. Without one of them it cannot be restored, or only in part.
-key_names="SECRET_KEY ENCRYPTION_KEYS DEFAULT_ENCRYPTION_KEY_ID ENCRYPTION_PLAINTEXT_FALLBACK BACKUP_KEY"
 if [[ -n "$KEYS" ]]; then
   [[ "$KEYS" == /* ]] || KEYS="$from/$KEYS"
   [[ -r "$KEYS" ]] || { echo "$KEYS cannot be read. Pass the deploy/app.env of the old server." >&2; exit 2; }
-  for name in SECRET_KEY ENCRYPTION_KEYS BACKUP_KEY; do
+  for name in ENCRYPTION_KEYS BACKUP_KEY; do
     [[ -n "$(get_env "$KEYS" $name)" ]] || { echo "$KEYS has no $name. Pass the deploy/app.env of the old server." >&2; exit 2; }
   done
 fi
@@ -204,12 +202,15 @@ else
   build_images
 fi
 
-# keys: the keys of the old server, or new ones.
+# keys: new ones, or those of the old server with which its backup was made.
 keys() {
+  local new
+  new="$(docker compose run --rm --no-deps -T axiom keygen </dev/null)"
   if [[ -n "$KEYS" ]]; then
-    grep -E "^[[:space:]]*(${key_names// /|})[[:space:]]*=" "$KEYS"
+    grep '^SECRET_KEY=' <<< "$new"
+    grep -E '^[[:space:]]*(ENCRYPTION_KEYS|DEFAULT_ENCRYPTION_KEY_ID|ENCRYPTION_PLAINTEXT_FALLBACK|BACKUP_KEY)[[:space:]]*=' "$KEYS"
   else
-    docker compose run --rm --no-deps -T axiom keygen </dev/null | grep -v '^#'
+    grep -v '^#' <<< "$new"
   fi
 }
 echo "Writing the settings…"
@@ -263,8 +264,7 @@ fi
 [[ "$HOST" == "*" ]] || how_to_find "$HOST"
 cat <<MSG
 
-Keep a copy of deploy/app.env in a safe place, apart from the backups. Without its SECRET_KEY, ENCRYPTION_KEYS,
-DEFAULT_ENCRYPTION_KEY_ID and BACKUP_KEY no backup can be restored completely. On a new server
-deploy/install.sh --keys <that copy> takes them from there.
+Keep a copy of deploy/app.env in a safe place, apart from the backups: without its ENCRYPTION_KEYS and BACKUP_KEY
+no backup can be restored. On a new server deploy/install.sh --keys <that copy> takes them from there.
 Next (reverse proxy, email, single sign-on): https://axiom.securitybuffor.com/docs/
 MSG

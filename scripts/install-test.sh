@@ -468,11 +468,13 @@ SH
     [[ ! -e "$dir/.env" ]] || fail "it wrote settings"
     echo BACKUP_KEY=b >> "$old"
     installs --keys "$old" || fail "$said"
-    for line in SECRET_KEY=s "ENCRYPTION_KEYS='[{\"id\": \"a\"}]'" DEFAULT_ENCRYPTION_KEY_ID=a ENCRYPTION_PLAINTEXT_FALLBACK=true BACKUP_KEY=b; do
+    for line in SECRET_KEY=new "ENCRYPTION_KEYS='[{\"id\": \"a\"}]'" DEFAULT_ENCRYPTION_KEY_ID=a ENCRYPTION_PLAINTEXT_FALLBACK=true BACKUP_KEY=b; do
       grep -qxF "$line" "$dir/app.env" || fail "not in app.env: $line"
     done
-    [[ "$(grep -c '^DATABASE_URL=' "$dir/app.env")" == 1 ]] || fail "it took the old database, too"
-    says SECRET_KEY ENCRYPTION_KEYS DEFAULT_ENCRYPTION_KEY_ID BACKUP_KEY
+    for line in SECRET_KEY ENCRYPTION_KEYS BACKUP_KEY DATABASE_URL; do
+      [[ "$(grep -c "^$line=" "$dir/app.env")" == 1 ]] || fail "app.env does not have one $line"
+    done
+    says 'ENCRYPTION_KEYS and BACKUP_KEY' '--keys'
   }
   installs_the_images_of_its_archive() {
     local version
