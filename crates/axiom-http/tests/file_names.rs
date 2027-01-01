@@ -47,6 +47,46 @@ async fn uploads_get_names_that_fit_into_a_link() {
     );
 }
 
+/// One grey pixel.
+fn tiny_tiff() -> Vec<u8> {
+    let mut tiff = b"MM\x00\x2a\x00\x00\x00\x08\x00\x08".to_vec();
+    // Width, height, bits, no compression, black is 0, where the pixel is, rows, its length.
+    for (tag, value) in [
+        (0x100, 1),
+        (0x101, 1),
+        (0x102, 8),
+        (0x103, 1),
+        (0x106, 1),
+        (0x111, 8),
+        (0x116, 1),
+        (0x117, 1),
+    ] {
+        tiff.extend(u16::to_be_bytes(tag));
+        tiff.extend(b"\x00\x03\x00\x00\x00\x01");
+        tiff.extend(u16::to_be_bytes(value));
+        tiff.extend(b"\x00\x00");
+    }
+    tiff.extend([0; 4]);
+    tiff
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn scans_become_pictures_that_browsers_show() {
+    let Some(ctx) = context().await else { return };
+    let mut a = admin_mode(&ctx).await;
+    let pid = new_project(&mut a, "Scans").await;
+    let path = format!("/api/v1/pentestprojects/{pid}/upload/");
+    let file = Some(("file", "scan.TIFF", &tiny_tiff()[..]));
+    let (s, picture) = a.post_multipart(&path, &[], file).await;
+    assert_eq!(s, StatusCode::CREATED, "{picture}");
+    let name = text(&picture["name"]);
+    assert!(name.starts_with("scan") && name.ends_with(".png"), "{name}");
+    let path = format!("/api/v1/pentestprojects/{pid}/images/name/{name}");
+    let (_, content, _) = a.raw(Method::GET, &path, None).await;
+    assert!(content.starts_with(b"\x89PNG"));
+}
+
 /// The picture once more under a name as older versions stored it.
 async fn add_as(ctx: &AppContext, picture: &StoredFile, name: &str) {
     let digests = lookup::digests(ctx, lookup::Purpose::FileName)

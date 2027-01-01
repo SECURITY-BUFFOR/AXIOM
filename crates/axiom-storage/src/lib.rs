@@ -1,7 +1,7 @@
 //! File storage: local filesystem or S3-compatible buckets, with AES-GCM encryption at rest.
 //!
 //! Keys are random UUIDs sharded by their first two hex characters (`ab/abcdef...`), so the
-//! storage never learns the user-visible file name. `image` validates and optionally compresses uploads.
+//! storage never learns the user-visible file name. [`images`] checks and prepares uploaded pictures.
 
 use std::sync::Arc;
 
@@ -11,6 +11,7 @@ use object_store::path::Path as StorePath;
 use object_store::{ObjectStore, ObjectStoreExt, PutPayload};
 
 pub mod images;
+mod metadata;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {

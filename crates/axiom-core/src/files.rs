@@ -257,24 +257,48 @@ async fn insert_named(
     Err(ApiError::field("name", "No free file name left."))
 }
 
-/// Stores an upload as `kind`. Images are validated (and compressed when `COMPRESS_IMAGES` is
-/// on); a non-image sent as image is refused.
+fn check_size(upload: &Upload) -> Result<(), ApiError> {
+    if upload.data.len() <= MAX_UPLOAD_BYTES {
+        return Ok(());
+    }
+    let most = MAX_UPLOAD_BYTES / 1024 / 1024;
+    Err(ApiError::field(
+        "file",
+        format!("The file is larger than {most} MB."),
+    ))
+}
+
+/// Stores an upload as `kind`. Images are checked and lose what they tell about their origin (and
+/// are made smaller when `COMPRESS_IMAGES` is on); a non-image sent as image is refused.
 pub async fn upload(
     ctx: &AppContext,
     owner: Owner,
     kind: FileKind,
-    upload: Upload,
+    mut upload: Upload,
     uploaded_by: Option<Uuid>,
 ) -> Result<StoredFile, ApiError> {
-    if upload.data.len() > MAX_UPLOAD_BYTES {
-        return Err(ApiError::field(
-            "file",
-            format!(
-                "The file is larger than {} MB.",
-                MAX_UPLOAD_BYTES / 1024 / 1024
-            ),
-        ));
+    check_size(&upload)?;
+    let mut extension = None;
+    if kind == FileKind::Image {
+        let compress = ctx.config.get_bool("COMPRESS_IMAGES");
+        let picture = axiom_storage::images::prepare(upload.data, compress)
+            .await
+            .map_err(|(e, _)| ApiError::field("file", e.to_string()))?;
+        upload.data = picture.data;
+        extension = Some(picture.extension);
     }
+    store(ctx, owner, kind, upload, extension, uploaded_by).await
+}
+
+/// Stores an upload that was checked. `extension` is the one of a picture's content.
+async fn store(
+    ctx: &AppContext,
+    owner: Owner,
+    kind: FileKind,
+    upload: Upload,
+    extension: Option<&str>,
+    uploaded_by: Option<Uuid>,
+) -> Result<StoredFile, ApiError> {
     let explicit = upload
         .name
         .as_deref()
@@ -285,22 +309,13 @@ pub async fn upload(
     if kind != FileKind::Asset {
         name = link_name(&name);
     }
-    let mut data = upload.data;
-    if kind == FileKind::Image {
-        let compress = ctx.config.get_bool("COMPRESS_IMAGES");
-        let checked = axiom_storage::images::validate_and_process(&data, compress)
-            .map_err(|e| ApiError::field("file", e.to_string()))?;
-        if let Some(bytes) = checked.bytes {
-            data = bytes;
-        }
+    if let Some(extension) = extension {
         let (stem, ext) = split_ext(&name);
         let ext = ext.trim_start_matches('.').to_ascii_lowercase();
-        if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-            name = format!(
-                "{}.{}",
-                if stem.is_empty() { "image" } else { stem },
-                checked.extension
-            );
+        let became_png = extension == "png" && matches!(ext.as_str(), "tif" | "tiff");
+        if became_png || !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+            let stem = if stem.is_empty() { "image" } else { stem };
+            name = format!("{stem}.{extension}");
         }
     }
     // Random suffix unless the client chose the name (assets are referenced by their name).
@@ -310,12 +325,12 @@ pub async fn upload(
     }
     let key = axiom_storage::Storage::new_key();
     kind.storage(ctx)
-        .put(&key, &data)
+        .put(&key, &upload.data)
         .await
         .map_err(storage_error)?;
     let content = Content {
         key: &key,
-        size: data.len() as i64,
+        size: upload.data.len() as i64,
         uploaded_by,
     };
     let inserted = match ctx.db.pool.acquire().await {
@@ -335,16 +350,18 @@ pub async fn upload(
 pub async fn upload_auto(
     ctx: &AppContext,
     owner: Owner,
-    upload: Upload,
+    mut upload: Upload,
     uploaded_by: Option<Uuid>,
 ) -> Result<StoredFile, ApiError> {
-    let is_image = axiom_storage::images::validate_and_process(&upload.data, false).is_ok();
-    let kind = if is_image {
-        FileKind::Image
-    } else {
-        FileKind::File
-    };
-    self::upload(ctx, owner, kind, upload, uploaded_by).await
+    check_size(&upload)?;
+    let compress = ctx.config.get_bool("COMPRESS_IMAGES");
+    let (kind, extension);
+    (kind, extension, upload.data) =
+        match axiom_storage::images::prepare(upload.data, compress).await {
+            Ok(picture) => (FileKind::Image, Some(picture.extension), picture.data),
+            Err((_, data)) => (FileKind::File, None, data),
+        };
+    store(ctx, owner, kind, upload, extension, uploaded_by).await
 }
 
 pub async fn list(
