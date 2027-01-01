@@ -114,20 +114,32 @@ async fn design_resources(
     Ok(Arc::new(res))
 }
 
-/// Adds the design as the location of template messages (`type: design`).
+/// Completes the places the render runtime gives: the design gets its id and name, a field of the
+/// report its section. Findings are complete already.
 fn locate_messages(messages: &mut [Message], design: &Design) {
+    let sections = design.fields().report_sections;
     for m in messages {
         let Some(Value::Object(loc)) = &mut m.location else {
             continue;
         };
-        let is_design = loc
-            .get("type")
-            .and_then(Value::as_str)
-            .is_none_or(|t| t == "design");
-        if is_design {
-            loc.insert("type".into(), json!("design"));
-            loc.entry("id").or_insert(json!(design.id()));
-            loc.entry("name").or_insert(json!(design.row.name));
+        match loc.get("type").and_then(Value::as_str) {
+            Some("design") => {
+                loc.insert("id".into(), json!(design.id()));
+                loc.insert("name".into(), json!(design.row.name));
+            }
+            Some("report") => {
+                let path = loc.get("path").and_then(Value::as_str).unwrap_or_default();
+                let field = path.split(['.', '[']).next().unwrap_or_default();
+                let section = sections
+                    .iter()
+                    .find(|s| s.fields.iter().any(|f| f.id == field));
+                if let Some(s) = section {
+                    loc.insert("type".into(), json!("section"));
+                    loc.insert("id".into(), json!(s.id));
+                    loc.insert("name".into(), json!(s.label));
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -421,11 +433,15 @@ fn render_failed(messages: &[Message]) -> ApiError {
             None => m.message.clone(),
         })
         .unwrap_or_else(|| "no PDF was produced".to_string());
+    let (status, code) = match message::is_busy(messages) {
+        true => (503, "busy"),
+        false => (400, "render_failed"),
+    };
     ApiError::with_body(
-        400,
+        status,
         json!({
             "detail": format!("The PDF could not be generated ({first})."),
-            "code": "render_failed",
+            "code": code,
             "messages": messages,
         }),
     )
@@ -579,7 +595,9 @@ pub async fn check_messages(ctx: &AppContext, p: &Project) -> Vec<CheckMessage> 
             let kind = match loc.get("type").and_then(Value::as_str) {
                 Some("section") => "section",
                 Some("finding") => "finding",
-                _ => "design",
+                Some("design") => "design",
+                // For example a render that took too long.
+                _ => "report",
             };
             let mut path = text("path");
             if let (Some(p), Some(line)) = (&path, loc.get("line").and_then(Value::as_u64)) {
@@ -592,8 +610,8 @@ pub async fn check_messages(ctx: &AppContext, p: &Project) -> Vec<CheckMessage> 
                 details: m.details,
                 location: Location {
                     kind,
-                    id: text("id").or_else(|| Some(design.id().to_string())),
-                    name: text("name").or_else(|| Some(design.row.name.clone())),
+                    id: text("id"),
+                    name: text("name").or_else(|| Some(p.name.clone())),
                     path,
                 },
             }
@@ -634,5 +652,17 @@ pub async fn markdown_pdf(
             messages: result.messages,
         }),
         None => Err(render_failed(&result.messages)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_server_is_no_fault_of_the_report() {
+        let broken = Message::error("Template error", "x is undefined".to_string());
+        assert_eq!(render_failed(&[broken]).status, 400);
+        assert_eq!(render_failed(&[message::busy()]).status, 503);
     }
 }

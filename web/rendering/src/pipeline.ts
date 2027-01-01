@@ -5,12 +5,13 @@ import { createApp, defineComponent, nextTick, type ComponentInternalInstance, t
 import { compileTemplate } from './compiler';
 import { ChartComponent } from './components/chart';
 import { ListOfFigures, ListOfTables, TableOfContents, updateLists } from './components/lists';
-import { Markdown } from './components/markdown';
+import { Markdown, textAround } from './components/markdown';
 import { MermaidDiagram } from './components/mermaid';
 import { reportInvalidRefs, Ref, updateRefs } from './components/ref';
 import { CommaAndJoin, MathLatex, Pagebreak, QrCode } from './components/simple';
 import { startJob, type JobState } from './context';
 import { errorText, type RenderMessage } from './messages';
+import { placeOf, TEMPLATE_PLACE } from './places';
 import { buildScope, scopeContext } from './scope';
 import { settle } from './tasks';
 
@@ -228,8 +229,7 @@ export async function render(job: RenderJob): Promise<RenderResult> {
   if (!compiled.render) {
     for (const e of compiled.errors) {
       log.error('Template compilation error', [e.message, e.frame].filter(Boolean).join('\n\n'), {
-        type: 'design',
-        path: 'report_template',
+        ...TEMPLATE_PLACE,
         line: e.line,
         column: e.column,
       });
@@ -249,13 +249,14 @@ export async function render(job: RenderJob): Promise<RenderResult> {
     },
   });
   const app = createApp(Root);
-  app.config.warnHandler = (msg: string, _instance: ComponentPublicInstance | null, trace: string) => {
+  app.config.warnHandler = (msg: string, instance: ComponentPublicInstance | null, trace: string) => {
     if (SUPPRESSED_WARNINGS.some((s) => msg.includes(s))) return;
-    log.warning(msg, trace.trim() || null);
+    const text = textAround(instance?.$ ?? null);
+    log.warning(msg, trace.trim() || null, text === null ? null : placeOf(text));
   };
   app.config.errorHandler = (err: unknown, instance: ComponentPublicInstance | null, info: string) => {
     const trace = componentTrace(instance?.$ ?? null);
-    log.error('Template error', [`${errorText(err)} (${info})`, trace].filter(Boolean).join('\n'));
+    log.error('Template error', [`${errorText(err)} (${info})`, trace].filter(Boolean).join('\n'), TEMPLATE_PLACE);
   };
   app.component('markdown', Markdown);
   app.component('pagebreak', Pagebreak);
@@ -272,7 +273,7 @@ export async function render(job: RenderJob): Promise<RenderResult> {
   try {
     app.mount(document.body);
   } catch (err) {
-    log.error('Template error', errorText(err));
+    log.error('Template error', errorText(err), TEMPLATE_PLACE);
     return finish(state, 'failed', timings, started);
   }
   await nextTick();

@@ -211,6 +211,7 @@ describe('template language', () => {
     assert.equal(e.length, 1);
     assert.equal(e[0].message, 'Template error');
     assert.match(e[0].details, /deeper/);
+    assert.deepEqual(e[0].location, { type: 'design', path: 'report_template' });
 
     const r2 = await render(browser, { template: `<p>{{ notDefinedAnywhere }}</p>`, data: DATA });
     assert.deepEqual(errors(r2), []);
@@ -389,6 +390,62 @@ describe('markdown', () => {
     } finally {
       await r.context.close();
     }
+  });
+
+  test('an expression that fails: the text is shown as it is and the message names the finding', async () => {
+    const data = {
+      report: { summary: 'Ours: {{ self.__init__ }}{{ nothing.here }}', list: ['fine', 'Use List<String> there'] },
+      finding_groups: [
+        {
+          label: '',
+          findings: [
+            { id: 'f-1', title: 'Fine', order: 1, description: 'In `{{config.items()}}` it is code' },
+            { id: 'f-2', title: 'Injection', order: 2, description: 'First.\n\nShows {{config.items()}} to **all**.\n\nLast.' },
+            { id: 'f-3', title: 'Parts', order: 3, steps: [{ text: 'a' }, { text: '{{ a.b.c }}' }], hint: '{{ q.r.s }}' },
+          ],
+        },
+      ],
+    };
+    const r = await render(browser, {
+      template: `<section v-for="f in findings" :key="f.id"><markdown :text="f.description" /><markdown v-for="s in f.steps" :text="s.text" /></section>
+<markdown :text="report.summary" /><markdown :text="report.list[1]" /><markdown :text="'Hint: ' + findings[2].hint" />
+<markdown text="{{ x.y.z }}" /><p>end</p>`,
+      data,
+    });
+    assert.match(r.html, /<p>First\.<\/p>\s*<p>Shows \{\{config\.items\(\)\}\} to <strong>all<\/strong>\.<\/p>\s*<p>Last\.<\/p>/);
+    assert.match(r.html, /Ours: \{\{ self\.__init__ \}\}/);
+    assert.match(r.html, /<p>end<\/p>/);
+    const e = errors(r);
+    assert.deepEqual(
+      e.map((m) => [m.message, m.location]),
+      [
+        ['Template expression in a text failed', { type: 'finding', id: 'f-2', name: 'Injection', path: 'description' }],
+        ['Template expression in a text failed', { type: 'finding', id: 'f-3', name: 'Parts', path: 'steps[1].text' }],
+        ['Template expression in a text failed', { type: 'report', path: 'summary' }],
+        ['Markdown compilation error', { type: 'report', path: 'list[1]' }],
+        ['Template expression in a text failed', { type: 'finding', id: 'f-3', name: 'Parts', path: 'hint' }],
+        ['Template expression in a text failed', { type: 'design', path: 'report_template' }],
+      ],
+    );
+    assert.match(e[0].details, /\{\{config\.items\(\)\}\}/);
+    assert.match(e[0].details, /backticks/);
+    assert.match(e[3].details, /List<String>/);
+    const undefinedName = warnings(r).find((m) => m.message.includes('"config"'));
+    assert.deepEqual(undefinedName?.location, { type: 'finding', id: 'f-2', name: 'Injection', path: 'description' });
+  });
+
+  test('a note is named by its title, and a failing component inside a text by its text', async () => {
+    const r = await render(browser, {
+      template: `<markdown v-for="(part, index) in data.document.parts" :key="index" :text="part.text" />`,
+      data: {
+        document: { parts: [{ title: 'Ideas', text: 'ok' }, { title: 'Payloads', text: 'See <comma-and-join><template #a>{{ a.b.c }}</template></comma-and-join>' }] },
+      },
+    });
+    assert.deepEqual(
+      errors(r).map((m) => m.location),
+      [{ type: 'note', name: 'Payloads', path: 'text' }],
+    );
+    assert.ok(r.html.includes('{{ a.b.c }}'));
   });
 
   test('invalid template syntax inside markdown: error, raw HTML shown', async () => {

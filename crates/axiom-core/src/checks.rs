@@ -33,7 +33,7 @@ pub enum Level {
 /// Where a problem is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Location {
-    /// `section`, `finding` or `design`.
+    /// `section`, `finding`, `design` or `report`.
     pub kind: &'static str,
     pub id: Option<String>,
     pub name: Option<String>,

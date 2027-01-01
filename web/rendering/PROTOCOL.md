@@ -117,9 +117,13 @@ Message = { level: 'error'|'warning'|'info'|'debug', message: string, details: s
   Charts and QR codes are PNG data URLs in `<img>`; Mermaid diagrams are inline SVG.
 * `meta` is ready for the sidecar's `html_meta` (`axiom-filename` or any `*-filename`, `title`,
   `author`, `subject`, `keywords`).
-* `location.path` is `report_template` for errors in the template (with `type: "design"`, 1-based
-  `line` and `column`) and `markdown` for errors in compiled markdown text. The host may add `id`
-  and `name`.
+* `location` says where the cause is:
+  * `{type: "design", path: "report_template"}` for the template, with 1-based `line` and `column`
+    for compile errors. The host adds `id` and `name`.
+  * `{type: "finding", id, name, path}` for a markdown text of a finding (`path` like
+    `steps[1].text`), `{type: "report", path}` for one of the report (the host turns it into the
+    section of the field), `{type: "note", name, path}` for a note.
+  * `null` when the report as a whole is concerned, for example for a timeout.
 
 ## 4. Messages produced by the runtime
 
@@ -127,6 +131,7 @@ Message = { level: 'error'|'warning'|'info'|'debug', message: string, details: s
 |---|---|---|
 | error | Template compilation error | the template does not compile (details: compiler message + code frame) |
 | error | Markdown compilation error | markdown text does not compile as a template fragment; the HTML is shown without evaluation |
+| error | Template expression in a text failed | an exception in an expression of a markdown text; the text is shown without evaluation |
 | error | Template error | an exception while rendering (details: error, Vue info, component trace) |
 | error | Script error / Unhandled error in an asynchronous operation | uncaught errors in the page (for example from a `<script>` in the template) |
 | error | Rendering timed out | time limit reached |
