@@ -1,5 +1,7 @@
 //! Anthropic Messages API (streamed), with tool use and adaptive thinking. Thinking blocks are
-//! kept and sent back unchanged on later turns; history is only ever appended to.
+//! kept and sent back unchanged on later turns. The API refuses them when the system prompt, the
+//! tools or an earlier message changed since, so history is only ever appended to, and thoughts
+//! from before a [`Role::Setup`] are left out.
 
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -13,6 +15,8 @@ use crate::message::{Msg, Role, ToolCall};
 use crate::paired_results;
 
 pub const API_VERSION: &str = "2026-10-21";
+/// Header of server-side fallbacks (with `"default"` or a list of models).
+const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 const DEFAULT_MAX_TOKENS: u64 = 32_000;
 
 /// Models that take `thinking: {type: "adaptive"}`.
@@ -36,10 +40,16 @@ fn adaptive_thinking(model: &str) -> bool {
 /// server-side fallbacks (`fallbacks: "default"`) unless the config sets `fallbacks`.
 fn default_fallbacks(model: &str) -> bool {
     [
-        "claude-opus-5-5",
         "claude-opus-5",
-        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5-6",
         "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
+        "claude-fable-5",
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-mythos-5-1",
+        "claude-mythos-5-2",
     ]
     .contains(&model)
 }
@@ -57,6 +67,10 @@ fn tool_id(id: &str) -> String {
         .collect()
 }
 
+fn is_thought(block: &Value) -> bool {
+    block["type"] == "thinking" || block["type"] == "redacted_thinking"
+}
+
 pub fn messages(messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
     let mut turns: Vec<(&str, Vec<Value>)> = Vec::new();
     let mut push = |role: &'static str, blocks: Vec<Value>| {
@@ -71,6 +85,7 @@ pub fn messages(messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
     let last_user = messages
         .iter()
         .rposition(|m| m.role == Role::User || m.role == Role::Context);
+    let setup = messages.iter().rposition(|m| m.role == Role::Setup);
     for (i, m) in messages.iter().enumerate() {
         match m.role {
             Role::User | Role::Context => {
@@ -87,7 +102,11 @@ pub fn messages(messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
             }
             Role::Assistant => {
                 let blocks = match (&m.raw, m.raw_provider.as_deref()) {
-                    (Some(Value::Array(raw)), Some("anthropic")) => raw.clone(),
+                    (Some(Value::Array(raw)), Some("anthropic")) => raw
+                        .iter()
+                        .filter(|b| Some(i) > setup || !is_thought(b))
+                        .cloned()
+                        .collect(),
                     _ => {
                         let mut b = Vec::new();
                         if !m.text.trim().is_empty() {
@@ -100,7 +119,8 @@ pub fn messages(messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
                         b
                     }
                 };
-                if blocks.is_empty() {
+                // Thoughts alone (the answer was cut off behind them) are no message.
+                if blocks.iter().all(is_thought) {
                     continue;
                 }
                 push("assistant", blocks);
@@ -112,7 +132,7 @@ pub fn messages(messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
                     .collect();
                 push("user", results);
             }
-            Role::Tool => {}
+            Role::Tool | Role::Setup | Role::Declined => {}
         }
     }
     turns
@@ -178,7 +198,7 @@ pub fn request_body(cfg: &ModelConfig, req: &LlmRequest<'_>) -> (Map<String, Val
             if f.is_array() {
                 "server-side-fallback-2026-06-01"
             } else {
-                "server-side-fallback-2026-07-01"
+                FALLBACK_BETA
             }
             .into(),
         );
@@ -187,26 +207,34 @@ pub fn request_body(cfg: &ModelConfig, req: &LlmRequest<'_>) -> (Map<String, Val
     if let Some(Value::Array(b)) = cfg.extra.get("betas") {
         betas.extend(b.iter().filter_map(Value::as_str).map(str::to_string));
     }
+    // The marker of an earlier fallback is only accepted together with the header.
+    if req.messages.iter().any(has_fallback_marker)
+        && !betas.iter().any(|b| b.starts_with("server-side-fallback-"))
+    {
+        betas.push(FALLBACK_BETA.into());
+    }
     merge_extra(&mut body, cfg);
     (body, betas)
 }
 
+fn has_fallback_marker(m: &Msg) -> bool {
+    m.raw
+        .as_ref()
+        .and_then(Value::as_array)
+        .is_some_and(|blocks| blocks.iter().any(|b| b["type"] == "fallback"))
+}
+
 /// After a fallback in the middle of the output, blocks the declined model produced before the
-/// last `fallback` marker are not sent back (only its text); the marker itself is dropped.
+/// last `fallback` marker are not sent back (only its text). The marker stays in its place: the
+/// API needs it to tell whose thinking blocks are whose.
 fn clean_fallback(blocks: Vec<Value>) -> Vec<Value> {
     let last = blocks.iter().rposition(|b| b["type"] == "fallback");
     blocks
         .into_iter()
         .enumerate()
         .filter(|(i, b)| {
-            let t = b["type"].as_str().unwrap_or("");
-            if t == "fallback" {
-                return false;
-            }
-            match last {
-                Some(l) if *i < l => t == "text",
-                _ => true,
-            }
+            let kept = b["type"] == "text" || b["type"] == "fallback";
+            kept || last.is_none_or(|l| *i > l)
         })
         .map(|(_, b)| b)
         .collect()
@@ -235,15 +263,9 @@ pub async fn complete(
     for (k, v) in extra_headers(cfg) {
         r = r.header(k, v);
     }
-    let res = r.send().await.map_err(|e| LlmError {
-        message: format!("model API unreachable: {e}"),
-        retryable: true,
-        retry_after: None,
-    })?;
+    let res = r.send().await.map_err(LlmError::connection)?;
     if !res.status().is_success() {
-        let (status, headers) = (res.status(), res.headers().clone());
-        let text = res.text().await.unwrap_or_default();
-        return Err(LlmError::from_status(status, &headers, &text));
+        return Err(LlmError::of_answer(res).await);
     }
 
     let mut stream = res.bytes_stream();
@@ -255,8 +277,8 @@ pub async fn complete(
     let mut model = cfg.model.clone();
     let mut streamed = false;
     'outer: while let Some(chunk) = next_chunk(&mut stream).await? {
-        for ev in parser.push(&chunk) {
-            let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
+        for data in parser.push(&chunk) {
+            let Ok(v) = serde_json::from_str::<Value>(&data) else {
                 continue;
             };
             match v["type"].as_str().unwrap_or("") {
@@ -331,14 +353,18 @@ pub async fn complete(
                         .pointer("/error/type")
                         .and_then(Value::as_str)
                         .unwrap_or("error");
-                    let msg = v
-                        .pointer("/error/message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                    let code = match kind {
+                        "authentication_error" => 401,
+                        "permission_error" => 403,
+                        "rate_limit_error" => 429,
+                        "api_error" => 500,
+                        "overloaded_error" => 529,
+                        _ => 400,
+                    };
+                    let e = LlmError::reported(code, data);
                     return Err(LlmError {
-                        message: format!("model API error ({kind}): {msg}"),
-                        retryable: !streamed && (kind == "overloaded_error" || kind == "api_error"),
-                        retry_after: None,
+                        retryable: !streamed && e.retryable,
+                        ..e
                     });
                 }
                 _ => {}
@@ -346,6 +372,10 @@ pub async fn complete(
         }
     }
 
+    // A proxy can end the answer in good order when its own connection breaks.
+    if stop_reason.is_none() {
+        return Err(LlmError::broken_off());
+    }
     let blocks = clean_fallback(blocks.into_iter().filter(|b| !b.is_null()).collect());
     let mut text = String::new();
     let mut reasoning = String::new();
@@ -374,10 +404,15 @@ pub async fn complete(
             }
             b
         })
+        // A thought that was cut off has no signature, and the API would refuse it for ever.
+        .filter(|b| {
+            b["type"] != "thinking" || b["signature"].as_str().is_some_and(|s| !s.is_empty())
+        })
         .collect();
     let stop = match stop_reason.as_deref() {
         Some("tool_use") => Stop::ToolUse,
-        Some("max_tokens") | Some("model_context_window_exceeded") => Stop::MaxTokens,
+        Some("max_tokens") => Stop::MaxTokens,
+        Some("model_context_window_exceeded") => Stop::ContextFull,
         Some("refusal") => Stop::Refusal,
         Some("end_turn") | Some("stop_sequence") | None => {
             if tool_calls.is_empty() {
@@ -397,7 +432,6 @@ pub async fn complete(
         tool_calls,
         stop,
         raw: Some(Value::Array(raw)),
-        model,
     })
 }
 
@@ -414,6 +448,18 @@ fn append(block: &mut Value, key: &str, s: &str) {
 mod tests {
     use super::*;
     use crate::message::ToolResult;
+
+    #[test]
+    fn an_answer_of_thoughts_alone_is_not_sent() {
+        let mut a = Msg::new(Role::Assistant, "");
+        a.reasoning = "Hm".into();
+        a.raw = Some(json!([{"type": "thinking", "thinking": "Hm", "signature": "s"}]));
+        a.raw_provider = Some("anthropic".into());
+        let msgs = [Msg::new(Role::User, "one"), a, Msg::new(Role::User, "two")];
+        let sent = serde_json::to_string(&messages(&msgs, &[])).unwrap();
+        assert!(!sent.contains("assistant"), "{sent}");
+        assert!(sent.contains("one") && sent.contains("two"), "{sent}");
+    }
 
     #[test]
     fn replays_raw_blocks_and_pairs_results() {
@@ -473,16 +519,75 @@ mod tests {
     }
 
     #[test]
-    fn mid_output_fallback_drops_declined_blocks() {
+    fn mid_output_fallback_drops_declined_blocks_and_keeps_the_marker() {
+        let marker = json!({"type": "fallback", "from": {"model": "a"}, "to": {"model": "b"}});
         let b = clean_fallback(vec![
             json!({"type": "thinking", "thinking": "a"}),
             json!({"type": "text", "text": "partial"}),
-            json!({"type": "fallback"}),
+            json!({"type": "tool_use", "id": "t", "name": "outline", "input": {}}),
+            marker.clone(),
             json!({"type": "thinking", "thinking": "b"}),
             json!({"type": "text", "text": "rest"}),
         ]);
         let types: Vec<&str> = b.iter().map(|b| b["type"].as_str().unwrap()).collect();
-        assert_eq!(types, ["text", "thinking", "text"]);
+        assert_eq!(types, ["text", "fallback", "thinking", "text"]);
+        assert_eq!(b[1], marker);
+    }
+
+    /// The API takes the marker only with the header of the feature, also from a model that
+    /// has no fallbacks of its own.
+    #[test]
+    fn a_marker_in_the_history_needs_the_header() {
+        let mut a = Msg::new(Role::Assistant, "rest");
+        a.raw = Some(json!([{"type": "fallback"}, {"type": "text", "text": "rest"}]));
+        a.raw_provider = Some("anthropic".into());
+        let history = [Msg::new(Role::User, "q"), a, Msg::new(Role::User, "more")];
+        let betas = |cfg: Value, messages: &[Msg]| {
+            let req = LlmRequest {
+                system: "s",
+                messages,
+                tools: &[],
+                images: &[],
+            };
+            request_body(&ModelConfig::parse(&cfg).unwrap(), &req).1
+        };
+        let plain = json!({"model": "claude-haiku-5-5"});
+        assert_eq!(betas(plain.clone(), &history), [FALLBACK_BETA]);
+        assert!(betas(plain, &history[..1]).is_empty());
+        let named = json!({"model": "claude-opus-5-6", "betas": ["server-side-fallback-2026-06-01"],
+                           "fallbacks": false});
+        assert_eq!(betas(named, &history), ["server-side-fallback-2026-06-01"]);
+        assert_eq!(
+            betas(json!({"model": "claude-opus-5-6"}), &history),
+            [FALLBACK_BETA]
+        );
+    }
+
+    #[test]
+    fn models_that_can_decline_have_fallbacks() {
+        for model in [
+            "claude-opus-5",
+            "claude-opus-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
+            "claude-fable-5",
+            "claude-fable-5-1",
+            "claude-fable-5-2",
+            "claude-mythos-5-1",
+            "claude-mythos-5-2",
+        ] {
+            let cfg = ModelConfig::parse(&json!({"model": model})).unwrap();
+            let req = LlmRequest {
+                system: "s",
+                messages: &[Msg::new(Role::User, "q")],
+                tools: &[],
+                images: &[],
+            };
+            let (body, betas) = request_body(&cfg, &req);
+            assert_eq!(body["fallbacks"], "default", "{model}");
+            assert_eq!(betas, [FALLBACK_BETA], "{model}");
+        }
     }
 
     #[test]

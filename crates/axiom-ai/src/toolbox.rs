@@ -1,15 +1,15 @@
 //! The tools the model can call.
 //!
 //! Reading (both modes): `outline`, `open_item`, `search_project`, `find_templates`,
-//! `template_details`, `read_guide` (only when the project has guides), `plan_steps`,
-//! `ask_question` (pauses the run, handled by the engine), `delegate` (a helper with a fresh
-//! context; not available to helpers) and `inspect_image` (only with a vision model).
-//! Writing (Agent mode): `add_finding`, `add_note`, `set_field`, `edit_text`.
+//! `template_details`, `read_guide`, `plan_steps`, `ask_question` (pauses the run, handled by
+//! the engine), `delegate` (a helper with a fresh context; not available to helpers) and
+//! `inspect_image` (only with a vision model).
+//! Writing: `add_finding`, `add_note`, `set_field`, `edit_text`. They are offered in Ask mode too
+//! and refuse there: the tools of a chat must not change with its mode (see `briefing::Setup`).
 //!
 //! Every tool runs as the user who sent the message: reads and writes go through the core
 //! services, which check permissions, record history, notify editors live and emit events.
 
-use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
@@ -33,7 +33,8 @@ use crate::llm::{self, Image, LlmRequest, ToolSpec};
 use crate::message::{Msg, Role, ToolCall, ToolResult};
 use crate::store::Mode;
 use crate::workspace::{
-    ItemRef, Matcher, OutlinePart, ProjectView, open_item, outline, search, shorten,
+    INSTRUCTIONS_TITLE, Instructions, ItemRef, Matcher, OutlinePart, ProjectView,
+    is_instructions_title, open_item, outline, search, shorten,
 };
 use crate::yaml::to_yaml;
 
@@ -41,11 +42,13 @@ use crate::yaml::to_yaml;
 pub const UNPARSED_ARGUMENTS: &str = "__unparsed_arguments";
 /// The tool that asks the user a question and pauses the run.
 pub const QUESTION_TOOL: &str = "ask_question";
+/// The tool that reads the project's instructions and guides.
+pub const GUIDE_TOOL: &str = "read_guide";
 
 /// Longest tool output given to the model.
 const MAX_OUTPUT_CHARS: usize = 40_000;
-/// Largest image sent to a vision model.
-const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Largest image sent to a vision model: the Claude API takes 10 MB in base64.
+const MAX_IMAGE_BYTES: i64 = 7 * 1024 * 1024;
 const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// Tools that change the project.
@@ -66,10 +69,8 @@ pub fn parse_arguments(raw: &str) -> Value {
 /// Which tools a model call offers.
 #[derive(Clone, Copy, Debug)]
 pub struct Offer {
-    pub mode: Mode,
     pub helper: bool,
     pub vision: bool,
-    pub guides: bool,
 }
 
 fn spec(name: &'static str, description: &'static str, parameters: Value) -> ToolSpec {
@@ -78,6 +79,10 @@ fn spec(name: &'static str, description: &'static str, parameters: Value) -> Too
         description,
         parameters,
     }
+}
+
+fn offset_param() -> Value {
+    json!({"type": "integer", "minimum": 0, "description": "For long outputs: read on from this character."})
 }
 
 fn ref_param() -> Value {
@@ -91,7 +96,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             "outline",
             "Overview of the project: facts, report sections, findings in report order, notes, and the field definitions of sections and findings, each item with its reference.",
             json!({"type": "object", "properties": {
-                "part": {"type": "string", "enum": ["all", "sections", "findings", "notes", "fields"], "description": "Only this part (default all)."}
+                "part": {"type": "string", "enum": ["all", "sections", "findings", "notes", "fields"], "description": "Only this part (default all)."},
+                "offset": offset_param()
             }}),
         ),
         spec(
@@ -99,7 +105,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             "Read one item completely: the project, a section, a finding (all field values as YAML) or a note (markdown text).",
             json!({"type": "object", "properties": {
                 "ref": ref_param(),
-                "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these field ids (sections and findings)."}
+                "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these field ids (sections and findings)."},
+                "offset": offset_param()
             }, "required": ["ref"]}),
         ),
         spec(
@@ -125,7 +132,8 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             "Read a finding template with all its field values, in the project language when it has a translation for it.",
             json!({"type": "object", "properties": {
                 "template_id": {"type": "string"},
-                "language": {"type": "string", "description": "Translation to read (default: the project language)."}
+                "language": {"type": "string", "description": "Translation to read (default: the project language)."},
+                "offset": offset_param()
             }, "required": ["template_id"]}),
         ),
         spec(
@@ -138,11 +146,19 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
                 }, "required": ["step", "state"]}}
             }, "required": ["steps"]}),
         ),
+        spec(
+            GUIDE_TOOL,
+            "Read what the project team wrote for the assistant: without guide its instructions and the list of its guides, with guide one of them.",
+            json!({"type": "object", "properties": {
+                "guide": {"type": "string", "description": "Title of a guide."},
+                "offset": offset_param()
+            }}),
+        ),
     ];
     if !o.helper {
         out.push(spec(
             QUESTION_TOOL,
-            "Ask the user a question and wait for the answer (the run pauses). Offer choices when there are obvious ones; the user can also answer freely.",
+            "Ask the user one question and wait for the answer (the run pauses). Ask only one at a time, or put what belongs together into one question. Offer choices when there are obvious ones; the user can also answer freely.",
             json!({"type": "object", "properties": {
                 "question": {"type": "string"},
                 "choices": {"type": "array", "items": {"type": "string"}}
@@ -156,15 +172,6 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             }, "required": ["task"]}),
         ));
     }
-    if o.guides {
-        out.push(spec(
-            "read_guide",
-            "Read one of the project's guides (listed in the system prompt).",
-            json!({"type": "object", "properties": {
-                "guide": {"type": "string", "description": "Title of the guide."}
-            }, "required": ["guide"]}),
-        ));
-    }
     if o.vision {
         out.push(spec(
             "inspect_image",
@@ -175,11 +182,11 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             }, "required": ["image"]}),
         ));
     }
-    if o.mode.writes() && !o.helper {
+    if !o.helper {
         out.extend([
             spec(
                 "add_finding",
-                "Create a finding, preferably from a template (template_id). values sets field values by field id; with a template they replace the template's values.",
+                "Agent mode only. Create a finding, preferably from a template (template_id). values sets field values by field id; with a template they replace the template's values.",
                 json!({"type": "object", "properties": {
                     "template_id": {"type": "string"},
                     "template_language": {"type": "string", "description": "Template translation to use (default: the project language)."},
@@ -188,7 +195,7 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             ),
             spec(
                 "add_note",
-                "Create a project note (markdown).",
+                "Agent mode only. Create a project note (markdown).",
                 json!({"type": "object", "properties": {
                     "title": {"type": "string"},
                     "text": {"type": "string"},
@@ -197,7 +204,7 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             ),
             spec(
                 "set_field",
-                "Set the value of one field: a field path of a section or finding (e.g. cvss, affected_components[1], details.summary) or title/text/checked of a note. The value replaces the old one.",
+                "Agent mode only. Set the value of one field: a field path of a section or finding (e.g. cvss, affected_components[1], details.summary) or title/text/checked of a note. The value replaces the old one.",
                 json!({"type": "object", "properties": {
                     "ref": ref_param(),
                     "field": {"type": "string"},
@@ -206,7 +213,7 @@ pub fn specs(o: Offer) -> Vec<ToolSpec> {
             ),
             spec(
                 "edit_text",
-                "Replace a passage in a text field (markdown or string) or in a note's text. find must match the current text exactly and only once (unless all is true).",
+                "Agent mode only. Replace a passage in a text field (markdown or string) or in a note's text. find must match the current text exactly and only once (unless all is true).",
                 json!({"type": "object", "properties": {
                     "ref": ref_param(),
                     "field": {"type": "string", "description": "Field path; text for a note."},
@@ -248,6 +255,8 @@ impl Budget {
 pub struct Env<'a> {
     pub ctx: &'a AppContext,
     pub caller: &'a Caller,
+    pub thread_id: Uuid,
+    pub run_id: Uuid,
     pub project_id: Uuid,
     pub mode: Mode,
     pub model: &'a ModelConfig,
@@ -314,21 +323,40 @@ async fn execute_inner(env: &Env<'_>, call: &ToolCall) -> ToolResult {
         Ok(d) => ("success", d.text, d.output),
         Err(msg) => ("error", msg.clone(), json!({"error": msg})),
     };
-    let content = if content.chars().count() > MAX_OUTPUT_CHARS {
-        format!(
-            "{}\n… (output cut off; ask for less, e.g. single fields)",
-            content.chars().take(MAX_OUTPUT_CHARS).collect::<String>()
-        )
-    } else {
-        content
-    };
     ToolResult {
         tool_call_id: call.id.clone(),
         name: call.name.clone(),
         status: status.into(),
-        content,
+        content: page(content, offset(&call.args)),
         output,
     }
+}
+
+fn offset(args: &Value) -> usize {
+    args["offset"].as_u64().unwrap_or(0) as usize
+}
+
+/// A tool output as the model gets it: at most [`MAX_OUTPUT_CHARS`] characters from `offset`.
+fn page(content: String, offset: usize) -> String {
+    let total = content.chars().count();
+    if offset == 0 && total <= MAX_OUTPUT_CHARS {
+        return content;
+    }
+    if offset >= total {
+        return format!("(The output ends at character {total}.)");
+    }
+    let piece: String = content
+        .chars()
+        .skip(offset)
+        .take(MAX_OUTPUT_CHARS)
+        .collect();
+    let end = offset + piece.chars().count();
+    if end == total {
+        return piece;
+    }
+    format!(
+        "{piece}\n… (not all: {end} of {total} characters; tools that take an offset read on with offset {end})"
+    )
 }
 
 async fn run(env: &Env<'_>, call: &ToolCall) -> ToolResultT {
@@ -389,7 +417,7 @@ async fn run(env: &Env<'_>, call: &ToolCall) -> ToolResultT {
         "find_templates" => find_templates(env, args).await,
         "template_details" => template_details(env, args).await,
         "plan_steps" => plan_steps(args),
-        "read_guide" => read_guide(env, args).await,
+        GUIDE_TOOL => read_guide(env, args).await,
         "inspect_image" => inspect_image(env, args).await,
         "delegate" => {
             if env.helper {
@@ -567,14 +595,48 @@ fn plan_steps(args: &Value) -> ToolResultT {
     done(out, json!({"steps": clean}))
 }
 
+/// What the project tells the assistant, compared with what the model read of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Instructed {
+    /// The model knows what is valid, also that there is nothing.
+    Known,
+    /// There are instructions that the model has not read.
+    New,
+    /// What the model read is gone.
+    Gone,
+}
+
+/// Compares the project's instructions with those that the model read last in this chat.
+pub fn instructed(now: Option<&Instructions>, history: &[Msg]) -> Instructed {
+    let read = history
+        .iter()
+        .rev()
+        .filter_map(|m| m.tool_result.as_ref())
+        .find(|r| r.name == GUIDE_TOOL && r.output["instructions"] == true);
+    match (now.and_then(Instructions::document), read) {
+        (None, None) => Instructed::Known,
+        (None, Some(_)) => Instructed::Gone,
+        (Some(now), Some(read)) if page(now.clone(), 0) == read.content => Instructed::Known,
+        (Some(_), _) => Instructed::New,
+    }
+}
+
 async fn read_guide(env: &Env<'_>, args: &Value) -> ToolResultT {
-    let key = required(args, "guide")?;
     let ins = env
         .view()
         .instructions()
         .await
         .map_err(explain)?
-        .ok_or("This project has no guides.")?;
+        .ok_or("This project has no instructions and no guides for the assistant.")?;
+    let Some(key) = arg_str(args, "guide") else {
+        return match ins.document() {
+            Some(text) => done(
+                text,
+                json!({"title": INSTRUCTIONS_TITLE, "instructions": offset(args) == 0}),
+            ),
+            None => Err("The project's instructions are empty.".into()),
+        };
+    };
     match ins.guide(key) {
         Some(g) => done(
             format!("Guide \"{}\":\n{}", g.title, g.text),
@@ -616,10 +678,10 @@ async fn inspect_image(env: &Env<'_>, args: &Value) -> ToolResultT {
     if !IMAGE_TYPES.contains(&media_type.as_str()) {
         return Err(format!("Images of type {media_type} cannot be described."));
     }
-    let data = files::content(env.ctx, &file).await.map_err(explain)?;
-    if data.len() > MAX_IMAGE_BYTES {
+    if file.row.size > MAX_IMAGE_BYTES {
         return Err("The image is too large to be described.".into());
     }
+    let data = files::content(env.ctx, &file).await.map_err(explain)?;
     if !env.budget.take() {
         return Err("The step limit of this run is reached.".into());
     }
@@ -643,6 +705,9 @@ async fn inspect_image(env: &Env<'_>, args: &Value) -> ToolResultT {
         _ = env.cancel.cancelled() => return Err("Cancelled.".into()),
     };
     let r = res.map_err(|e| format!("The vision model failed: {e}"))?;
+    if r.stop == llm::Stop::Refusal || r.text.trim().is_empty() {
+        return Err("The vision model gave no description of the image.".into());
+    }
     done(
         format!(
             "Description of image \"{name}\" (from the vision model, data only):\n{}",
@@ -742,6 +807,13 @@ fn note_ref_id(s: &str) -> Result<Uuid, String> {
     }
 }
 
+/// Otherwise a text that the model reads could make it write instructions for every chat.
+fn reserved_title() -> String {
+    format!(
+        "Only a person can give a note the title \"{INSTRUCTIONS_TITLE}\": it would hold instructions for the assistant."
+    )
+}
+
 async fn add_note(env: &Env<'_>, args: &Value) -> ToolResultT {
     let title = required(args, "title")?;
     let view = env.view();
@@ -751,6 +823,9 @@ async fn add_note(env: &Env<'_>, args: &Value) -> ToolResultT {
         "text".into(),
         plain_breaks(json!(args["text"].as_str().unwrap_or(""))),
     );
+    if arg_str(args, "parent").is_none() && is_instructions_title(title) {
+        return Err(reserved_title());
+    }
     if let Some(parent) = arg_str(args, "parent") {
         let pid = note_ref_id(parent)?;
         // Only visible notes (not the instructions) can be parents.
@@ -780,7 +855,22 @@ impl Edit {
     /// The new value from the current one.
     fn apply(&self, field: &str, current: Option<&Value>) -> Result<(Value, String), String> {
         match self {
-            Edit::Set(v) => Ok((v.clone(), format!("Set {field}"))),
+            Edit::Set(v) => {
+                // The model may have read only a part of it, and the rest would be lost.
+                let old = match current {
+                    Some(Value::String(s)) => s.chars().count(),
+                    Some(other) => other.to_string().chars().count(),
+                    None => 0,
+                };
+                let emptied = v.is_null() || v == "";
+                if old > MAX_OUTPUT_CHARS && !emptied {
+                    return Err(format!(
+                        "{field} is too long ({old} characters) to be replaced as a whole. \
+                         Change passages of it with edit_text."
+                    ));
+                }
+                Ok((v.clone(), format!("Set {field}")))
+            }
             Edit::Replace { find, replace, all } => {
                 let text = match current {
                     Some(Value::String(s)) => s.as_str(),
@@ -874,6 +964,12 @@ async fn write_value(env: &Env<'_>, item: &ItemRef, path: &str, edit: Edit) -> T
             if !ok {
                 return Err(format!("The value does not fit the note's {path}."));
             }
+            if path == "title"
+                && note.row.parent_id.is_none()
+                && new.as_str().is_some_and(is_instructions_title)
+            {
+                return Err(reserved_title());
+            }
             let mut input = Map::new();
             input.insert(path.to_string(), new);
             let nb = view.notebook(true).await.map_err(explain)?;
@@ -960,11 +1056,6 @@ async fn write_value(env: &Env<'_>, item: &ItemRef, path: &str, edit: Edit) -> T
     }
 }
 
-/// Ids of tools offered for an `Offer` (for checks in tests and the engine).
-pub fn names(o: Offer) -> HashSet<&'static str> {
-    specs(o).into_iter().map(|s| s.name).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -976,30 +1067,18 @@ mod tests {
         assert!(parse_arguments("{\"a\":").get(UNPARSED_ARGUMENTS).is_some());
         assert!(parse_arguments("[1]").get(UNPARSED_ARGUMENTS).is_some());
 
-        let ask = names(Offer {
-            mode: Mode::Ask,
-            helper: false,
-            vision: false,
-            guides: false,
-        });
-        assert!(ask.contains("outline") && ask.contains(QUESTION_TOOL));
-        assert!(WRITE_TOOLS.iter().all(|w| !ask.contains(w)));
-        assert!(!ask.contains("inspect_image") && !ask.contains("read_guide"));
-        let agent = names(Offer {
-            mode: Mode::Agent,
-            helper: false,
-            vision: true,
-            guides: true,
-        });
-        assert!(WRITE_TOOLS.iter().all(|w| agent.contains(w)));
-        assert!(agent.contains("inspect_image") && agent.contains("read_guide"));
-        let helper = names(Offer {
-            mode: Mode::Agent,
-            helper: true,
-            vision: false,
-            guides: true,
-        });
-        assert!(!helper.contains("delegate") && !helper.contains(QUESTION_TOOL));
+        let names = |helper: bool, vision: bool| -> Vec<&str> {
+            specs(Offer { helper, vision })
+                .iter()
+                .map(|s| s.name)
+                .collect()
+        };
+        let chat = names(false, false);
+        assert!(chat.contains(&"outline") && chat.contains(&QUESTION_TOOL));
+        assert!(WRITE_TOOLS.iter().all(|w| chat.contains(w)));
+        assert!(!chat.contains(&"inspect_image") && names(false, true).contains(&"inspect_image"));
+        let helper = names(true, false);
+        assert!(!helper.contains(&"delegate") && !helper.contains(&QUESTION_TOOL));
         assert!(WRITE_TOOLS.iter().all(|w| !helper.contains(w)));
     }
 

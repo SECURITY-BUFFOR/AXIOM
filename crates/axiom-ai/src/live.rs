@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
+use crate::message;
 use crate::store::{self, Thread};
 
 /// How often an idle stream checks the stored run state (and sends a keep-alive comment).
@@ -40,7 +41,7 @@ pub async fn emit(ctx: &AppContext, thread: Uuid, run_id: Uuid, kind: &str, cont
     .await;
 }
 
-/// Publishes the final status of a run.
+/// Publishes the final status of a run. Calls that it left open are shown as stopped.
 pub async fn emit_status(
     ctx: &AppContext,
     thread: Uuid,
@@ -49,6 +50,13 @@ pub async fn emit_status(
     error: Option<&str>,
     interrupts: Vec<Value>,
 ) {
+    if status == store::CANCELLED || status == store::FAILED {
+        let msgs = store::messages(ctx, thread).await.unwrap_or_default();
+        for c in message::open_calls(&msgs) {
+            let content = message::stopped_call(&c.id);
+            emit(ctx, thread, run_id, "tool_call_status", content).await;
+        }
+    }
     if let Some(e) = error {
         emit(ctx, thread, run_id, "error", json!(e)).await;
     }
@@ -96,7 +104,8 @@ pub fn follow(ctx: AppContext, thread_id: Uuid) -> mpsc::Receiver<Bytes> {
     rx
 }
 
-/// Sends the snapshot; true when the run is over (the final status was sent too).
+/// Sends the snapshot and returns the run to follow; `None` when no run is left (then the final
+/// status was sent too) or the client is gone.
 async fn send_snapshot(
     ctx: &AppContext,
     thread_id: Uuid,
@@ -157,12 +166,13 @@ async fn pump(
                     return Ok(());
                 }
                 // The run may have ended without us hearing it (its server died, a lost
-                // message): report the stored state.
+                // message): start over from the stored state.
                 let t = store::load(ctx, thread_id).await?;
                 if !t.is_running() || t.row.run_id != Some(run_id) {
-                    let msgs = store::messages(ctx, thread_id).await?;
-                    let _ = tx.send(status_frame(&t, store::open_questions(&t, &msgs))).await;
-                    return Ok(());
+                    match send_snapshot(ctx, thread_id, tx).await? {
+                        Some(r) => run_id = r,
+                        None => return Ok(()),
+                    }
                 }
             }
             _ = tx.closed() => return Ok(()),

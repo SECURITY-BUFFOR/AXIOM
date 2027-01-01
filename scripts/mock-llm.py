@@ -36,8 +36,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # ---- the script ---------------------------------------------------------------------------
 
 
-def plan(last_user, tool_results, tool_names):
+def split_situation(user_texts):
+    """The last message of the user without AXIOM's situation blocks, and the mode the last of
+    these blocks names. The blocks come as messages of their own or in front of the message."""
+    everything = "\n".join(user_texts)
+    modes = re.findall(r"^Mode: (\w+)", everything, re.M)
+    plain = [re.sub(r"<situation>.*?</situation>", "", t, flags=re.S).strip() for t in user_texts]
+    return next((t for t in reversed(plain) if t), ""), modes[-1] if modes else ""
+
+
+def plan(user_texts, tool_results):
     """What to do next: ("text", str) or ("tools", [(name, args)])."""
+    last_user, mode = split_situation(user_texts)
     if not tool_results:
         text = last_user.lower()
         if "slow" in text:
@@ -45,7 +55,7 @@ def plan(last_user, tool_results, tool_names):
             return ("text", "Sorry, that took a while.")
         if "question" in text:
             return ("tools", [("ask_question", {"question": "Shall I go on?", "choices": ["Yes", "No"]})])
-        if "add a finding" in text and "add_finding" in tool_names:
+        if "add a finding" in text and mode == "Agent":
             return ("tools", [("add_finding", {"values": {"title": "Finding from the mock model"}})])
         return ("tools", [("outline", {})])
     name, content = tool_results[-1]
@@ -83,14 +93,13 @@ def text_of(content):
 
 def openai_events(body):
     messages = body.get("messages") or []
-    tool_names = {t.get("function", {}).get("name") for t in body.get("tools") or []}
     results = []
     for m in reversed(messages):
         if m.get("role") != "tool":
             break
         results.insert(0, (tool_name_for(m.get("tool_call_id"), messages), text_of(m.get("content"))))
-    last_user = next((text_of(m.get("content")) for m in reversed(messages) if m.get("role") == "user"), "")
-    kind, what = plan(last_user, results, tool_names)
+    user_texts = [text_of(m.get("content")) for m in messages if m.get("role") == "user"]
+    kind, what = plan(user_texts, results)
     model = body.get("model", "mock-1")
     out = []
     if kind == "text":
@@ -117,7 +126,6 @@ def openai_events(body):
 
 def anthropic_events(body):
     messages = body.get("messages") or []
-    tool_names = {t.get("name") for t in body.get("tools") or []}
     names = {}
     for m in messages:
         if m.get("role") == "assistant" and isinstance(m.get("content"), list):
@@ -125,19 +133,13 @@ def anthropic_events(body):
                 if b.get("type") == "tool_use":
                     names[b.get("id")] = b.get("name", "")
     results = []
-    last_user = ""
     if messages and messages[-1].get("role") == "user" and isinstance(messages[-1].get("content"), list):
         for b in messages[-1]["content"]:
             if b.get("type") == "tool_result":
                 c = b.get("content")
                 results.append((names.get(b.get("tool_use_id"), ""), c if isinstance(c, str) else text_of(c)))
-    for m in reversed(messages):
-        if m.get("role") == "user":
-            t = text_of(m.get("content"))
-            if t.strip():
-                last_user = t
-                break
-    kind, what = plan(last_user, results, tool_names)
+    user_texts = [text_of(m.get("content")) for m in messages if m.get("role") == "user"]
+    kind, what = plan(user_texts, results)
     ev = [{"type": "message_start", "message": {"model": body.get("model", "mock-2"), "content": []}}]
     if kind == "text":
         ev += [

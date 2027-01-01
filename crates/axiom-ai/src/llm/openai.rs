@@ -1,6 +1,7 @@
 //! OpenAI-compatible chat completions (OpenAI, DeepSeek, Mistral, Ollama, vLLM, OpenRouter, …).
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -10,7 +11,7 @@ use super::{
     Delta, LlmError, LlmRequest, LlmResponse, Stop, extra_headers, merge_extra, next_chunk,
 };
 use crate::config::ModelConfig;
-use crate::message::{Msg, Role, ToolCall};
+use crate::message::{Role, ToolCall};
 use crate::paired_results;
 
 const PASSTHROUGH: &[&str] = &[
@@ -22,7 +23,52 @@ const PASSTHROUGH: &[&str] = &[
     "seed",
 ];
 
-pub fn messages(system: &str, messages: &[Msg], images: &[super::Image]) -> Vec<Value> {
+/// Text and thoughts of a content: a string, or a list of parts (Mistral's reasoning models).
+fn parts(content: &Value) -> (String, String) {
+    let (mut text, mut thought) = (String::new(), String::new());
+    match content {
+        Value::String(s) => text.push_str(s),
+        Value::Array(list) => {
+            for p in list {
+                text.push_str(p["text"].as_str().unwrap_or(""));
+                thought.push_str(&parts(&p["thinking"]).0);
+            }
+        }
+        _ => {}
+    }
+    (text, thought)
+}
+
+/// Mistral takes only tool ids of nine letters or digits, and no message of the user directly
+/// behind a tool result (as after a stopped run).
+fn for_mistral(messages: Vec<Value>) -> Vec<Value> {
+    let fix = |id: &mut Value| {
+        let old = id.as_str().unwrap_or_default();
+        if old.len() != 9 || !old.chars().all(|c| c.is_ascii_alphanumeric()) {
+            let mut h = DefaultHasher::new();
+            old.hash(&mut h);
+            *id = json!(format!("{:09x}", h.finish() & 0xf_ffff_ffff));
+        }
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for mut m in messages {
+        for c in m["tool_calls"].as_array_mut().into_iter().flatten() {
+            fix(&mut c["id"]);
+        }
+        if m["role"] == "tool" {
+            fix(&mut m["tool_call_id"]);
+        }
+        if m["role"] == "user" && out.last().is_some_and(|l| l["role"] == "tool") {
+            out.push(json!({"role": "assistant", "content": "(The run ended here.)"}));
+        }
+        out.push(m);
+    }
+    out
+}
+
+pub fn messages(cfg: &ModelConfig, req: &LlmRequest<'_>) -> Vec<Value> {
+    let (messages, images) = (req.messages, req.images);
+    let system = req.system;
     let mut out = vec![json!({"role": "system", "content": system})];
     let last_user = messages
         .iter()
@@ -52,15 +98,22 @@ pub fn messages(system: &str, messages: &[Msg], images: &[super::Image]) -> Vec<
                         .map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args.to_string()}}))
                         .collect();
                 }
+                // DeepSeek refuses an answer that comes back without its reasoning.
+                if cfg.provider == "deepseek" {
+                    a["reasoning_content"] = json!(m.reasoning);
+                }
                 out.push(a);
                 for (call, content, _) in paired_results(&messages[i + 1..], &m.tool_calls) {
                     out.push(json!({"role": "tool", "tool_call_id": call.id, "content": content}));
                 }
             }
-            Role::Tool => {}
+            Role::Tool | Role::Setup | Role::Declined => {}
         }
     }
-    out
+    match cfg.provider.as_str() {
+        "mistral" | "mistralai" => for_mistral(out),
+        _ => out,
+    }
 }
 
 pub async fn complete(
@@ -71,10 +124,7 @@ pub async fn complete(
 ) -> Result<LlmResponse, LlmError> {
     let mut body = Map::new();
     body.insert("model".into(), json!(cfg.model));
-    body.insert(
-        "messages".into(),
-        Value::Array(messages(req.system, req.messages, req.images)),
-    );
+    body.insert("messages".into(), Value::Array(messages(cfg, req)));
     body.insert("stream".into(), json!(true));
     if !req.tools.is_empty() {
         body.insert(
@@ -101,62 +151,48 @@ pub async fn complete(
     for (k, v) in extra_headers(cfg) {
         r = r.header(k, v);
     }
-    let res = r.send().await.map_err(|e| LlmError {
-        message: format!("model API unreachable: {e}"),
-        retryable: true,
-        retry_after: None,
-    })?;
+    let res = r.send().await.map_err(LlmError::connection)?;
     if !res.status().is_success() {
-        let (status, headers) = (res.status(), res.headers().clone());
-        let text = res.text().await.unwrap_or_default();
-        return Err(LlmError::from_status(status, &headers, &text));
+        return Err(LlmError::of_answer(res).await);
     }
 
     let mut stream = res.bytes_stream();
     let mut parser = SseParser::default();
-    let (mut text, mut reasoning, mut model) = (String::new(), String::new(), cfg.model.clone());
+    let (mut text, mut reasoning) = (String::new(), String::new());
+    let mut complete = false;
     let mut finish: Option<String> = None;
     // index -> (id, name, arguments)
     let mut calls: BTreeMap<u64, (String, String, String)> = BTreeMap::new();
     'outer: while let Some(chunk) = next_chunk(&mut stream).await? {
-        for ev in parser.push(&chunk) {
-            if ev.data.trim() == "[DONE]" {
+        for data in parser.push(&chunk) {
+            if data.trim() == "[DONE]" {
+                complete = true;
                 break 'outer;
             }
-            let Ok(v) = serde_json::from_str::<Value>(&ev.data) else {
+            let Ok(v) = serde_json::from_str::<Value>(&data) else {
                 continue;
             };
             if let Some(err) = v.get("error") {
-                let msg = err
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown error");
-                return Err(LlmError::fatal(format!("model API error: {msg}")));
-            }
-            if let Some(m) = v.get("model").and_then(Value::as_str) {
-                model = m.to_string();
+                return Err(LlmError {
+                    retryable: false,
+                    ..LlmError::reported(500, err.to_string())
+                });
             }
             let Some(choice) = v.pointer("/choices/0") else {
                 continue;
             };
             let delta = &choice["delta"];
-            if let Some(t) = delta
-                .get("content")
-                .and_then(Value::as_str)
-                .filter(|t| !t.is_empty())
-            {
-                text.push_str(t);
-                let _ = deltas.send(Delta::Text(t.to_string()));
-            }
+            let (said, mut thought) = parts(&delta["content"]);
             for key in ["reasoning_content", "reasoning"] {
-                if let Some(t) = delta
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .filter(|t| !t.is_empty())
-                {
-                    reasoning.push_str(t);
-                    let _ = deltas.send(Delta::Reasoning(t.to_string()));
-                }
+                thought.push_str(delta[key].as_str().unwrap_or(""));
+            }
+            if !thought.is_empty() {
+                reasoning.push_str(&thought);
+                let _ = deltas.send(Delta::Reasoning(thought));
+            }
+            if !said.is_empty() {
+                text.push_str(&said);
+                let _ = deltas.send(Delta::Text(said));
             }
             for tc in delta
                 .get("tool_calls")
@@ -189,6 +225,10 @@ pub async fn complete(
             }
         }
     }
+    // A proxy can end the answer in good order when its own connection breaks.
+    if !complete && finish.is_none() {
+        return Err(LlmError::broken_off());
+    }
 
     let tool_calls: Vec<ToolCall> = calls
         .into_values()
@@ -216,6 +256,5 @@ pub async fn complete(
         tool_calls,
         stop,
         raw: None,
-        model,
     })
 }

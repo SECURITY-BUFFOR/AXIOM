@@ -323,7 +323,6 @@ dependencies = [
 name = "axiom-ai"
 version = "1.1.0"
 dependencies = [
- "anyhow",
  "axiom-core",
  "axiom-db",
  "axiom-fields",

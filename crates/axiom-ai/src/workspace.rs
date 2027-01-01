@@ -9,7 +9,7 @@
 //! The note titled [`INSTRUCTIONS_TITLE`] (top level) and its sub-notes are project
 //! instructions for the assistant (see `briefing`); they are not part of the notes shown here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use axiom_core::access::Caller;
@@ -27,6 +27,11 @@ use crate::yaml::to_yaml;
 
 /// Title of the top-level project note that holds instructions for the assistant.
 pub const INSTRUCTIONS_TITLE: &str = "Assistant instructions";
+
+/// Whether a top-level note with this title holds the instructions.
+pub fn is_instructions_title(title: &str) -> bool {
+    title.trim().eq_ignore_ascii_case(INSTRUCTIONS_TITLE)
+}
 
 /// A reference to an object of the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,11 +85,26 @@ pub struct Instructions {
 }
 
 impl Instructions {
-    /// Ids of the root and every guide (not visible as notes, not writable by the agent).
-    pub fn ids(&self) -> HashSet<Uuid> {
-        std::iter::once(self.root.id())
-            .chain(self.guides.iter().map(Note::id))
-            .collect()
+    /// The text of the note and the list of the guides. `None` when there is nothing in them.
+    pub fn document(&self) -> Option<String> {
+        let text = self.root.text.trim();
+        if text.is_empty() && self.guides.is_empty() {
+            return None;
+        }
+        let mut out = format!(
+            "Project note \"{INSTRUCTIONS_TITLE}\", written by the project team:\n{}\n",
+            if text.is_empty() { "(empty)" } else { text }
+        );
+        if !self.guides.is_empty() {
+            out.push_str("\nGuides (read one by its title when it fits the task):\n");
+        }
+        for g in &self.guides {
+            let _ = match first_line(&g.text) {
+                line if line.is_empty() => writeln!(out, "* \"{}\"", g.title),
+                line => writeln!(out, "* \"{}\": {line}", g.title),
+            };
+        }
+        Some(out)
     }
 
     /// A guide by title (case-insensitive) or id.
@@ -122,9 +142,7 @@ pub fn split_notes(all: Vec<Note>) -> (Vec<Note>, Option<Instructions>) {
     let ordered = notes::tree_order(all);
     let Some(root) = ordered
         .iter()
-        .find(|n| {
-            n.row.parent_id.is_none() && n.title.trim().eq_ignore_ascii_case(INSTRUCTIONS_TITLE)
-        })
+        .find(|n| n.row.parent_id.is_none() && is_instructions_title(&n.title))
         .cloned()
     else {
         return (ordered, None);
@@ -203,19 +221,11 @@ impl<'a> ProjectView<'a> {
     }
 
     pub async fn finding(&self, id: Uuid) -> Result<Value, ApiError> {
-        self.findings()
-            .await?
-            .into_iter()
-            .find(|f| f["id"] == json!(id))
-            .ok_or_else(ApiError::not_found)
+        ReportingService::finding(self.ctx, self.caller, self.project_id, id).await
     }
 
     pub async fn section(&self, key: &str) -> Result<Value, ApiError> {
-        self.sections()
-            .await?
-            .into_iter()
-            .find(|s| s["id"] == json!(key))
-            .ok_or_else(ApiError::not_found)
+        ReportingService::section(self.ctx, self.caller, self.project_id, key).await
     }
 }
 
@@ -576,48 +586,30 @@ pub fn strings_with_paths<'v>(v: &'v Value, path: String, out: &mut Vec<(String,
     }
 }
 
-/// A text matcher: plain (case-insensitive) or a regular expression.
-pub enum Matcher {
-    Plain(String),
-    Pattern(regex::Regex),
-}
+/// A text matcher that ignores case: for a text as it is, or for a regular expression.
+pub struct Matcher(regex::Regex);
 
 impl Matcher {
     pub fn new(query: &str, pattern: bool) -> Result<Matcher, String> {
         if query.trim().is_empty() {
             return Err("The search text is empty.".into());
         }
-        if pattern {
-            regex::RegexBuilder::new(query)
-                .case_insensitive(true)
-                .size_limit(1 << 20)
-                .build()
-                .map(Matcher::Pattern)
-                .map_err(|e| format!("Invalid regular expression: {e}"))
+        let expression = if pattern {
+            query.to_string()
         } else {
-            Ok(Matcher::Plain(query.to_lowercase()))
-        }
+            regex::escape(query)
+        };
+        regex::RegexBuilder::new(&expression)
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+            .map(Matcher)
+            .map_err(|e| format!("Invalid search text: {e}"))
     }
 
     /// Byte range of the first match.
     pub fn find(&self, text: &str) -> Option<(usize, usize)> {
-        match self {
-            Matcher::Pattern(r) => r.find(text).map(|m| (m.start(), m.end())),
-            Matcher::Plain(q) => {
-                // Lower-casing can change byte lengths: search char-aligned.
-                let lower = text.to_lowercase();
-                if lower.len() == text.len() {
-                    lower.find(q.as_str()).map(|i| (i, i + q.len()))
-                } else {
-                    text.char_indices().find_map(|(i, _)| {
-                        text[i..]
-                            .to_lowercase()
-                            .starts_with(q.as_str())
-                            .then(|| (i, (i + q.len()).min(text.len())))
-                    })
-                }
-            }
-        }
+        self.0.find(text).map(|m| (m.start(), m.end()))
     }
 }
 
@@ -757,6 +749,15 @@ mod tests {
         // Case folding that changes byte lengths.
         let m = Matcher::new("straße", false).unwrap();
         assert!(m.find("İ Straße").is_some());
+        // One such letter in a long text must not cost more than reading it.
+        let long = format!("İ{}Straße", "word ".repeat(200_000));
+        let begin = std::time::Instant::now();
+        let r = m.find(&long).unwrap();
+        assert_eq!(&long[r.0..r.1], "Straße");
+        assert!(begin.elapsed().as_secs() < 2, "{:?}", begin.elapsed());
+        // Signs that mean something in a pattern are plain text here.
+        let m = Matcher::new("a.b(", false).unwrap();
+        assert!(m.find("axb(").is_none() && m.find("see A.B()").is_some());
         let doc = json!({"a": ["x", {"b": "y"}], "c": 1});
         let mut v = Vec::new();
         strings_with_paths(&doc, String::new(), &mut v);

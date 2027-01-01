@@ -6,7 +6,6 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug)]
 pub struct ModelConfig {
     pub id: String,
-    pub label: String,
     pub provider: String,
     pub model: String,
     pub api_key: String,
@@ -52,7 +51,6 @@ impl ModelConfig {
             }
         });
         Some(Self {
-            label: s("label").unwrap_or_else(|| id.clone()),
             id,
             provider: provider.to_lowercase(),
             model,
@@ -91,10 +89,6 @@ impl ModelConfig {
             .trim_end_matches('/')
             .to_string()
     }
-
-    pub fn public_json(&self) -> Value {
-        serde_json::json!({"id": self.id, "label": self.label})
-    }
 }
 
 /// Configured models (hidden ones only with `include_hidden`).
@@ -119,12 +113,9 @@ pub fn find(ctx: &AppContext, id: &str) -> Option<ModelConfig> {
     models(ctx, true).into_iter().find(|m| m.id == id)
 }
 
-/// The model to use for a thread: the requested one, else the first visible model.
-pub fn resolve(ctx: &AppContext, id: Option<&str>) -> Option<ModelConfig> {
-    match id {
-        Some(id) => find(ctx, id),
-        None => models(ctx, false).into_iter().next(),
-    }
+/// The model of chats that name none: the first visible one.
+pub fn default_model(ctx: &AppContext) -> Option<ModelConfig> {
+    models(ctx, false).into_iter().next()
 }
 
 /// The model that reads images for `cfg`, if any.
