@@ -65,15 +65,27 @@ pub async fn check(ctx: &AppContext) -> Result<String, ApiError> {
     })
 }
 
+/// What to run on the server for this version. An installation from images stays at the version that
+/// its image names, until it gets another name.
+fn command(image: Option<&str>, version: &str) -> String {
+    match image.and_then(|i| i.rsplit_once(':')) {
+        Some((image, tag)) if numbers(tag).is_some() => {
+            format!("deploy/update.sh --image {image}:{version}")
+        }
+        _ => "deploy/update.sh".into(),
+    }
+}
+
 /// The version to update to, if there is one.
 pub async fn available(ctx: &AppContext) -> Result<Option<Value>, ApiError> {
     if ctx.settings.update_check_url.is_none() {
         return Ok(None);
     }
     let newest = axiom_db::periodic::found(&ctx.db.pool, TASK).await?;
-    Ok(newest
-        .filter(|v| is_newer(v))
-        .map(|v| json!({"version": v, "running": RUNNING})))
+    Ok(newest.filter(|v| is_newer(v)).map(|v| {
+        let command = command(ctx.settings.image.as_deref(), &v);
+        json!({"version": v, "running": RUNNING, "command": command})
+    }))
 }
 
 #[cfg(test)]
@@ -86,6 +98,24 @@ mod tests {
         assert!(numbers("1.0.0") > numbers("0.99.0"));
         assert!(!is_newer(RUNNING));
         assert!(!is_newer("latest"));
+    }
+
+    #[test]
+    fn an_installation_from_images_needs_the_name_of_the_new_one() {
+        let of = |image| command(image, "1.2.0");
+        assert_eq!(of(None), "deploy/update.sh");
+        assert_eq!(
+            of(Some("registry.test:5000/axiom:1.1.0")),
+            "deploy/update.sh --image registry.test:5000/axiom:1.2.0"
+        );
+        // Names that move, and what somebody built.
+        for image in [
+            "ghcr.io/x/axiom:latest",
+            "axiom:dev",
+            "registry.test:5000/axiom",
+        ] {
+            assert_eq!(of(Some(image)), "deploy/update.sh", "{image}");
+        }
     }
 
     #[test]

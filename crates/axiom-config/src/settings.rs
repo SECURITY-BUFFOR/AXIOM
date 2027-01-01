@@ -40,6 +40,8 @@ pub struct Settings {
     pub disable_periodic_tasks: bool,
     /// Where the version of the newest release is written; `None`: nobody looks for one.
     pub update_check_url: Option<String>,
+    /// The image that runs, when AXIOM was installed from images.
+    pub image: Option<String>,
     pub encryption_keys_json: Option<String>,
     pub default_encryption_key_id: Option<String>,
     pub encryption_plaintext_fallback: bool,
@@ -246,6 +248,19 @@ fn dotenv_error(e: &dotenvy::Error) -> String {
     }
 }
 
+/// People write a host as they open it. Browsers name the port apart, so it would match nothing.
+fn without_port(host: &str) -> &str {
+    match host.rsplit_once(':') {
+        // An address of IPv6 has colons of its own, inside brackets.
+        Some((name, port))
+            if port.parse::<u16>().is_ok() && (name.ends_with(']') || !name.contains(':')) =>
+        {
+            name
+        }
+        _ => host,
+    }
+}
+
 impl Settings {
     /// Load `.env` (if present) and the process environment.
     pub fn from_env() -> Result<Self, SettingsError> {
@@ -282,7 +297,8 @@ impl Settings {
         let media_root = PathBuf::from(env("MEDIA_ROOT").unwrap_or_else(|| "./data".into()));
         let secure = env_bool("SECURE_SSL_REDIRECT", false)?;
 
-        let mut allowed_hosts = env_csv("ALLOWED_HOSTS", &["*"]);
+        let hosts = env_csv("ALLOWED_HOSTS", &["*"]);
+        let mut allowed_hosts: Vec<String> = hosts.iter().map(|h| without_port(h).into()).collect();
         for h in ["localhost", "127.0.0.1", "[::1]"] {
             if !allowed_hosts.iter().any(|x| x == h) {
                 allowed_hosts.push(h.to_string());
@@ -337,6 +353,7 @@ impl Settings {
             disable_periodic_tasks: env_bool("DISABLE_PERIODIC_TASKS", false)?,
             update_check_url: env_bool("UPDATE_CHECK", true)?
                 .then(|| env("UPDATE_CHECK_URL").unwrap_or_else(|| NEWEST_VERSION.into())),
+            image: env("AXIOM_IMAGE"),
             encryption_keys_json: env("ENCRYPTION_KEYS"),
             default_encryption_key_id: env("DEFAULT_ENCRYPTION_KEY_ID"),
             encryption_plaintext_fallback: env_bool("ENCRYPTION_PLAINTEXT_FALLBACK", false)?,
@@ -470,7 +487,7 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::dotenv_error;
+    use super::{dotenv_error, without_port};
 
     #[test]
     fn dotenv_errors_do_not_show_values() {
@@ -480,5 +497,14 @@ mod tests {
         assert_eq!(msg, "the value of ENCRYPTION_KEYS cannot be parsed");
         let msg = dotenv_error(&dotenvy::Error::LineParse(secret.to_string(), 3));
         assert!(!msg.contains(secret), "{msg}");
+    }
+
+    #[test]
+    fn a_port_does_not_belong_to_the_name_of_a_host() {
+        assert_eq!(without_port("server.local:8000"), "server.local");
+        assert_eq!(without_port("[::1]:8000"), "[::1]");
+        for same in ["*", ".example.com", "server.local", "[::1]", "::1"] {
+            assert_eq!(without_port(same), same);
+        }
     }
 }

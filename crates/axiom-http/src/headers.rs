@@ -43,6 +43,10 @@ pub async fn security_headers_middleware(
         header::HeaderName::from_static("permissions-policy"),
         PERMISSIONS_POLICY,
     );
+    if ctx.settings.secure_cookies {
+        // Without includeSubDomains: other services may answer below this name without TLS.
+        set_if_absent(h, header::STRICT_TRANSPORT_SECURITY, "max-age=31536000");
+    }
 
     if !h.contains_key(header::CACHE_CONTROL) {
         let value = if path.starts_with("/static/") && success && !ctx.settings.debug {

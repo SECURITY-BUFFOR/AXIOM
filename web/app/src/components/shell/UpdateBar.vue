@@ -4,7 +4,7 @@
     <p>
       <strong>Version {{ update.version }} is available.</strong>
       <span class="running"> This server runs {{ update.running }}.</span>
-      To update, run <code>deploy/update.sh</code> on the server.
+      <span class="command"> To update, run <code>{{ update.command }}</code> on the server.</span>
       <a href="https://axiom.securitybuffor.com/docs/setup/updates/" target="_blank" rel="noopener noreferrer">How to update</a>
     </p>
     <v-btn icon="mdi-close" variant="text" size="small" class="mr-1" aria-label="Hide until the next version" @click="uiSettings.hiddenUpdate = update.version" />
@@ -34,8 +34,12 @@ onBeforeUnmount(() => root.removeProperty('--ax-topbar'));
 
 <style scoped>
 p { margin: 0 8px 0 16px; flex: 1; min-width: 0; line-height: 20px; }
-code, a { white-space: nowrap; }
+a { white-space: nowrap; }
 @media (max-width: 960px) {
   .running { display: none; }
+}
+/* Too long for a phone, where nobody runs it. */
+@media (max-width: 600px) {
+  .command { display: none; }
 }
 </style>
