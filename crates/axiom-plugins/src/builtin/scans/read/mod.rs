@@ -139,7 +139,7 @@ fn read_export(data: &[u8]) -> Result<ReadFile, ReadError> {
 /// The file as text: UTF-8, UTF-16 with its mark, or ISO-8859-1 when the file names it.
 fn decode(data: &[u8]) -> Result<Cow<'_, str>, ReadError> {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units = data.chunks_exact(2).map(|b| unit([b[0], b[1]]));
+        let units = data.as_chunks().0.iter().map(|b| unit(*b));
         let chars = char::decode_utf16(units);
         chars
             .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))

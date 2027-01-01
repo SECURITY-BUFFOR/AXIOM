@@ -308,7 +308,7 @@ impl Hooks {
                         due.insert((Instant::now() + wait, delivery.at), delivery);
                     }
                     done += 1;
-                    if due.is_empty() || done % 100 == 0 {
+                    if due.is_empty() || done.is_multiple_of(100) {
                         let _ = kv::trim(&ctx, common::uuid(ID), LOG_PREFIX, LOG_KEEP).await;
                     }
                 }

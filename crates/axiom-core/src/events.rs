@@ -63,7 +63,7 @@ pub fn emit(
     if let Err(unheard) = ctx.events.send(event)
         && let Some(redis) = ctx.redis.clone()
     {
-        tokio::spawn(hand_over(redis, unheard.0));
+        ctx.stopping.spawn(hand_over(redis, unheard.0));
     }
 }
 
