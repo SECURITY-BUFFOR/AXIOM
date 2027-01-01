@@ -44,5 +44,9 @@ zeroize.workspace = true
 base64.workspace = true
 totp-rs.workspace = true
 redis.workspace = true
+tokio-util.workspace = true
 tokio.workspace = true
 form_urlencoded.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

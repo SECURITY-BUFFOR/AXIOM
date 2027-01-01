@@ -8,6 +8,7 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::Response;
+use futures_util::StreamExt as _;
 use serde_json::{Map, Value, json};
 
 use super::support::{no_content, parse_id};
@@ -80,11 +81,14 @@ pub async fn stream(
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
     let rx = assistant::stream(&ctx, &auth.caller(), parse_id(&id)?).await?;
+    // When the program stops, the page reads on from the one that comes after it.
+    let end = ctx.stopping.clone();
     let body = futures_util::stream::unfold(rx, |mut rx| async move {
         rx.recv()
             .await
             .map(|chunk| (Ok::<_, std::convert::Infallible>(chunk), rx))
-    });
+    })
+    .take_until(async move { end.begun().await });
     Ok(Response::builder()
         .header(header::CONTENT_TYPE, "text/event-stream")
         .header(header::CACHE_CONTROL, "no-cache")

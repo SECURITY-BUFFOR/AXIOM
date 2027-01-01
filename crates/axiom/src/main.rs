@@ -188,6 +188,7 @@ async fn main() -> anyhow::Result<()> {
                 bail!("{err}");
             }
             let ctx = AppContext::init(settings).await?;
+            ctx.stopping.begin_at_signal();
             if migrate {
                 ctx.db.migrate().await?;
             }
@@ -200,10 +201,13 @@ async fn main() -> anyhow::Result<()> {
             }
             let bind = ctx.settings.bind;
             let (router, _plugins) = axiom_plugins::app(&ctx);
-            axiom_http::serve_router(router, bind).await
+            axiom_http::serve_router(router, bind, &ctx.stopping).await?;
+            ctx.stopping.finish().await;
+            Ok(())
         }
         Command::Worker => {
             let ctx = AppContext::init(settings).await?;
+            ctx.stopping.begin_at_signal();
             prepare(&ctx).await;
             axiom_core::tasks::spawn_scheduler(ctx.clone(), std::time::Duration::from_secs(30));
             let consumer = format!(
@@ -212,10 +216,9 @@ async fn main() -> anyhow::Result<()> {
                 std::process::id()
             );
             tracing::info!("worker {consumer} started");
-            tokio::select! {
-                res = axiom_core::tasks::run_worker(ctx, consumer) => res,
-                _ = tokio::signal::ctrl_c() => Ok(()),
-            }
+            axiom_core::tasks::run_worker(ctx.clone(), consumer).await?;
+            ctx.stopping.finish().await;
+            Ok(())
         }
         Command::Migrate => {
             let db = axiom_db::Db::connect(&settings.database_url, 2).await?;

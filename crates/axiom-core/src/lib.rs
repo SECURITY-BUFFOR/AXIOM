@@ -58,6 +58,7 @@ pub mod shares;
 pub mod spellcheck;
 pub mod sso;
 pub mod starter;
+pub mod stopping;
 pub mod tarball;
 pub mod tasks;
 pub mod templates;
@@ -102,6 +103,7 @@ pub struct AppContext {
     pub render: Arc<axiom_render::RenderHost>,
     /// Real-time collaboration bus (spec S11).
     pub collab: collab::Hub,
+    pub stopping: stopping::Stopping,
 }
 
 impl AppContext {
@@ -145,6 +147,7 @@ impl AppContext {
             storages,
             collab: hub,
             redis,
+            stopping: stopping::Stopping::default(),
         };
         if ctx.settings.load_configurations_from_db {
             if let Err(e) = configuration::reload(&ctx).await {

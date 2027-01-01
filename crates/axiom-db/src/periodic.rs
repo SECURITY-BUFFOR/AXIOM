@@ -62,6 +62,18 @@ pub async fn finish(pool: &PgPool, id: &str, error: Option<&str>) -> DbResult<()
     Ok(())
 }
 
+/// A run was cut: the task is due again right away.
+pub async fn give_back(pool: &PgPool, id: &str) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE periodic_tasks SET status = 'idle', started = NULL \
+         WHERE id = $1 AND status = 'running'",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn list(pool: &PgPool) -> DbResult<Vec<PeriodicRow>> {
     Ok(sqlx::query_as("SELECT * FROM periodic_tasks ORDER BY id")
         .fetch_all(pool)

@@ -10,12 +10,16 @@ pub mod routes;
 pub mod session;
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
+use anyhow::Context as _;
+use axiom_core::stopping::{GOODBYE, Stopping};
 use axiom_core::{ApiError, AppContext};
 use axum::Router;
 use axum::extract::Request;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use axum_server::Handle;
 use tower::Layer;
 use tower_http::normalize_path::NormalizePathLayer;
 use tower_http::trace::TraceLayer;
@@ -23,9 +27,7 @@ use tracing::Instrument as _;
 
 use error::HttpError;
 
-pub type AppState = AppContext;
-
-/// Build the full application router (without path normalisation; see [`serve`]).
+/// Build the full application router (without path normalisation; see [`serve_router`]).
 pub fn build_router(ctx: AppContext) -> Router {
     build_router_with(ctx, Router::new())
 }
@@ -61,43 +63,32 @@ async fn finish_changes(request: Request, next: Next) -> Response {
         .unwrap_or_else(|e| HttpError::from(ApiError::internal(e)).into_response())
 }
 
-/// Run the server until SIGINT/SIGTERM.
-pub async fn serve(ctx: AppContext, bind: SocketAddr) -> anyhow::Result<()> {
-    serve_router(build_router(ctx), bind).await
-}
+/// A new connection must send its first request in this time.
+const FIRST_REQUEST: Duration = Duration::from_secs(30);
 
-/// Serve a prepared router (see [`build_router_with`]).
-pub async fn serve_router(router: Router, bind: SocketAddr) -> anyhow::Result<()> {
+/// Serves a router (see [`build_router_with`]) until the program is stopped.
+pub async fn serve_router(
+    router: Router,
+    bind: SocketAddr,
+    stopping: &Stopping,
+) -> anyhow::Result<()> {
     // Trailing slashes are optional on every route (the reference API accepts both forms).
     let app = NormalizePathLayer::trim_trailing_slash().layer(router);
-    let listener = tokio::net::TcpListener::bind(bind).await?;
+    let app = axum::ServiceExt::<Request>::into_make_service_with_connect_info::<SocketAddr>(app);
+    let listener =
+        std::net::TcpListener::bind(bind).with_context(|| format!("cannot listen on {bind}"))?;
+    listener.set_nonblocking(true)?;
     tracing::info!("listening on http://{bind}");
-    axum::serve(
-        listener,
-        axum::ServiceExt::<Request>::into_make_service_with_connect_info::<SocketAddr>(app),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    let handle = Handle::new();
+    let (asked, ours) = (stopping.clone(), handle.clone());
+    tokio::spawn(async move {
+        asked.begun().await;
+        ours.graceful_shutdown(Some(GOODBYE));
+    });
+    axum_server::from_tcp(listener)?
+        .handle(handle)
+        .first_request_timeout(FIRST_REQUEST)
+        .serve(app)
+        .await?;
     Ok(())
-}
-
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    #[cfg(unix)]
-    let terminate = async {
-        if let Ok(mut sig) =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        {
-            sig.recv().await;
-        }
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-    }
-    tracing::info!("shutdown signal received");
 }

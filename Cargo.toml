@@ -15,7 +15,9 @@ thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
 axum = { version = "0.8", features = ["macros", "ws", "json", "query", "multipart"] }
+axum-server = { version = "0.9", default-features = false }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "normalize-path", "limit"] }
 http = "1"

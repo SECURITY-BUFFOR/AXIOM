@@ -16,7 +16,8 @@ use axiom_core::collab::session::{
 };
 use axiom_core::{ApiError, AppContext};
 use axum::Json;
-use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::body::Bytes;
+use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use futures_util::SinkExt;
@@ -36,6 +37,8 @@ use crate::session::{SESSION_COOKIE, Session, cookie_value, still_signed_in};
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// Housekeeping interval of a connected socket (keep-alive in the client list, access check).
 const TICK: Duration = Duration::from_secs(30);
+/// Somebody of whom nothing was heard for so long is not there any more.
+const SILENT: Duration = Duration::from_secs(75);
 /// Messages are answered this long without looking at the credentials again.
 const TRUSTED: Duration = Duration::from_secs(1);
 /// Session key of share-link password proofs (see `routes::shares`).
@@ -133,13 +136,22 @@ async fn upgrade(
         CollabSession::open(&ctx, channel, principal, requested, Transport::Websocket).await?;
     Ok(ws
         .max_message_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| run(ctx, socket, session, init, bus, creds)))
+        .on_upgrade(move |socket| {
+            let stopping = ctx.stopping.clone();
+            stopping.track(run(ctx, socket, session, init, bus, creds))
+        }))
 }
 
 type Sink = SplitSink<WebSocket, Message>;
 
+/// False when it could not be sent, or nobody takes it.
+async fn send(sink: &mut Sink, message: Message) -> bool {
+    let sent = tokio::time::timeout(TICK, sink.send(message)).await;
+    matches!(sent, Ok(Ok(())))
+}
+
 async fn send_json(sink: &mut Sink, v: &Value) -> bool {
-    sink.send(Message::Text(v.to_string().into())).await.is_ok()
+    send(sink, Message::Text(v.to_string().into())).await
 }
 
 /// Sends an outcome; false when the socket must end.
@@ -150,15 +162,15 @@ async fn deliver(sink: &mut Sink, out: Outcome) -> bool {
         }
     }
     if let Some((code, reason)) = out.close {
-        let _ = sink
-            .send(Message::Close(Some(CloseFrame {
-                code,
-                reason: reason.into(),
-            })))
-            .await;
+        say_goodbye(sink, code, reason).await;
         return false;
     }
     true
+}
+
+async fn say_goodbye(sink: &mut Sink, code: u16, reason: impl Into<Utf8Bytes>) {
+    let reason = reason.into();
+    send(sink, Message::Close(Some(CloseFrame { code, reason }))).await;
 }
 
 async fn run(
@@ -175,9 +187,14 @@ async fn run(
         let mut tick = tokio::time::interval(TICK);
         tick.tick().await;
         let mut checked = Instant::now();
+        let mut heard = Instant::now();
         loop {
             tokio::select! {
-                incoming = stream.next() => match incoming {
+                () = ctx.stopping.begun() => {
+                    say_goodbye(&mut sink, close_code::AWAY, "The server is being restarted.").await;
+                    break;
+                }
+                incoming = stream.next() => match incoming.inspect(|_| heard = Instant::now()) {
                     Some(Ok(Message::Text(text))) => {
                         if checked.elapsed() > TRUSTED {
                             checked = Instant::now();
@@ -227,6 +244,10 @@ async fn run(
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
                 _ = tick.tick() => {
+                    // Every client answers a ping by itself. Computers that fell asleep do not.
+                    if heard.elapsed() > SILENT || !send(&mut sink, Message::Ping(Bytes::new())).await {
+                        break;
+                    }
                     checked = Instant::now();
                     if let Some(out) = check_credentials(&ctx, &mut session, &creds).await
                         && !deliver(&mut sink, out).await

@@ -99,6 +99,9 @@ async fn guarded<T: Send + 'static>(
 pub async fn run_due(ctx: &AppContext) -> Vec<(String, Result<String, String>)> {
     let mut out = Vec::new();
     for (id, interval) in PERIODIC_TASKS {
+        if ctx.stopping.has_begun() {
+            break;
+        }
         match axiom_db::periodic::try_claim(&ctx.db.pool, id, *interval, STALE_SECS).await {
             Ok(true) => {}
             Ok(false) => continue,
@@ -107,28 +110,48 @@ pub async fn run_due(ctx: &AppContext) -> Vec<(String, Result<String, String>)> 
                 continue;
             }
         }
-        let (own, task) = (ctx.clone(), *id);
-        let res = guarded(async move { run_task(&own, task).await })
-            .await
-            .map_err(|e| e.message());
+        let Some(res) = run_claimed(ctx, id).await else {
+            break;
+        };
         match &res {
             Ok(summary) => tracing::info!("periodic task {id}: {summary}"),
             Err(e) => tracing::warn!("periodic task {id} failed: {e}"),
         }
-        let _ =
-            axiom_db::periodic::finish(&ctx.db.pool, id, res.as_ref().err().map(String::as_str))
-                .await;
         out.push((id.to_string(), res));
     }
     out
 }
 
-/// Scheduler loop: checks for due tasks every `tick`.
+/// Runs a claimed task and stores how it ended. `None` when the program stopped before it was
+/// done; then whoever looks for due tasks next does it again.
+async fn run_claimed(ctx: &AppContext, id: &str) -> Option<Result<String, String>> {
+    let (own, task) = (ctx.clone(), id.to_string());
+    let work = guarded(async move { run_task(&own, &task).await });
+    let done = ctx.stopping.finishing(work).await;
+    let done = done.map(|res| res.map_err(|e| e.message()));
+    let stored = match &done {
+        Some(res) => {
+            let error = res.as_ref().err().map(String::as_str);
+            axiom_db::periodic::finish(&ctx.db.pool, id, error).await
+        }
+        None => axiom_db::periodic::give_back(&ctx.db.pool, id).await,
+    };
+    if let Err(e) = stored {
+        tracing::warn!("periodic task {id}: how it ended could not be stored: {e}");
+    }
+    done
+}
+
+/// Scheduler loop: checks for due tasks every `tick`, until the program is stopped.
 pub fn spawn_scheduler(ctx: AppContext, tick: Duration) {
-    tokio::spawn(async move {
+    let stopping = ctx.stopping.clone();
+    stopping.spawn(async move {
         let mut interval = tokio::time::interval(tick);
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = interval.tick() => {}
+                () = ctx.stopping.begun() => return,
+            }
             run_due(&ctx).await;
         }
     });
@@ -194,7 +217,7 @@ pub async fn enqueue(ctx: &AppContext, job: Value) -> Result<(), ApiError> {
 
 fn spawn_local_job(ctx: &AppContext, job: Value) {
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    ctx.stopping.clone().spawn(async move {
         if let Err(e) = run_job(&ctx, &job).await {
             tracing::warn!("job failed: {}", e.message());
         }
@@ -241,27 +264,23 @@ pub async fn run_job(ctx: &AppContext, job: &Value) -> Result<(), ApiError> {
     match job.get("type").and_then(Value::as_str) {
         Some("periodic") => {
             let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
-            let (own, task) = (ctx.clone(), id.to_string());
-            let res = guarded(async move { run_task(&own, &task).await }).await;
-            let _ = axiom_db::periodic::finish(
-                &ctx.db.pool,
-                id,
-                res.as_ref().err().map(ApiError::message).as_deref(),
-            )
-            .await;
-            res.map(|_| ())
+            match run_claimed(ctx, id).await {
+                Some(Err(e)) => Err(ApiError::internal(e)),
+                // What was cut is due, so the scheduler does it.
+                Some(Ok(_)) | None => Ok(()),
+            }
         }
         _ => Err(ApiError::bad_request("Unknown job")),
     }
 }
 
-/// Consume the queue until the process stops (`axiom worker`), one job at a time. Jobs that were
+/// Consume the queue until the program is stopped (`axiom worker`), one job at a time. Jobs that were
 /// not finished within [`STALE_SECS`] are tried again by whoever sees them first; after several
 /// deliveries they move to a dead-letter stream.
 pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()> {
     let (Some(shared), Some(url)) = (ctx.redis.clone(), ctx.settings.redis_url.clone()) else {
         tracing::warn!("worker: no Redis configured, only periodic tasks run");
-        std::future::pending::<()>().await;
+        ctx.stopping.begun().await;
         return Ok(());
     };
     // The blocking queue reads get a connection of their own: on the shared (multiplexed)
@@ -277,7 +296,7 @@ pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()>
         .await;
     // Announce the worker only once the consumer group exists, so queued jobs are never lost.
     spawn_heartbeat(shared, consumer.clone());
-    loop {
+    while !ctx.stopping.has_begun() {
         // Reclaim jobs another worker started but never acknowledged.
         let claimed: redis::RedisResult<Value> = redis_json(
             redis::cmd("XAUTOCLAIM")
@@ -303,8 +322,9 @@ pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()>
                     .arg(&consumer)
                     .arg("COUNT")
                     .arg(1)
+                    // Short enough for a program that is asked to stop.
                     .arg("BLOCK")
-                    .arg(5000)
+                    .arg(2000)
                     .arg("STREAMS")
                     .arg(STREAM)
                     .arg(">"),
@@ -356,6 +376,7 @@ pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()>
                 .await;
         }
     }
+    Ok(())
 }
 
 /// Run a command and convert the reply to JSON for easy navigation.
