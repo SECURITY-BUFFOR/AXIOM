@@ -38,7 +38,7 @@ if ! grep -q '^USE_X_FORWARDED_FOR=' app.env; then
 fi
 
 if $BACKUP; then
-  # The folder keeps others out. The files stay readable, because AXIOM reads them as another user to restore them.
+  # The folder keeps others out. The rights of a file go with "docker compose cp", and AXIOM has to read it to restore it.
   [[ -d backups ]] || mkdir -m 700 backups
   file="backups/axiom-$(date +%Y%m%d-%H%M%S).axiombak"
   echo "Backup to deploy/$file…"
@@ -91,7 +91,7 @@ fi
 docker compose pull --quiet db redis \
   || echo "No newer PostgreSQL and Redis could be fetched (see above), so they stay as they are." >&2
 
-# After a migration the old version does not start on the database, and only an empty one takes its backup.
+# After a migration the old version does not start on this database, so it gets an empty one for the backup.
 how_to_go_back() {
   local project again
   $BACKUP || return 0
@@ -110,7 +110,7 @@ If nothing else helps, this goes back to ${old_version:-the version before} with
   $again
   cd deploy
   docker compose stop axiom-worker
-  docker compose cp $file axiom:/tmp/restore.axiombak
+  docker compose exec -T axiom sh -c 'cat > /tmp/restore.axiombak' < $file
   docker compose exec axiom axiom restore --input /tmp/restore.axiombak --yes
   docker compose restart
 MSG

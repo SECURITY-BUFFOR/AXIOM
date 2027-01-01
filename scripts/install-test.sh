@@ -941,6 +941,30 @@ step "Update"
 [[ -s "$(ls "$work"/three/deploy/backups/*.axiombak)" ]] || fail "the update made no backup"
 request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is lost"
 
+step "An update that fails says how to go back, and that works"
+settings="$work/three/deploy/app.env"
+# A password with special characters, as the file says to write it.
+echo "EMAIL_HOST_PASSWORD='pa\$word #1'" >> "$settings"
+cp -p "$settings" "$work/good.env"
+# With this AXIOM ends as soon as it starts.
+sed -i 's|^DATABASE_URL=.*|DATABASE_URL=postgres://axiom:wrong@db:5432/axiom|' "$settings"
+# Also when an administrator lets nobody else read their files.
+if (umask 077 && "$work/three/deploy/update.sh") > "$work/said" 2>&1; then cat "$work/said"; fail "the update did not notice that AXIOM does not start"; fi
+cp -p "$work/good.env" "$settings"
+compose three up -d --wait
+[[ "$(compose three exec -T axiom printenv EMAIL_HOST_PASSWORD < /dev/null)" == 'pa$word #1' ]] || fail "AXIOM got another password"
+post $base "/api/v1/pentestprojects/$project/notes/" '{"title": "After the backup"}' > /dev/null
+# Here is no git that could bring the version before.
+sed -n '/this goes back to/,$p' "$work/said" | sed -n 's/^  //p' | sed 's/^git checkout .* && //' > "$work/way-back"
+grep -q 'axiom restore' "$work/way-back" || { cat "$work/said"; fail "it does not say how to go back"; }
+cat "$work/way-back"
+(cd "$work/three" && bash -e "$work/way-back" < /dev/null)
+until_true "AXIOM answers again" curl -fsS -o /dev/null $base/api/public/utils/healthcheck/
+rm "$work/cookies-18202"
+sign_in $base
+request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is not in the backup"
+if request $base GET "/api/v1/pentestprojects/$project/notes/" | grep -q 'After the backup'; then fail "it is not the state of the backup"; fi
+
 step "It asks GitHub for the newest version"
 asked() { compose three logs axiom-worker 2>&1 | grep -qE 'periodic task check_updates: .*(is the newest version|is out)'; }
 until_true "an answer about the newest version" asked

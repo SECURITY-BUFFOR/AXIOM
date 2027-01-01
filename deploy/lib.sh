@@ -141,7 +141,7 @@ build_images() { SYSTEM_PACKAGES="$(date +%G-%V)" docker compose build --pull; }
 # start <seconds>: starts everything and waits until AXIOM answers.
 start() {
   if ! docker compose up -d --wait --wait-timeout "$1" < /dev/null; then
-    echo "AXIOM did not answer within $(($1 / 60)) minutes. See what it does: cd deploy && docker compose logs --tail 50 axiom" >&2
+    echo "AXIOM did not start, or did not answer within $(($1 / 60)) minutes. See what it does: cd deploy && docker compose logs --tail 50 axiom" >&2
     echo "When it still changes the database, let it finish, then start the rest: docker compose up -d --wait" >&2
     return 1
   fi
