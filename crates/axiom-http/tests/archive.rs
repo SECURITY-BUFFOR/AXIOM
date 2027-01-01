@@ -591,6 +591,48 @@ async fn a_project_that_is_reopened_while_it_is_archived_stays() {
     assert_eq!(left, 0, "no archive of an older state stays");
 }
 
+/// Keys end, or lose the part for encryption, long after they were registered.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn only_keys_that_still_work_count_for_an_archive() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut h = Holders::new(&ctx).await;
+    h.finish().await;
+    let mut only_signs = testkeys::generate("second").0.to_public_key();
+    only_signs.public_subkeys.clear();
+    let only_signs = only_signs.to_armored_string(Default::default()).unwrap();
+    let b = id_of(&text(&h.b_id));
+    axiom_db::public_keys::insert(&ctx.db.pool, b, "newer", &only_signs, &json!({}))
+        .await
+        .unwrap();
+    let path = format!("/api/v1/pentestprojects/{}/archive-check/", h.project);
+    let (_, check) = h.a.get(&path).await;
+    assert_eq!(check["can_archive"], true, "{check}");
+    let keys = "UPDATE user_public_keys SET enabled = (name = $1) WHERE user_id = $2";
+    for (usable, name) in [(false, "newer"), (true, "second")] {
+        axiom_db::sqlx::query(keys)
+            .bind(name)
+            .bind(b)
+            .execute(&ctx.db.pool)
+            .await
+            .unwrap();
+        let (_, check) = h.a.get(&path).await;
+        assert_eq!(check["can_archive"], usable, "{check}");
+        assert_eq!(check["reasons"]["enough_key_holders"], usable, "{check}");
+    }
+    axiom_db::sqlx::query("UPDATE user_public_keys SET enabled = true WHERE user_id = $1")
+        .bind(b)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let (s, archive) = h.archive().await;
+    assert_eq!(s, StatusCode::CREATED, "{archive}");
+    let restored = h.restore(&text(&archive["id"])).await;
+    assert_eq!(restored["status"], "project-restored", "{restored}");
+}
+
 /// Values of fields that the design has no longer, groups and the day it was finished.
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]

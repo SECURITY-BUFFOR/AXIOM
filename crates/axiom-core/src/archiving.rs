@@ -144,12 +144,12 @@ async fn candidates(ctx: &AppContext, p: &Project) -> Result<Vec<Candidate>, Api
         });
     }
     for c in &mut out {
-        // The newest enabled key.
-        c.key = axiom_db::public_keys::list_for_user(&ctx.db.pool, c.user.id)
-            .await?
+        // The newest one that still works: keys expire after they were registered.
+        let mut keys = axiom_db::public_keys::list_for_user(&ctx.db.pool, c.user.id).await?;
+        keys.sort_by_key(|k| std::cmp::Reverse((k.created, k.id)));
+        c.key = keys
             .into_iter()
-            .filter(|k| k.enabled)
-            .max_by_key(|k| (k.created, k.id));
+            .find(|k| k.enabled && axiom_crypto::openpgp::is_usable(&k.armored));
     }
     Ok(out)
 }
