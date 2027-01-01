@@ -16,6 +16,9 @@ use tokio::sync::OnceCell;
 
 include!(concat!(env!("OUT_DIR"), "/global_assets.rs"));
 
+/// Longest reference to a resource that is looked for in a text.
+const MAX_NAME: usize = 1000;
+
 /// Loads the content of one resource.
 pub type Loader = Arc<dyn Fn() -> BoxFuture<'static, Result<Vec<u8>, String>> + Send + Sync>;
 
@@ -72,15 +75,6 @@ pub fn decode_path(path: &str) -> String {
         .unwrap_or_else(|_| path.to_string())
 }
 
-/// The percent-encoded form of a decoded path, as an URL parser writes it (each segment
-/// encoded, `/` kept).
-pub fn encode_path(path: &str) -> String {
-    path.split('/')
-        .map(|seg| urlencoding::encode(seg).into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 impl Resources {
     /// A set holding the global assets.
     pub fn new() -> Self {
@@ -122,16 +116,18 @@ impl Resources {
         );
     }
 
-    pub fn contains(&self, path: &str) -> bool {
-        self.entries.contains_key(path)
+    /// The stored path of a resource that a text or a request names, either as it is or
+    /// percent-encoded. A stored name can hold percent signs itself.
+    pub fn find(&self, written: &str) -> Option<&str> {
+        let decoded = decode_path(written);
+        [written, &decoded]
+            .into_iter()
+            .find_map(|path| self.entries.get_key_value(path))
+            .map(|(path, _)| path.as_str())
     }
 
     pub fn content_type(&self, path: &str) -> Option<&str> {
         self.entries.get(path).map(|e| e.content_type.as_str())
-    }
-
-    pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.entries.keys().map(String::as_str)
     }
 
     /// The content of a resource: `None` when unknown, `Some(Err)` when loading failed.
@@ -166,58 +162,76 @@ impl Resources {
         hex(&h.finalize())
     }
 
-    /// Paths of known resources referenced in `text` (HTML or CSS), decoded.
-    pub fn referenced_in(&self, text: &str) -> BTreeSet<String> {
-        static REF: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"/(?:assets/(?:global|name)|images/name|files/name)/[^\s"'()<>?#\\]+"#)
+    /// Paths of the known resources that `text` (HTML or CSS) names.
+    pub fn referenced_in(&self, text: &str) -> BTreeSet<&str> {
+        static START: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new("/(?:assets/(?:global|name)|images/name|files/name)/")
                 .expect("reference pattern")
         });
-        REF.find_iter(text)
-            .map(|m| decode_path(&html_unescape(m.as_str())))
-            .filter(|p| self.contains(p))
+        START
+            .find_iter(text)
+            .filter_map(|m| {
+                let rest = &text[m.start()..text.floor_char_boundary(m.start() + MAX_NAME)];
+                // Names can hold blanks and brackets, so the quote before the name ends it, if
+                // there is one.
+                let quoted = ["\"", "'", "&quot;", "&#39;"]
+                    .iter()
+                    .find(|quote| text[..m.start()].ends_with(**quote))
+                    .and_then(|quote| rest.find(quote));
+                let bare = rest.find([' ', '\n', '\t', ',', '"', '\'', '(', ')', '<', '>']);
+                [quoted, bare, Some(rest.len())]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|end| {
+                        let name = html_unescape(&rest[..end]);
+                        self.find(&name)
+                            .or_else(|| self.find(name.split(['?', '#']).next()?))
+                    })
+            })
             .collect()
     }
 
     /// The resources for the PDF service: every path in `seed` plus everything the final
-    /// HTML and the stylesheets among them reference, as `{url path: base64}` (each also
-    /// under its percent-encoded spelling when that differs).
+    /// HTML and the stylesheets among them reference, by their stored path, and what could not
+    /// be loaded. `None` when they need more than `max_bytes` in the request.
     pub async fn for_pdf_service(
         &self,
         html: &str,
-        seed: impl IntoIterator<Item = String>,
-    ) -> (BTreeMap<String, String>, Vec<String>) {
-        use base64::Engine as _;
-        let mut queue: Vec<String> = seed.into_iter().filter(|p| self.contains(p)).collect();
+        seed: &BTreeSet<String>,
+        max_bytes: usize,
+    ) -> Option<(BTreeMap<String, Bytes>, Vec<String>)> {
+        let mut queue: Vec<&str> = seed.iter().filter_map(|p| self.find(p)).collect();
         queue.extend(self.referenced_in(html));
         queue.extend(
-            self.paths()
-                .filter(|p| p.starts_with("/assets/global/"))
-                .map(str::to_string),
+            self.entries
+                .keys()
+                .map(String::as_str)
+                .filter(|p| p.starts_with("/assets/global/")),
         );
-        let mut done: BTreeSet<String> = BTreeSet::new();
+        let mut done = BTreeSet::new();
         let mut out = BTreeMap::new();
         let mut failures = Vec::new();
+        let mut bytes = 0;
         while let Some(path) = queue.pop() {
-            if !done.insert(path.clone()) {
+            if !done.insert(path) {
                 continue;
             }
-            match self.get(&path).await {
+            match self.get(path).await {
                 Some(Ok(data)) => {
-                    if self.content_type(&path) == Some("text/css") {
+                    bytes += path.len() + data.len().div_ceil(3) * 4;
+                    if bytes > max_bytes {
+                        return None;
+                    }
+                    if self.content_type(path) == Some("text/css") {
                         queue.extend(self.referenced_in(&String::from_utf8_lossy(&data)));
                     }
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
-                    let encoded = encode_path(&path);
-                    if encoded != path {
-                        out.insert(encoded, b64.clone());
-                    }
-                    out.insert(path, b64);
+                    out.insert(path.to_string(), data);
                 }
                 Some(Err(e)) => failures.push(format!("{path}: {e}")),
                 None => {}
             }
         }
-        (out, failures)
+        Some((out, failures))
     }
 }
 
@@ -241,7 +255,6 @@ mod tests {
     #[test]
     fn global_assets_are_embedded() {
         let r = Resources::new();
-        assert!(r.contains("/assets/global/base.css"));
         assert_eq!(r.content_type("/assets/global/base.css"), Some("text/css"));
     }
 
@@ -256,10 +269,64 @@ mod tests {
             found.into_iter().collect::<Vec<_>>(),
             vec!["/assets/name/logo.svg", "/images/name/my shot.png"]
         );
-        assert_eq!(
-            encode_path("/images/name/my shot.png"),
-            "/images/name/my%20shot.png"
-        );
+    }
+
+    #[test]
+    fn names_with_special_characters_are_found() {
+        for name in [
+            "my shot.png",
+            "scan (1).png",
+            "scan(1.png",
+            "it's \"quoted\".png",
+            "zażółć gęślą.png",
+            "100% sure.png",
+            "50%20off.png",
+            "a,b;c.png",
+        ] {
+            let mut r = Resources::new();
+            let path = format!("/images/name/{name}");
+            r.add_bytes(&path, Bytes::from_static(b"x"), "1");
+            let encoded = format!("/images/name/{}", urlencoding::encode(name));
+            assert_eq!(r.find(&path), Some(path.as_str()));
+            assert_eq!(r.find(&encoded), Some(path.as_str()));
+            let as_it_is = name.replace('&', "&amp;").replace('"', "&quot;");
+            for text in [
+                format!("<img src=\"/images/name/{as_it_is}\">"),
+                format!("<img src=\"{encoded}\" alt=\"\">"),
+                format!("<div style=\"background: url({encoded})\">"),
+                format!("<div style=\"background: url(&quot;{encoded}&quot;)\">"),
+                format!("@page {{ background: url('{encoded}') }}"),
+                format!("<img srcset=\"{encoded} 2x, /images/name/other.png\">"),
+                format!("<a href=\"{encoded}?x=1#y\">"),
+            ] {
+                assert_eq!(
+                    r.referenced_in(&text).into_iter().collect::<Vec<_>>(),
+                    vec![path.as_str()],
+                    "{text}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_pdf_service_gets_each_picture_once_and_not_too_many() {
+        let mut r = Resources::new();
+        r.add_bytes("/images/name/my shot.png", Bytes::from(vec![0; 900]), "1");
+        r.add_bytes("/images/name/other.png", Bytes::from(vec![0; 900]), "2");
+        let html = "<img src=\"/images/name/my%20shot.png\">";
+        let seed = BTreeSet::from(["/images/name/my shot.png".to_string()]);
+        let base = r.for_pdf_service("", &BTreeSet::new(), usize::MAX).await;
+        let base: usize = base
+            .unwrap()
+            .0
+            .iter()
+            .map(|(p, d)| p.len() + d.len().div_ceil(3) * 4)
+            .sum();
+        let (sent, _) = r.for_pdf_service(html, &seed, base + 1300).await.unwrap();
+        let shots: Vec<_> = sent.keys().filter(|p| p.contains("shot")).collect();
+        assert_eq!(shots, ["/images/name/my shot.png"]);
+        let both = format!("{html}<img src=\"/images/name/other.png\">");
+        assert!(r.for_pdf_service(&both, &seed, base + 1300).await.is_none());
     }
 
     #[tokio::test]
@@ -282,8 +349,13 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(r.get("/files/name/b.txt").await.is_none());
         let (map, failures) = r
-            .for_pdf_service("<a href=\"/files/name/a.txt\">", Vec::new())
-            .await;
+            .for_pdf_service(
+                "<a href=\"/files/name/a.txt\">",
+                &BTreeSet::new(),
+                usize::MAX,
+            )
+            .await
+            .unwrap();
         assert!(failures.is_empty());
         assert!(map.contains_key("/files/name/a.txt"));
         assert!(map.contains_key("/assets/global/base.css"));

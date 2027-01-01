@@ -342,7 +342,7 @@ async function saveEditedImage(blob: Blob) {
     fd.append('file', new File([blob], `${base}-edited.png`, { type: 'image/png' }));
     const res = await api<UploadedFile>('POST', props.uploadUrl, fd);
     if (!editor.value) throw new Error('The text with the image is no longer open.');
-    const n = editor.value.replaceAll(`(${t.orig}`, `(${res.resource}`);
+    const n = editor.value.replaceAll(t.orig, res.resource);
     if (!n) editor.value.insertText(`\n![${base}](${res.resource})\n`);
     imageOpen.value = false;
     toast.success('Image saved');

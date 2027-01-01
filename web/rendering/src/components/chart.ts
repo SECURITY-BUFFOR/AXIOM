@@ -80,7 +80,10 @@ function drawChart(config: Record<string, unknown>, width: number, height: numbe
   try {
     chart = new Chart(canvas, cfg as never) as unknown as { draw(): void; destroy(): void };
     chart.draw();
-    return canvas.toDataURL('image/png');
+    const image = canvas.toDataURL('image/png');
+    // The browser makes no picture of a canvas that is larger than it can handle.
+    if (image === 'data:,') throw new Error(`the chart is too large (${width} x ${height})`);
+    return image;
   } finally {
     chart?.destroy();
     holder.remove();

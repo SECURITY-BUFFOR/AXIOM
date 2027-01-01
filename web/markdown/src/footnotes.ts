@@ -6,7 +6,7 @@
 // Preview mode: each call becomes a superscript number and the footnotes are listed at the end.
 import type { MarkdownIt } from 'markdown-it';
 import type { Env, Options, Renderer, StateBlock, StateCore, StateInline, Token } from './md-types';
-import { conversion, INLINE_FOOTNOTE, type ConversionState } from './shared';
+import { conversion, INLINE_FOOTNOTE, perText, type ConversionState } from './shared';
 
 const DEF_OPEN = 'axiom_footnote_def_open';
 const DEF_CLOSE = 'axiom_footnote_def_close';
@@ -62,13 +62,26 @@ function footnoteDefinition(state: StateBlock, startLine: number, endLine: numbe
   return true;
 }
 
+/** For each `[^` the end of its label: the next bracket or blank. */
+const labelEnds = perText((src) => {
+  const ends = new Map<number, number>();
+  let open: number[] = [];
+  for (const m of src.matchAll(/\[\^|[\]\s]/g)) {
+    if (m[0] === '[^') open.push(m.index);
+    else {
+      for (const start of open) ends.set(start, m.index);
+      open = [];
+    }
+  }
+  return ends;
+});
+
 /** Inline rule for `[^label]` calls of defined footnotes. */
 function footnoteCall(state: StateInline, silent: boolean): boolean {
   const { src, posMax: max } = state;
   const start = state.pos;
   if (src.charCodeAt(start) !== OPEN_BRACKET || src.charCodeAt(start + 1) !== CARET) return false;
-  let pos = start + 2;
-  while (pos < max && src[pos] !== ']' && !/\s/.test(src[pos])) pos++;
+  const pos = labelEnds(state).get(start) ?? max;
   if (pos === start + 2 || pos >= max || src[pos] !== ']') return false;
   const label = src.slice(start + 2, pos);
   if (!conversion(state.env).footnoteLabels.has(label)) return false;
@@ -125,12 +138,14 @@ function isCall(token: Token | undefined): boolean {
 }
 
 /** Footnote text: a lone paragraph is rendered without its `<p>`. */
-function renderBlocks(blocks: Token[], options: Options, env: Env, self: Renderer, unwrap: boolean): string {
-  if (unwrap && blocks.length === 3 && blocks[0].type === 'paragraph_open' && blocks[1].type === 'inline') {
+function renderBlocks(blocks: Token[], options: Options, env: Env, self: Renderer): string {
+  if (blocks.length === 3 && blocks[0].type === 'paragraph_open' && blocks[1].type === 'inline') {
     return self.renderInline(blocks[1].children ?? [], options, env);
   }
-  // Line breaks between block tags would show up as line breaks in the footnote area.
-  return self.render(blocks, options, env).trim().replace(/>\n+</g, '><');
+  // Line breaks between block tags would show up as line breaks in the footnote area. Those in
+  // code belong to the text.
+  const parts = self.render(blocks, options, env).trim().split(/(?=<pre)|(?<=<\/pre>)/);
+  return parts.map((part) => (part.startsWith('<pre') ? part : part.replace(/(?<=^|>)\n+(?=<|$)/g, ''))).join('');
 }
 
 /** Renders footnote text; soft line breaks inside it come out as spaces. */
@@ -154,7 +169,7 @@ function renderCall(tokens: Token[], idx: number, options: Options, env: Env, se
     if (label === null) body = asFootnoteText(state, () => self.renderInline(token.children ?? [], options, env));
     else if (!state.expanding.has(label)) {
       state.expanding.add(label);
-      body = asFootnoteText(state, () => renderBlocks(state.footnoteDefs.get(label) ?? [], options, env, self, true));
+      body = asFootnoteText(state, () => renderBlocks(state.footnoteDefs.get(label) ?? [], options, env, self));
       state.expanding.delete(label);
     }
     return `${separator ? '<span class="footnote-call-separator"></span>' : ''}<footnote>${body}</footnote>`;
@@ -177,7 +192,7 @@ function renderList(_tokens: Token[], _idx: number, options: Options, env: Env, 
   for (let i = 0; i < state.previewNotes.length; i++) {
     const note = state.previewNotes[i];
     const body = asFootnoteText(state, () =>
-      note.inline ? self.renderInline(note.inline, options, env) : renderBlocks(note.blocks ?? [], options, env, self, true),
+      note.inline ? self.renderInline(note.inline, options, env) : renderBlocks(note.blocks ?? [], options, env, self),
     );
     items.push(`<li>${body}</li>`);
   }

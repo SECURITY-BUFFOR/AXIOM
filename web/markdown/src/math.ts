@@ -2,7 +2,7 @@
 import katex from 'katex';
 import type { MarkdownIt } from 'markdown-it';
 import type { StateBlock, StateInline, Token } from 'markdown-it';
-import { attrsHtml, conversion, escapeHtml, vPre, type ConversionState } from './shared';
+import { attrsHtml, closingMark, conversion, escapeHtml, vPre, type ConversionState } from './shared';
 
 const DOLLAR = 0x24;
 const BACKSLASH = 0x5c;
@@ -28,6 +28,14 @@ export function displayMathHtml(tex: string, state: ConversionState, token: Toke
   return `<div${attrsHtml(token, 'math-display')}${vPre(state)}>${renderTex(tex, true)}</div>\n`;
 }
 
+const nextDoubleDollar = closingMark('$', (src, at) => src.charCodeAt(at + 1) === DOLLAR);
+
+/** The next `$` that can end a formula: no space before it, no digit after it. */
+const nextClosingDollar = closingMark('$', (src, at) => {
+  const before = src.charCodeAt(at - 1);
+  return before !== BACKSLASH && !isSpace(before) && !isDigit(src.charCodeAt(at + 1));
+});
+
 function mathInline(state: StateInline, silent: boolean): boolean {
   const { src, posMax: max } = state;
   const start = state.pos;
@@ -35,7 +43,7 @@ function mathInline(state: StateInline, silent: boolean): boolean {
 
   // `$$…$$` inside a paragraph: display style, kept inline.
   if (src.charCodeAt(start + 1) === DOLLAR) {
-    const close = src.indexOf('$$', start + 2);
+    const close = nextDoubleDollar(state, start + 2);
     if (close < 0 || close + 2 > max || !src.slice(start + 2, close).trim()) return false;
     if (!silent) {
       const token = state.push('axiom_math_inline', '', 0);
@@ -46,23 +54,17 @@ function mathInline(state: StateInline, silent: boolean): boolean {
     return true;
   }
 
-  // `$…$`: no space after the opening, none before the closing, no digit after the closing.
+  // `$…$`: no space after the opening either.
   if (start + 1 >= max || isSpace(src.charCodeAt(start + 1))) return false;
-  let search = start + 1;
-  for (;;) {
-    const close = src.indexOf('$', search);
-    if (close < 0 || close >= max) return false;
-    search = close + 1;
-    const before = src.charCodeAt(close - 1);
-    if (before === BACKSLASH || isSpace(before) || isDigit(src.charCodeAt(close + 1))) continue;
-    if (!silent) {
-      const token = state.push('axiom_math_inline', '', 0);
-      token.content = src.slice(start + 1, close);
-      token.meta = { display: false };
-    }
-    state.pos = close + 1;
-    return true;
+  const close = nextClosingDollar(state, start + 1);
+  if (close < 0 || close >= max) return false;
+  if (!silent) {
+    const token = state.push('axiom_math_inline', '', 0);
+    token.content = src.slice(start + 1, close);
+    token.meta = { display: false };
   }
+  state.pos = close + 1;
+  return true;
 }
 
 function lineText(state: StateBlock, line: number): string {

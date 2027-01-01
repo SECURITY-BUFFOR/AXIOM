@@ -23,6 +23,8 @@ if [[ ! -s plugins/demoplugin/backend/plugin.wasm ]]; then
   sh plugins/demoplugin/build.sh
 fi
 docker build -q -t axiom-pdf:test -f pdf-sidecar/Dockerfile . >/dev/null
+docker run --rm --name "$name-pdf-tests" --network none --read-only --tmpfs /tmp --cap-drop ALL --init \
+  -v "$PWD/pdf-sidecar/test_server.py:/app/test_server.py:ro" axiom-pdf:test python -m unittest test_server
 
 docker run -d --name "$name-db" -e POSTGRES_PASSWORD=test -p 127.0.0.1::5432 \
   --tmpfs /var/lib/postgresql/data postgres:16-alpine -c fsync=off -c max_connections=400 >/dev/null

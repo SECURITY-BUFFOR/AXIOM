@@ -1,10 +1,7 @@
 // Shared types and small helpers used by the individual dialect extensions.
-import type { Env, Token } from 'markdown-it';
+import type { Env, StateInline, Token } from 'markdown-it';
 
 export type MarkdownMode = 'render' | 'preview';
-
-/** Rewrites a URL found in the text (preview mode); `kind` tells where it came from. */
-export type UrlResolver = (url: string, kind: 'image' | 'link') => string;
 
 /** A footnote as collected while converting one text. */
 export interface FootnoteBody {
@@ -17,7 +14,6 @@ export interface FootnoteBody {
 /** Per-conversion state, kept in markdown-it's `env` object. */
 export interface ConversionState {
   mode: MarkdownMode;
-  resolveUrl?: UrlResolver;
   /** Labels of footnote definitions seen by the block parser. */
   footnoteLabels: Set<string>;
   /** Footnote definitions by label (first definition wins). */
@@ -33,10 +29,9 @@ export interface ConversionState {
 
 const STATE_KEY = 'axiomMarkdown';
 
-export function newEnv(mode: MarkdownMode, resolveUrl?: UrlResolver): Env {
+export function newEnv(mode: MarkdownMode): Env {
   const state: ConversionState = {
     mode,
-    resolveUrl,
     footnoteLabels: new Set(),
     footnoteDefs: new Map(),
     previewNotes: [],
@@ -103,4 +98,53 @@ export function attrsHtml(token: Pick<Token, 'attrs'> | null, ...classes: (strin
 /** `v-pre` marker for content the report template compiler must not evaluate. */
 export function vPre(state: ConversionState): string {
   return state.mode === 'render' ? ' v-pre' : '';
+}
+
+/** Something worked out once for the text of an inline parser, however often it is asked for. */
+export function perText<T>(work: (src: string) => T): (state: StateInline) => T {
+  const done = new WeakMap<StateInline, { value: T }>();
+  return (state) => {
+    let result = done.get(state);
+    if (!result) done.set(state, (result = { value: work(state.src) }));
+    return result.value;
+  };
+}
+
+/** Where the code spans end that begin with a run of backticks, by the position of the run. */
+const codeSpanEnds = perText((src) => {
+  const ends = new Map<number, number>();
+  const next = new Map<number, number>(); // the next run by its length
+  for (const run of Array.from(src.matchAll(/`+/g)).reverse()) {
+    const length = run[0].length;
+    const close = next.get(length);
+    if (close !== undefined) ends.set(run.index, close + length);
+    next.set(length, run.index);
+  }
+  return ends;
+});
+
+/**
+ * A search for the next closing mark (`closes` says whether one begins at a position) outside of
+ * code spans, or -1. It remembers what it found: a text can have any number of opening marks
+ * without a closing one, and each of them would search the rest of the text again.
+ */
+export function closingMark(mark: string, closes: (src: string, at: number) => boolean): (state: StateInline, from: number) => number {
+  const candidates = new RegExp(`\\${mark}|\`+`, 'g');
+  const search = (state: StateInline, from: number): number => {
+    candidates.lastIndex = from;
+    for (let m = candidates.exec(state.src); m; m = candidates.exec(state.src)) {
+      if (m[0] === mark && closes(state.src, m.index)) return m.index;
+      if (m[0] !== mark) candidates.lastIndex = codeSpanEnds(state).get(m.index) ?? candidates.lastIndex;
+    }
+    return -1;
+  };
+  const last = new WeakMap<StateInline, { from: number; found: number }>();
+  return (state, from) => {
+    let result = last.get(state);
+    if (!result || from < result.from || (result.found >= 0 && from > result.found)) {
+      result = { from, found: search(state, from) };
+      last.set(state, result);
+    }
+    return result.found;
+  };
 }

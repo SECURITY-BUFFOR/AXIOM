@@ -1,5 +1,5 @@
-import { markdownToHtml, type MarkdownOptions } from '../src/index';
+import { markdownToHtml } from '../src/index';
 
 export const render = (text: string) => markdownToHtml(text, { mode: 'render' });
-export const preview = (text: string, extra: Partial<MarkdownOptions> = {}) => markdownToHtml(text, { mode: 'preview', ...extra });
+export const preview = (text: string) => markdownToHtml(text, { mode: 'preview' });
 export const both = (text: string) => [render(text), preview(text)];

@@ -211,6 +211,7 @@ describe('template language', () => {
     assert.equal(e.length, 1);
     assert.equal(e[0].message, 'Template error');
     assert.match(e[0].details, /deeper/);
+    assert.deepEqual(e[0].location, { type: 'design', path: 'report_template' });
 
     const r2 = await render(browser, { template: `<p>{{ notDefinedAnywhere }}</p>`, data: DATA });
     assert.deepEqual(errors(r2), []);
@@ -350,6 +351,107 @@ describe('markdown', () => {
     }
   });
 
+  test('blocks in a paragraph are still there when the HTML is parsed again', async () => {
+    const note = ['Claim[^1] goes on.', '', '[^1]: First.', '', '    Second.', '', '    ```', '    a = 1', '    b = 2', '    ```', '', '    * item'].join('\n');
+    const r = await renderLive(
+      `<markdown :text="report.note" />
+<p id="scope">Scope: <markdown inline text="all **hosts**" /> only.</p>
+<p id="two">See <b><markdown :text="report.two" /></b> and <markdown inline text="three" />.</p>
+<table><tr><td><p id="cell">Cell <markdown inline text="text" /></p></td></tr></table>`,
+      { data: { report: { note, two: 'One\n\nTwo' } } },
+    );
+    try {
+      assert.deepEqual(r.messages, []);
+      // This is what the layout engine of the PDF does.
+      const read = await dom(
+        r,
+        (html) => {
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const footnote = doc.querySelector('footnote');
+          const words = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+          return {
+            footnote: words(footnote),
+            code: footnote.querySelector('pre')?.textContent,
+            around: words(footnote.closest('.markdown > p')),
+            ids: ['scope', 'two', 'cell'].map((id) => words(doc.getElementById(id))),
+            paragraphs: doc.querySelectorAll('p').length,
+            live: document.querySelectorAll('p').length,
+            shown: document.querySelector('footnote pre').getClientRects().length,
+          };
+        },
+        r.html,
+      );
+      assert.equal(read.footnote, 'First.Second.a = 1 b = 2item');
+      assert.equal(read.code, 'a = 1\nb = 2');
+      assert.match(read.around, /^Claim.* goes on\.$/);
+      assert.deepEqual(read.ids, ['Scope: all hosts only.', 'See One Two and three.', 'Cell text']);
+      assert.equal(read.paragraphs, read.live);
+      assert.equal(read.shown, 1, 'the page itself, which Chromium can print, still shows the blocks');
+    } finally {
+      await r.context.close();
+    }
+  });
+
+  test('an expression that fails: the text is shown as it is and the message names the finding', async () => {
+    const data = {
+      report: { summary: 'Ours: {{ self.__init__ }}{{ nothing.here }}', list: ['fine', 'Use List<String> there'] },
+      finding_groups: [
+        {
+          label: '',
+          findings: [
+            { id: 'f-1', title: 'Fine', order: 1, description: 'In `{{config.items()}}` it is code' },
+            { id: 'f-2', title: 'Injection', order: 2, description: 'First.\n\nShows {{config.items()}} to **all**.\n\nLast.' },
+            { id: 'f-3', title: 'Parts', order: 3, steps: [{ text: 'a' }, { text: '{{ a.b.c }}' }], hint: '{{ q.r.s }}' },
+          ],
+        },
+      ],
+    };
+    const r = await render(browser, {
+      template: `<section v-for="f in findings" :key="f.id"><markdown :text="f.description" /><markdown v-for="s in f.steps" :text="s.text" /></section>
+<markdown :text="report.summary" /><markdown :text="report.list[1]" /><markdown :text="'Hint: ' + findings[2].hint" />
+<markdown text="{{ x.y.z }}" /><p>end</p>`,
+      data,
+    });
+    assert.match(r.html, /<p>First\.<\/p>\s*<p>Shows \{\{config\.items\(\)\}\} to <strong>all<\/strong>\.<\/p>\s*<p>Last\.<\/p>/);
+    assert.match(r.html, /Ours: \{\{ self\.__init__ \}\}/);
+    assert.match(r.html, /<p>end<\/p>/);
+    const e = errors(r);
+    assert.deepEqual(
+      e.map((m) => [m.message, m.location]),
+      [
+        ['Template expression in a text failed', { type: 'finding', id: 'f-2', name: 'Injection', path: 'description' }],
+        ['Template expression in a text failed', { type: 'finding', id: 'f-3', name: 'Parts', path: 'steps[1].text' }],
+        ['Template expression in a text failed', { type: 'report', path: 'summary' }],
+        ['Markdown compilation error', { type: 'report', path: 'list[1]' }],
+        ['Template expression in a text failed', { type: 'finding', id: 'f-3', name: 'Parts', path: 'hint' }],
+        ['Template expression in a text failed', { type: 'design', path: 'report_template' }],
+      ],
+    );
+    assert.match(e[0].details, /\{\{config\.items\(\)\}\}/);
+    assert.match(e[0].details, /backticks/);
+    assert.match(e[3].details, /List<String>/);
+    const undefinedName = warnings(r).find((m) => m.message.includes('"config"'));
+    assert.deepEqual(undefinedName?.location, { type: 'finding', id: 'f-2', name: 'Injection', path: 'description' });
+  });
+
+  test('a note is named by its title, and a failing component inside a text by its text', async () => {
+    const r = await render(browser, {
+      template: `<markdown v-for="(part, index) in data.document.parts" :key="index" :text="part.text" />`,
+      data: {
+        document: { parts: [{ title: 'Ideas', text: 'ok' }, { title: 'Payloads', text: 'See <comma-and-join><template #a>{{ a.b.c }}</template></comma-and-join>' }, { title: 'Tags', text: 'The <b :title="a.b.c">word</b>' }] },
+      },
+    });
+    assert.match(errors(r)[1].details, /In the text: The <b :title/);
+    assert.deepEqual(
+      errors(r).map((m) => m.location),
+      [
+        { type: 'note', name: 'Payloads', path: 'text' },
+        { type: 'note', name: 'Tags', path: 'text' },
+      ],
+    );
+    assert.ok(r.html.includes('{{ a.b.c }}'));
+  });
+
   test('invalid template syntax inside markdown: error, raw HTML shown', async () => {
     const r = await render(browser, { template: `<markdown text="Value {{ report.( }}" />`, data: DATA });
     const e = errors(r);
@@ -439,6 +541,33 @@ describe('components', () => {
       assert.deepEqual(toc, { tag: 'DIV', cls: 'contents', items: ['Intro'], heading: true });
       // Without attributes no wrapper is added.
       assert.equal(await dom(r, () => document.getElementById('figs').parentElement.tagName), 'BODY');
+    } finally {
+      await r.context.close();
+    }
+  });
+
+  test('a heading that is an appendix itself counts as the base styles count it', async () => {
+    const r = await renderLive(`<table-of-contents v-slot="items"><p id="n">{{ items.map(i => i.number).join(' ') }}</p></table-of-contents>
+<h1 class="in-toc numbered">One</h1>
+<h1 id="own" class="in-toc numbered appendix">Two</h1>
+<div class="appendix"><h1 class="in-toc numbered">Tools</h1></div>
+<ref to="own" />`);
+    try {
+      assert.equal(await dom(r, () => document.getElementById('n').textContent), '1 2 A');
+      assert.equal(await dom(r, () => document.querySelector('a.ref').className), 'ref ref-heading ref-heading-level1');
+    } finally {
+      await r.context.close();
+    }
+  });
+
+  test('a reference to a larger element prints its heading or the id, not all of its text', async () => {
+    const long = 'Many words of a finding. '.repeat(20);
+    const r = await renderLive(`<section id="finding"><div><h2>SQL injection</h2></div><p>${long}</p></section><div id="block">${long}</div>
+<p id="refs"><ref to="finding" /><ref to="block" /></p>`);
+    try {
+      const refs = await dom(r, () => Array.from(document.querySelectorAll('#refs a'), (a) => a.textContent));
+      assert.deepEqual(refs, ['SQL injection', 'block']);
+      assert.equal(warnings(r).length, 2);
     } finally {
       await r.context.close();
     }
@@ -551,6 +680,20 @@ describe('components', () => {
     } finally {
       await r.context.close();
     }
+  });
+
+  test('a chart that is too large is named with its size', async () => {
+    const r = await render(browser, {
+      template: `<chart :chart-width="8000" :chart-height="6000" :config="{ type: 'bar', data: { labels: ['a'], datasets: [{ data: [1] }] } }" />`,
+      data: DATA,
+    });
+    assert.ok(!r.html.includes('data:,'));
+    const w = warnings(r);
+    assert.deepEqual(
+      w.map((m) => m.message),
+      ['Chart could not be rendered'],
+    );
+    assert.match(w[0].details, /8000 x 6000/);
   });
 
   test('mermaid: inline SVG with SVG text labels, no foreignObject, for many diagram types', async () => {

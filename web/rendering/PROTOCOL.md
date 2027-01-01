@@ -117,9 +117,13 @@ Message = { level: 'error'|'warning'|'info'|'debug', message: string, details: s
   Charts and QR codes are PNG data URLs in `<img>`; Mermaid diagrams are inline SVG.
 * `meta` is ready for the sidecar's `html_meta` (`axiom-filename` or any `*-filename`, `title`,
   `author`, `subject`, `keywords`).
-* `location.path` is `report_template` for errors in the template (with `type: "design"`, 1-based
-  `line` and `column`) and `markdown` for errors in compiled markdown text. The host may add `id`
-  and `name`.
+* `location` says where the cause is:
+  * `{type: "design", path: "report_template"}` for the template, with 1-based `line` and `column`
+    for compile errors. The host adds `id` and `name`.
+  * `{type: "finding", id, name, path}` for a markdown text of a finding (`path` like
+    `steps[1].text`), `{type: "report", path}` for one of the report (the host turns it into the
+    section of the field), `{type: "note", name, path}` for a note.
+  * `null` when the report as a whole is concerned, for example for a timeout.
 
 ## 4. Messages produced by the runtime
 
@@ -127,6 +131,7 @@ Message = { level: 'error'|'warning'|'info'|'debug', message: string, details: s
 |---|---|---|
 | error | Template compilation error | the template does not compile (details: compiler message + code frame) |
 | error | Markdown compilation error | markdown text does not compile as a template fragment; the HTML is shown without evaluation |
+| error | Template expression in a text failed | an exception in an expression of a markdown text; the text is shown without evaluation |
 | error | Template error | an exception while rendering (details: error, Vue info, component trace) |
 | error | Script error / Unhandled error in an asynchronous operation | uncaught errors in the page (for example from a `<script>` in the template) |
 | error | Rendering timed out | time limit reached |
@@ -136,6 +141,9 @@ Message = { level: 'error'|'warning'|'info'|'debug', message: string, details: s
 | warning | Invalid reference | `<ref>` target missing, or not a heading/figure/table and no body |
 | warning | Chart could not be rendered / Mermaid diagram could not be rendered / QR code could not be rendered / Math could not be rendered | component errors |
 | warning | Image could not be loaded | an `<img>` failed to load; details: its `src` as written |
+
+The runtime keeps the first 500 errors and the first 500 other messages, and adds an info message
+"Further messages were omitted" with the number of the others.
 
 The runtime does not see other failed requests (stylesheet imports, fonts). The host should add a
 warning for every request it answered with 404 or failed **except image requests made by `<img>`**
@@ -149,6 +157,10 @@ warning for every request it answered with 404 or failed **except image requests
   in a template expression, hung renderer), close the page; if that does not respond within a few
   seconds, kill the browser process and start a new one. Report the error
   "Rendering timed out" yourself.
+* The same limit holds for everything the host evaluates in the page after the render: a script of
+  the report can still run then.
+* Dialogs (`Page.javascriptDialogOpening` for `alert`, `confirm`, `prompt`): the page stands still
+  until the host answers with `Page.handleJavaScriptDialog`. Refuse them and add a warning.
 * Page crash (`Inspector.targetCrashed`) or a CDP error while evaluating: error message
   "Report rendering failed" with the reason; recycle the browser.
 * `render` called twice in one page: the promise rejects ("already started"); this is a host bug.

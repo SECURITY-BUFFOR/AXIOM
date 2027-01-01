@@ -378,3 +378,98 @@ async fn render_errors_reach_check_and_generate() {
     assert!(errors(&prev).is_empty(), "{prev}");
     assert_eq!(prev["filename"], "draft.pdf");
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL, Chromium and the built render bundle"]
+async fn a_text_that_fails_names_its_finding_or_section() {
+    let Some(ctx) = context().await else { return };
+    if !renderer_available(&ctx) {
+        return;
+    }
+    let mut c = admin(&ctx).await;
+    let (s, design) = c
+        .post(
+            "/api/v1/projecttypes/",
+            json!({
+                "name": format!("Texts {}", axiom_crypto::hash::random_hex(3)),
+                "scope": "global",
+                "report_sections": [{"id": "intro", "label": "Introduction", "fields": [
+                    {"id": "title", "type": "string", "label": "Title"},
+                    {"id": "summary", "type": "markdown", "label": "Summary"},
+                ]}],
+                "finding_fields": [
+                    {"id": "title", "type": "string", "label": "Title"},
+                    {"id": "description", "type": "markdown", "label": "Description"},
+                ],
+                "finding_ordering": [],
+                "report_template": "<markdown :text=\"report.summary\" /><markdown v-for=\"f in findings\" :text=\"f.description\" />",
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{design}");
+    let (_, project) = c
+        .post(
+            "/api/v1/pentestprojects/",
+            json!({"name": "Payloads", "project_type": design["id"]}),
+        )
+        .await;
+    let base = format!(
+        "/api/v1/pentestprojects/{}",
+        project["id"].as_str().unwrap()
+    );
+    let (s, finding) = c
+        .post(
+            &format!("{base}/findings/"),
+            json!({"data": {
+                "title": "Template injection",
+                "description": "Before the payload.\n\nThe form shows {{config.items()}} to everybody.",
+            }}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{finding}");
+    let (s, section) = c
+        .patch(
+            &format!("{base}/sections/intro/"),
+            json!({"data": {"summary": "We used List<String> here."}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{section}");
+
+    let (_, check) = c.get(&format!("{base}/check/")).await;
+    let place_of = |message: &str| {
+        errors(&check)
+            .iter()
+            .find(|m| m["message"] == message)
+            .map(|m| m["location"].clone())
+            .unwrap_or_else(|| panic!("{message}: {check}"))
+    };
+    assert_eq!(
+        place_of("Template expression in a text failed"),
+        json!({"type": "finding", "id": finding["id"], "name": "Template injection", "path": "description"})
+    );
+    assert_eq!(
+        place_of("Markdown compilation error"),
+        json!({"type": "section", "id": "intro", "name": "Introduction", "path": "summary"})
+    );
+    assert!(
+        errors(&check)
+            .iter()
+            .all(|m| m["location"]["type"] != "design"),
+        "{check}"
+    );
+    let (_, preview) = c.post(&format!("{base}/preview/"), json!({})).await;
+    assert!(
+        errors(&preview)
+            .iter()
+            .any(|m| m["location"]["id"] == "intro" && m["location"]["type"] == "section"),
+        "{preview}"
+    );
+
+    // The rest of the text is there.
+    let (_, html) = c.post(&format!("{base}/md2html/"), json!({})).await;
+    let description = html["findings"][0]["data"]["description"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{html}"));
+    assert!(description.contains("Before the payload."), "{html}");
+    assert!(description.contains("{{config.items()}}"), "{html}");
+}

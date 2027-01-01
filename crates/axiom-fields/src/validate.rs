@@ -116,6 +116,43 @@ impl DesignFields {
     }
 }
 
+/// Fields of the report and of a finding that AXIOM sets itself. A design field with such an id
+/// never appears in a report.
+const OWN_REPORT_IDS: [&str; 5] = ["id", "created", "language", "tags", "findings"];
+const OWN_FINDING_IDS: [&str; 4] = ["id", "created", "order", "data"];
+
+impl DesignFields {
+    /// Refuses ids of fields that AXIOM uses itself. Those that `before` has already may stay,
+    /// so that designs from older versions can still be changed.
+    pub fn check_new_ids(&self, before: Option<&DesignFields>) -> Result<(), DefinitionErrors> {
+        let mut errors = Vec::new();
+        let mut check = |id: &str, path: String, own: &[&str], known: bool| {
+            if own.contains(&id) && !known {
+                let message =
+                    format!("the id \"{id}\" is used by AXIOM itself, please choose another one");
+                errors.push(DefinitionError::new(path, message));
+            }
+        };
+        for (i, s) in self.report_sections.iter().enumerate() {
+            for (j, f) in s.fields.iter().enumerate() {
+                let known = before.is_some_and(|b| b.report_fields().any(|o| o.id == f.id));
+                let path = format!("report_sections[{i}].fields[{j}].id");
+                check(&f.id, path, &OWN_REPORT_IDS, known);
+            }
+        }
+        for (i, f) in self.finding_fields.iter().enumerate() {
+            let known = before.is_some_and(|b| b.finding_field(&f.id).is_some());
+            let path = format!("finding_fields[{i}].id");
+            check(&f.id, path, &OWN_FINDING_IDS, known);
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(DefinitionErrors(errors))
+        }
+    }
+}
+
 /// Reads and validates the definition part of a design JSON object in one step.
 pub fn parse_and_validate(design: &Value) -> Result<DesignFields, DefinitionErrors> {
     let d = DesignFields::from_design_json(design)?;

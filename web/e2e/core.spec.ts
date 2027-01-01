@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login, newProject, username } from './helpers';
+import { api, login, newProject, unique, username } from './helpers';
 
 test('login rejects a wrong password and accepts the right one', async ({ page }) => {
   await page.goto('/login');
@@ -72,4 +72,25 @@ test('notes: nest with the keyboard and by dragging, order survives a reload', a
   await page.waitForTimeout(800);
   await page.reload();
   await expect(page.getByRole('treeitem', { name: 'Beta' })).toHaveAttribute('aria-level', '1');
+});
+
+test('pictures and files written as HTML are found in the preview', async ({ page }) => {
+  await login(page);
+  const pid = await newProject(page, unique('Pictures'));
+  const base = `/api/v1/pentestprojects/${pid}`;
+  const csrf = (await page.context().cookies()).find((c) => c.name === 'csrftoken')?.value || '';
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const file = { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
+  const res = await page.request.post(`${base}/images/`, { headers: { 'X-CSRFToken': csrf }, multipart: { file } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  const { name } = await res.json();
+  const text = `![markdown](/images/name/${name})\n\n<img alt="html" src="/images/name/${name}"> <a href="/files/name/scan.txt">scan</a>`;
+  const note = await api(page, 'POST', `${base}/notes/`, { title: 'Pictures', text });
+  await page.goto(`/projects/${pid}/notes/${note.id}`);
+  const preview = page.locator('.markdown-preview');
+  for (const alt of ['markdown', 'html']) {
+    const width = preview.getByAltText(alt, { exact: true }).evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth));
+    await expect(width, alt).resolves.toBe(1);
+  }
+  await expect(preview.getByText('scan')).toHaveAttribute('href', `${base}/files/name/scan.txt`);
 });

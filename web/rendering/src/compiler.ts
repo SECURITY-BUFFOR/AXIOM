@@ -22,7 +22,6 @@ import {
   type ElementNode,
   type NodeTransform,
   type ParentNode,
-  type RootNode,
   type TemplateChildNode,
 } from '@vue/compiler-dom';
 import * as VueRuntime from 'vue';
@@ -36,7 +35,7 @@ const COMPONENT_TAG = 1;
 const TEXT = 2;
 
 /** Global components of the runtime (kebab-case names). */
-export const COMPONENT_NAMES = new Set([
+const COMPONENT_NAMES = new Set([
   'markdown',
   'pagebreak',
   'table-of-contents',
@@ -223,7 +222,6 @@ export interface CompileProblem {
 export interface CompileResult {
   render: CompiledRender | null;
   errors: CompileProblem[];
-  warnings: CompileProblem[];
 }
 
 function problem(err: CompilerError | SyntaxError, source: string): CompileProblem {
@@ -240,7 +238,6 @@ function problem(err: CompilerError | SyntaxError, source: string): CompileProbl
 /** Compiles a template (or a markdown fragment) to a render function. */
 export function compileTemplate(source: string): CompileResult {
   const errors: CompileProblem[] = [];
-  const warnings: CompileProblem[] = [];
   let code: string;
   try {
     const result = baseCompile(source, {
@@ -254,24 +251,25 @@ export function compileTemplate(source: string): CompileResult {
       directiveTransforms: { ...DOMDirectiveTransforms },
       transformHoist: null,
       onError: (err) => errors.push(problem(err, source)),
-      onWarn: (warn) => warnings.push(problem(warn, source)),
+      // HTML nesting hints such as <tr> directly in <table>: the browser builds the DOM as written.
+      onWarn: () => {},
     } as Parameters<typeof baseCompile>[1]);
     code = result.code;
   } catch (err) {
     errors.push(problem(err as CompilerError, source));
-    return { render: null, errors, warnings };
+    return { render: null, errors };
   }
   if (errors.length) {
     const position = (p: CompileProblem) => (p.line ?? Number.MAX_SAFE_INTEGER) * 1e6 + (p.column ?? 0);
     errors.sort((a, b) => position(a) - position(b));
-    return { render: null, errors, warnings };
+    return { render: null, errors };
   }
   try {
     const render = new Function('Vue', code)(VueRuntime) as CompiledRender;
-    return { render, errors, warnings };
+    return { render, errors };
   } catch (err) {
     errors.push({ message: `Invalid template code: ${(err as Error).message}`, frame: null });
-    return { render: null, errors, warnings };
+    return { render: null, errors };
   }
 }
 
@@ -286,5 +284,3 @@ export function compileFragment(source: string): CompileResult {
   }
   return result;
 }
-
-export type { RootNode };

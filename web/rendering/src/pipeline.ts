@@ -5,12 +5,13 @@ import { createApp, defineComponent, nextTick, type ComponentInternalInstance, t
 import { compileTemplate } from './compiler';
 import { ChartComponent } from './components/chart';
 import { ListOfFigures, ListOfTables, TableOfContents, updateLists } from './components/lists';
-import { Markdown } from './components/markdown';
+import { Markdown, textAround } from './components/markdown';
 import { MermaidDiagram } from './components/mermaid';
 import { reportInvalidRefs, Ref, updateRefs } from './components/ref';
 import { CommaAndJoin, MathLatex, Pagebreak, QrCode } from './components/simple';
 import { startJob, type JobState } from './context';
 import { errorText, type RenderMessage } from './messages';
+import { placeOf, TEMPLATE_PLACE } from './places';
 import { buildScope, scopeContext } from './scope';
 import { settle } from './tasks';
 
@@ -146,10 +147,42 @@ function addKatexStyles(): void {
   document.head.insertBefore(style, reportStyles ?? document.head.firstChild);
 }
 
+// A start tag of these elements ends an open paragraph when HTML is parsed.
+const BLOCKS =
+  'address, article, aside, blockquote, center, dd, details, dialog, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, ' +
+  'h1, h2, h3, h4, h5, h6, header, hgroup, hr, li, main, menu, nav, ol, p, pre, search, section, summary, table, ul';
+// Inside these it does not reach the paragraph around them.
+const BARRIERS = 'button, caption, marquee, object, table, td, template, th';
+
+/**
+ * The document is parsed again to make the PDF. In a paragraph that holds blocks, for example a
+ * footnote with two paragraphs, the first block would end the paragraph and leave the footnote
+ * empty. An `<object>` that is not visible itself keeps them together.
+ */
+function keepBlocksInParagraphs(): HTMLObjectElement[] {
+  const objects: HTMLObjectElement[] = [];
+  for (const block of Array.from(document.body.querySelectorAll(BLOCKS))) {
+    const holder = block.parentElement?.closest(`p, ${BARRIERS}`);
+    if (!holder?.matches('p')) continue;
+    let child: Element = block;
+    while (child.parentElement && child.parentElement !== holder) child = child.parentElement;
+    const object = document.createElement('object');
+    object.style.display = 'contents';
+    child.replaceWith(object);
+    object.append(child);
+    objects.push(object);
+  }
+  return objects;
+}
+
 function serialise(): string {
   for (const script of Array.from(document.querySelectorAll('script'))) script.remove();
   document.body.removeAttribute('data-v-app');
-  return `<!DOCTYPE html>\n${document.documentElement.outerHTML}`;
+  const objects = keepBlocksInParagraphs();
+  const html = `<!DOCTYPE html>\n${document.documentElement.outerHTML}`;
+  // Chromium prints this page itself, and it does not show what was moved into an <object>.
+  for (const object of objects) object.replaceWith(...object.childNodes);
+  return html;
 }
 
 function finish(state: JobState, status: RenderStatus, timings: Record<string, number>, started: number): RenderResult {
@@ -191,13 +224,10 @@ export async function render(job: RenderJob): Promise<RenderResult> {
 
   state.scope = buildScope(job.data);
   const compiled = compileTemplate(typeof job.template === 'string' ? job.template : '');
-  // Compiler warnings (HTML nesting hints such as <tr> directly in <table>) are not reported: the
-  // browser builds the DOM as written and the paged-media engine re-parses the serialised HTML.
   if (!compiled.render) {
     for (const e of compiled.errors) {
       log.error('Template compilation error', [e.message, e.frame].filter(Boolean).join('\n\n'), {
-        type: 'design',
-        path: 'report_template',
+        ...TEMPLATE_PLACE,
         line: e.line,
         column: e.column,
       });
@@ -217,13 +247,14 @@ export async function render(job: RenderJob): Promise<RenderResult> {
     },
   });
   const app = createApp(Root);
-  app.config.warnHandler = (msg: string, _instance: ComponentPublicInstance | null, trace: string) => {
+  app.config.warnHandler = (msg: string, instance: ComponentPublicInstance | null, trace: string) => {
     if (SUPPRESSED_WARNINGS.some((s) => msg.includes(s))) return;
-    log.warning(msg, trace.trim() || null);
+    const text = textAround(instance?.$ ?? null);
+    log.warning(msg, trace.trim() || null, text === null ? null : placeOf(text));
   };
   app.config.errorHandler = (err: unknown, instance: ComponentPublicInstance | null, info: string) => {
     const trace = componentTrace(instance?.$ ?? null);
-    log.error('Template error', [`${errorText(err)} (${info})`, trace].filter(Boolean).join('\n'));
+    log.error('Template error', [`${errorText(err)} (${info})`, trace].filter(Boolean).join('\n'), TEMPLATE_PLACE);
   };
   app.component('markdown', Markdown);
   app.component('pagebreak', Pagebreak);
@@ -240,7 +271,7 @@ export async function render(job: RenderJob): Promise<RenderResult> {
   try {
     app.mount(document.body);
   } catch (err) {
-    log.error('Template error', errorText(err));
+    log.error('Template error', errorText(err), TEMPLATE_PLACE);
     return finish(state, 'failed', timings, started);
   }
   await nextTick();

@@ -91,7 +91,7 @@ export function parseAttrBlock(text: string, start = 0): { attrs: AttrList; end:
 
 /** Finds an attribute block that ends the text (trailing spaces allowed). */
 export function trailingAttrBlock(text: string): { attrs: AttrList; start: number } | null {
-  const trimmed = text.replace(/\s+$/, '');
+  const trimmed = text.trimEnd();
   if (!trimmed.endsWith('}')) return null;
   for (let at = trimmed.lastIndexOf('{'); at >= 0; at = at > 0 ? trimmed.lastIndexOf('{', at - 1) : -1) {
     const parsed = parseAttrBlock(trimmed, at);
@@ -152,7 +152,7 @@ function takeTrailingAttrs(inline: Token): AttrList | null {
   const startsLine = lastIdx === 0 || children[lastIdx - 1].type === 'softbreak';
   if (before ? !/\s$/.test(before) : !startsLine) return null;
 
-  const kept = before.replace(/\s+$/, '');
+  const kept = before.trimEnd();
   if (kept) {
     const copy = Object.assign(Object.create(Object.getPrototypeOf(last)), last) as Token;
     copy.content = kept;
@@ -162,7 +162,7 @@ function takeTrailingAttrs(inline: Token): AttrList | null {
     if (children.length && children[children.length - 1].type === 'softbreak') children.pop();
   }
   const inSource = trailingAttrBlock(inline.content);
-  if (inSource) inline.content = inline.content.slice(0, inSource.start).replace(/\s+$/, '');
+  if (inSource) inline.content = inline.content.slice(0, inSource.start).trimEnd();
   return found.attrs;
 }
 

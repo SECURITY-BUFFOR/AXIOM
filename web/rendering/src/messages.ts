@@ -21,22 +21,28 @@ export interface RenderMessage {
   location: MessageLocation | null;
 }
 
+/** This many errors and as many other messages are kept; a script in a text can make any number. */
 const MAX_MESSAGES = 500;
+const MAX_DETAILS = 10_000;
 
 export class MessageLog {
   readonly list: RenderMessage[] = [];
   private readonly seen = new Set<string>();
+  private errors = 0;
   private dropped = 0;
 
   add(level: MessageLevel, message: string, details?: string | null, location?: MessageLocation | null): void {
-    const entry: RenderMessage = { level, message, details: details ?? null, location: location ?? null };
-    const key = JSON.stringify([level, message, entry.details, entry.location]);
-    if (this.seen.has(key)) return;
-    this.seen.add(key);
-    if (this.list.length >= MAX_MESSAGES && level !== 'error') {
+    const kept = level === 'error' ? this.errors : this.list.length - this.errors;
+    if (kept >= MAX_MESSAGES) {
       this.dropped++;
       return;
     }
+    const text = details && details.length > MAX_DETAILS ? `${details.slice(0, MAX_DETAILS)}…` : details;
+    const entry: RenderMessage = { level, message, details: text ?? null, location: location ?? null };
+    const key = JSON.stringify([level, message, entry.details, entry.location]);
+    if (this.seen.has(key)) return;
+    this.seen.add(key);
+    if (level === 'error') this.errors++;
     this.list.push(entry);
   }
 
@@ -46,10 +52,6 @@ export class MessageLog {
 
   warning(message: string, details?: string | null, location?: MessageLocation | null): void {
     this.add('warning', message, details, location);
-  }
-
-  debug(message: string, details?: string | null): void {
-    this.add('debug', message, details);
   }
 
   /** Messages in the order they were added, plus a note when the list was cut. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findTodoMarkers, parseAttrBlock, projectUrlResolver, TODO_PATTERN } from '../src/index';
+import { parseAttrBlock } from '../src/attributes';
+import { TODO_PATTERN } from '../src/index';
 import { both, preview, render } from './helpers';
 
 describe('1. attributes', () => {
@@ -67,6 +68,15 @@ describe('2. footnotes', () => {
     expect(html).toBe('<p>X<footnote><p>First.</p><p>Second.</p></footnote></p>\n<p>After</p>\n');
   });
 
+  it('keeps the lines of code in a footnote', () => {
+    const json = ['{"a": "b",', '"c": "d"}', '', '"e"'].join('\n');
+    const code = (text: string) => /<pre[\s\S]*<\/pre>/.exec(text)?.[0];
+    const block = '```json\n' + json + '\n```';
+    const src = 'A[^a]\n\n[^a]: See\n\n' + block.replace(/^(?=.)/gm, '    ');
+    expect(code(render(src))).toBe(code(render(block)));
+    expect(code(preview(src))).toBe(code(preview(block)));
+  });
+
   it('emits soft line breaks inside footnote text as spaces', () => {
     const src = 'A[^a] b^[one\ntwo]\nnext line\n\n[^a]: first\n    second';
     expect(render(src)).toBe('<p>A<footnote>first second</footnote> b<footnote>one two</footnote>\nnext line</p>\n');
@@ -88,6 +98,32 @@ describe('2. footnotes', () => {
 
   it('survives a footnote that cites itself', () => {
     expect(render('A[^x]\n\n[^x]: again[^x]')).toBe('<p>A<footnote>again<footnote></footnote></footnote></p>\n');
+  });
+});
+
+describe('links to pictures and files of a project', () => {
+  it('names may have blanks, brackets and quotes, written as they are or encoded', () => {
+    const src = (text: string) => /(?:src|href)="([^"]*)"/.exec(render(text))?.[1];
+    for (const [name, encoded] of [
+      ['My shot.png', 'My%20shot.png'],
+      ['scan (1) final.png', 'scan%20(1)%20final.png'],
+      ["client's logo 100%.png", "client's%20logo%20100%25.png"],
+      ['zażółć 2.png', 'za%C5%BC%C3%B3%C5%82%C4%87%202.png'],
+    ]) {
+      expect(src(`![x](/images/name/${name})`)).toBe(`/images/name/${encoded}`);
+      expect(src(`[x](/files/name/${name})`)).toBe(`/files/name/${encoded}`);
+      expect(src(`![x](/images/name/${encoded})`)).toBe(`/images/name/${encoded}`);
+    }
+    expect(render('A ![x](/images/name/My shot.png "Title") and ![y](/images/name/b.png) end')).toBe(
+      '<p>A <img src="/images/name/My%20shot.png" alt="x" title="Title"> and <img src="/images/name/b.png" alt="y"> end</p>\n',
+    );
+  });
+
+  it('other addresses still end at the first blank', () => {
+    expect(render('[x](/other/my shot.png)')).toBe('<p>[x](/other/my shot.png)</p>\n');
+    expect(render('[a](/files/name/README "b.txt") and [c](/files/name/READ ME) and [d](/files/name/e.txt)')).toBe(
+      '<p><a href="/files/name/README" title="b.txt">a</a> and [c](/files/name/READ ME) and <a href="/files/name/e.txt">d</a></p>\n',
+    );
   });
 });
 
@@ -162,6 +198,13 @@ describe('6. math', () => {
     expect(render('a $b $ c')).toBe('<p>a $b $ c</p>\n');
     expect(render('a $x$1 b')).toBe('<p>a $x$1 b</p>\n');
     expect(render('escaped \\$x$')).toBe('<p>escaped $x$</p>\n');
+  });
+
+  it('does not end a formula in a code span', () => {
+    expect(render('call $(id) and `$x`')).toBe('<p>call $(id) and <code v-pre>$x</code></p>\n');
+    expect(render('pid $$ and ``$$ ` $$`` end')).toBe('<p>pid $$ and <code v-pre>$$ ` $$</code> end</p>\n');
+    expect(render('$a ` b$')).toMatch(/^<p><span class="math-inline"/);
+    expect(render('$a$ and `b$`')).toMatch(/^<p><span class="math-inline".*and <code v-pre>b\$<\/code><\/p>/);
   });
 
   it('renders $$ blocks and ```math fences as display math', () => {
@@ -250,9 +293,16 @@ describe('10. to-do markers', () => {
     expect(render('todo Todo today')).toBe('<p>todo Todo today</p>\n');
   });
 
+  it('does not match inside of words', () => {
+    const words = 'AUTODOWNLOAD AUTO-DOMAIN MASTODON TODOS TODO_list zażółćTODO TODO1';
+    expect(render(words)).toBe(`<p>${words}</p>\n`);
+    expect(render('(TODO) TODO: TO-DO.')).toBe(
+      '<p>(<span class="todo">TODO</span>) <span class="todo">TODO</span>: <span class="todo">TO-DO</span>.</p>\n',
+    );
+  });
+
   it('exports the pattern for editor highlighting', () => {
     expect('x TODO y To-Do'.match(TODO_PATTERN)).toEqual(['TODO', 'To-Do']);
-    expect(findTodoMarkers('a ToDo')).toEqual([{ from: 2, to: 6 }]);
   });
 });
 
@@ -304,19 +354,26 @@ describe('render-mode safety', () => {
   });
 });
 
-describe('preview URLs', () => {
-  it('resolves project images and files through the resolver', () => {
-    const resolveUrl = projectUrlResolver('/api/v1/pentestprojects/p1/');
-    expect(preview('![a](/images/name/a.png) [f](/files/name/f.pdf) [w](https://x.org)', { resolveUrl })).toBe(
-      '<p><img src="/api/v1/pentestprojects/p1/images/name/a.png" alt="a"> <a href="/api/v1/pentestprojects/p1/files/name/f.pdf">f</a> <a href="https://x.org">w</a></p>\n',
-    );
-  });
-
-  it('render mode keeps URLs as written', () => {
-    expect(markdownToHtmlRender('![a](/images/name/a.png)')).toContain('src="/images/name/a.png"');
-  });
+describe('long texts', () => {
+  const texts: [string, string][] = [
+    ['opened expressions', '{{a '],
+    ['opened expressions and a closed one', '{{a {b} '],
+    ['dollar signs', '$a '],
+    ['doubled dollar signs', '$$a '],
+    ['dollar signs in front of digits', '$a$1 '],
+    ['opened footnotes', '[^'],
+    ['opened inline footnotes', '^[a '],
+    ['blanks', '          '],
+    ['blanks and braces', '{a   '],
+    ['attribute blocks with an open quote', '{a="b '],
+    ['links to files without an end', '[x](/files/name/a b'],
+    ['backticks', '`$a '],
+    ['runs of backticks', '$a$ `` $b ``` '],
+  ];
+  it.each(texts)('with many %s are converted quickly', (_name, part) => {
+    const text = `x ${part.repeat(300_000 / part.length)} x}}$`;
+    const started = performance.now();
+    render(text);
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 120_000);
 });
-
-function markdownToHtmlRender(text: string) {
-  return render(text);
-}

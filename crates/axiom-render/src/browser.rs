@@ -19,6 +19,55 @@ use tokio::process::{Child, Command};
 
 use crate::cdp::Connection;
 
+/// The only variables Chromium gets. The others hold the secrets of the server.
+const ENVIRONMENT: [&str; 11] = [
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "TMPDIR",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_RUNTIME_DIR",
+    "FONTCONFIG_FILE",
+    "FONTCONFIG_PATH",
+];
+
+/// Takes rights from the browser that is about to start, for the case that Chromium's own sandbox
+/// cannot (many containers) and a script in a report breaks out of the page: no TCP connections,
+/// for example to the database, and no look into the environment and memory of other processes,
+/// where the secrets of the server are. Landlock needs no privileges; an older kernel or Docker
+/// without it changes nothing.
+///
+/// Runs between fork and exec, so it makes system calls only.
+fn confine() {
+    #[repr(C)]
+    struct Rules {
+        files: u64,
+        network: u64,
+    }
+    const GET_VERSION: u32 = 1;
+    // Something has to be forbidden to have rules at all, and nothing here makes block devices.
+    const MAKE_BLOCK_DEVICE: u64 = 1 << 11;
+    const BIND_AND_CONNECT_TCP: u64 = 0b11;
+    let rules = Rules {
+        files: MAKE_BLOCK_DEVICE,
+        network: BIND_AND_CONNECT_TCP,
+    };
+    // SAFETY: plain system calls with a valid pointer and its size.
+    unsafe {
+        let none = std::ptr::null::<libc::c_void>();
+        let version = libc::syscall(libc::SYS_landlock_create_ruleset, none, 0usize, GET_VERSION);
+        // Version 4 brought the network; before it the kernel knows only the first field.
+        let size: usize = if version >= 4 { 16 } else { 8 };
+        let fd = libc::syscall(libc::SYS_landlock_create_ruleset, &rules, size, 0u32);
+        if fd >= 0 && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 {
+            libc::syscall(libc::SYS_landlock_restrict_self, fd, 0u32);
+        }
+    }
+}
+
 /// Last lines Chromium wrote to stderr (for launch errors).
 type StderrTail = Arc<Mutex<VecDeque<String>>>;
 
@@ -127,12 +176,18 @@ impl Browser {
 
         let mut cmd = Command::new(executable);
         cmd.args(chromium_args(&user_data_dir, no_sandbox))
+            .env_clear()
+            .envs(
+                ENVIRONMENT
+                    .iter()
+                    .filter_map(|k| Some((*k, std::env::var_os(k)?))),
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .process_group(0);
-        // SAFETY: only async-signal-safe calls (fcntl, dup2) between fork and exec. The pipe
+        // SAFETY: only async-signal-safe calls (fcntl, dup2, …) between fork and exec. The pipe
         // ends are first moved above fd 10 so that placing them on 3 and 4 cannot overwrite
         // one with the other; dup2 clears close-on-exec on the targets.
         unsafe {
@@ -141,6 +196,9 @@ impl Browser {
                 let b = libc::fcntl(out_fd, libc::F_DUPFD_CLOEXEC, 10);
                 if a < 0 || b < 0 || libc::dup2(a, 3) < 0 || libc::dup2(b, 4) < 0 {
                     return Err(std::io::Error::last_os_error());
+                }
+                if no_sandbox {
+                    confine();
                 }
                 Ok(())
             });
