@@ -448,6 +448,12 @@ await check('a change of something unknown does not invent it but loads everythi
   assert.equal(sockets.length, 2);
 });
 
+await check('what is no longer in the order was moved to where we may not see it', async () => {
+  const s = await connected({ notes: { a: { order: 1 }, b: { order: 2 }, c: { order: 3 } } });
+  sockets[0].tell({ type: 'collab.sort', path: 'notes', version: 2, client_id: 'other', sort: [{ id: 'a', order: 2 }, { id: 'c', order: 1 }] });
+  assert.deepEqual(s.state.data, { notes: { a: { order: 2 }, c: { order: 1 } } });
+});
+
 await check('comments follow the entries of a list, and stay with the list when their entry is removed', async () => {
   const s = await connected();
   const comment = (path) => ({ path: `${F}.list.${path}`, text_range: { from: 1, to: 2 }, created: '' });

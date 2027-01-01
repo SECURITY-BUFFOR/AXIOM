@@ -970,6 +970,9 @@ export class CollabSession<T extends object> {
     if (!list) return;
     // Something that we do not know was moved to where we may see it.
     if (items.some((it) => !list[String(it.id)])) return this.resync();
+    // The order names everything that we may see.
+    const named = new Set(items.map((it) => String(it.id)));
+    for (const id of Object.keys(list)) if (!named.has(id)) this.applyDelete(`${path}.${id}`);
     for (const it of items) {
       for (const [k, v] of Object.entries(it)) if (k !== 'id') list[String(it.id)][k] = v;
     }
