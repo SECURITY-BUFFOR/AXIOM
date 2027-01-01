@@ -101,7 +101,7 @@ fn unreachable(base_url: &str, e: &reqwest::Error) -> Message {
 }
 
 /// The size of the largest request the service takes.
-pub async fn max_request(http: &reqwest::Client, base_url: &str) -> Result<usize, Message> {
+pub async fn max_request(http: &reqwest::Client, base_url: &str) -> Result<usize, Box<Message>> {
     let answer = http
         .get(format!("{}/healthz", base_url.trim_end_matches('/')))
         .timeout(Duration::from_secs(10))
@@ -120,7 +120,7 @@ pub async fn render(
     base_url: &str,
     document: Document,
     limit: Duration,
-) -> Result<Response, Message> {
+) -> Result<Response, Box<Message>> {
     let nonsense = |details: String| fault("The PDF service does not work.", base_url, details);
     let limit = limit.max(Duration::from_secs(1));
     // Large documents take a while to write and to read. Other requests go on meanwhile.
@@ -142,16 +142,16 @@ pub async fn render(
         .await
         .map_err(|e| unreachable(base_url, &e))?;
     match status {
-        StatusCode::PAYLOAD_TOO_LARGE => Err(too_large(max_request(http, base_url).await?)),
-        StatusCode::SERVICE_UNAVAILABLE => Err(message::busy()),
+        StatusCode::PAYLOAD_TOO_LARGE => Err(too_large(max_request(http, base_url).await?).into()),
+        StatusCode::SERVICE_UNAVAILABLE => Err(message::busy().into()),
         _ if !status.is_success() => {
             let text = message::shorten(&String::from_utf8_lossy(&body));
-            Err(nonsense(format!("{status}: {text}")))
+            Err(nonsense(format!("{status}: {text}")).into())
         }
         _ => tokio::task::spawn_blocking(move || read_answer(&body))
             .await
             .map_err(|e| nonsense(e.to_string()))?
-            .map_err(nonsense),
+            .map_err(|e| nonsense(e).into()),
     }
 }
 

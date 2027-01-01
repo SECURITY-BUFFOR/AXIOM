@@ -354,7 +354,7 @@ impl RenderHost {
         match &self.config.sidecar_url {
             Some(url) => match self.lay_out(url, html, &resources, options, &mut out).await {
                 Ok(pdf) => out.pdf = pdf,
-                Err(message) => out.messages.push(message),
+                Err(message) => out.messages.push(*message),
             },
             None => {
                 out.messages.push(Message::warning(
@@ -378,7 +378,7 @@ impl RenderHost {
         resources: &Resources,
         options: &PdfOptions,
         out: &mut PdfResult,
-    ) -> Result<Option<Vec<u8>>, Message> {
+    ) -> Result<Option<Vec<u8>>, Box<Message>> {
         let t = Instant::now();
         let max_request = sidecar::max_request(&self.http, url).await?;
         let room = max_request.saturating_sub(html.html.len());
