@@ -565,3 +565,28 @@ async fn a_damaged_project_does_not_stop_the_search() {
         .collect();
     assert!(ids.contains(&&json!(whole)), "{found}");
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_copy_that_fails_leaves_nothing_behind() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut admin = admin_mode(&ctx).await;
+    let damaged = new_project(&mut admin, "Damaged").await;
+    sqlx::query("UPDATE sections SET data = 'x' WHERE project_id = $1")
+        .bind(id_of(&damaged))
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let copy = format!("/api/v1/pentestprojects/{damaged}/copy/");
+    let (s, answer) = admin.post(&copy, json!({})).await;
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR, "{answer}");
+    let (_, all) = admin.get("/api/v1/pentestprojects/").await;
+    assert_eq!(all["results"].as_array().unwrap().len(), 1, "{all}");
+    let designs: i64 = sqlx::query_scalar("SELECT count(*) FROM designs WHERE scope = 'project'")
+        .fetch_one(&ctx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(designs, 1);
+}

@@ -674,13 +674,17 @@ impl ProjectService {
             source: "created".into(),
         };
         let p = Self::insert_with_design(ctx, state, &design, "snapshot").await?;
-        ReportingService::init_sections(ctx, &p, &design.fields()).await?;
-        crate::notes::NoteService::create_default_notes(ctx, caller, &p, &design).await?;
-        axiom_db::designs::increment_usage(&ctx.db.pool, design.id()).await?;
-        if let Some(g) = groups {
-            axiom_db::projects::set_groups(&ctx.db.pool, p.id(), &g).await?;
-        }
-        Self::apply_members(ctx, caller, &p, &members).await?;
+        let filled = async {
+            ReportingService::init_sections(ctx, &p, &design.fields()).await?;
+            crate::notes::NoteService::create_default_notes(ctx, caller, &p, &design).await?;
+            axiom_db::designs::increment_usage(&ctx.db.pool, design.id()).await?;
+            if let Some(g) = groups {
+                axiom_db::projects::set_groups(&ctx.db.pool, p.id(), &g).await?;
+            }
+            Self::apply_members(ctx, caller, &p, &members).await
+        };
+        let filled = filled.await;
+        Self::or_remove(ctx, &p, filled).await?;
         Self::record(ctx, caller, &p, HistoryKind::Created).await;
         events::emit(
             ctx,
@@ -716,8 +720,24 @@ impl ProjectService {
         let row = axiom_db::projects::insert(&mut *tx, id, &write(&state, &name, extra.as_deref()))
             .await?;
         tx.commit().await.map_err(axiom_db::DbError::from)?;
-        DesignService::copy_assets(ctx, design.id(), copy.id()).await?;
-        Project::from_row(row, &ctx.cipher)
+        let p = Project::from_row(row, &ctx.cipher)?;
+        let copied = DesignService::copy_assets(ctx, design.id(), copy.id()).await;
+        Self::or_remove(ctx, &p, copied).await?;
+        Ok(p)
+    }
+
+    /// Removes a new project that did not get everything that belongs to it.
+    async fn or_remove(
+        ctx: &AppContext,
+        p: &Project,
+        done: Result<(), ApiError>,
+    ) -> Result<(), ApiError> {
+        if done.is_err()
+            && let Err(e) = Self::remove(ctx, p).await
+        {
+            tracing::warn!("incomplete project {} stays: {}", p.id(), e.message());
+        }
+        done
     }
 
     async fn save(
@@ -974,27 +994,8 @@ impl ProjectService {
         state.copy_of_id = Some(src.id());
         state.source = "copied".into();
         let p = Self::insert_with_design(ctx, state, &design, &design.row.source).await?;
-        ReportingService::copy_content(ctx, &src, &p).await?;
-        crate::notes::NoteService::copy_notebook(ctx, src.id(), p.id()).await?;
-        files::copy_all(ctx, Owner::project(src.id()), Owner::project(p.id())).await?;
-        let direct: Vec<(Uuid, Vec<String>)> =
-            axiom_db::projects::members(&ctx.db.pool, &[src.id()])
-                .await?
-                .into_iter()
-                .map(|m| (m.user_id, m.roles))
-                .collect();
-        let mut members = direct;
-        if !members.iter().any(|(u, _)| *u == caller.id()) && !caller.is_project_admin() {
-            members.push((caller.id(), default_roles()));
-        }
-        let groups: Vec<(Uuid, Vec<String>)> =
-            axiom_db::projects::groups(&ctx.db.pool, &[src.id()])
-                .await?
-                .into_iter()
-                .map(|g| (g.group_id, g.roles))
-                .collect();
-        axiom_db::projects::set_groups(&ctx.db.pool, p.id(), &groups).await?;
-        Self::apply_members(ctx, caller, &p, &members).await?;
+        let copied = Self::copy_everything(ctx, caller, &src, &p).await;
+        Self::or_remove(ctx, &p, copied).await?;
         Self::record(ctx, caller, &p, HistoryKind::Created).await;
         events::emit(
             ctx,
@@ -1013,6 +1014,34 @@ impl ProjectService {
         )
         .await;
         Ok(p)
+    }
+
+    async fn copy_everything(
+        ctx: &AppContext,
+        caller: &Caller,
+        src: &Project,
+        p: &Project,
+    ) -> Result<(), ApiError> {
+        ReportingService::copy_content(ctx, src, p).await?;
+        crate::notes::NoteService::copy_notebook(ctx, src.id(), p.id()).await?;
+        files::copy_all(ctx, Owner::project(src.id()), Owner::project(p.id())).await?;
+        let mut members: Vec<(Uuid, Vec<String>)> =
+            axiom_db::projects::members(&ctx.db.pool, &[src.id()])
+                .await?
+                .into_iter()
+                .map(|m| (m.user_id, m.roles))
+                .collect();
+        if !members.iter().any(|(u, _)| *u == caller.id()) && !caller.is_project_admin() {
+            members.push((caller.id(), default_roles()));
+        }
+        let groups: Vec<(Uuid, Vec<String>)> =
+            axiom_db::projects::groups(&ctx.db.pool, &[src.id()])
+                .await?
+                .into_iter()
+                .map(|g| (g.group_id, g.roles))
+                .collect();
+        axiom_db::projects::set_groups(&ctx.db.pool, p.id(), &groups).await?;
+        Self::apply_members(ctx, caller, p, &members).await
     }
 
     /// Deletes a project with its design copy, content and files; members are notified.
