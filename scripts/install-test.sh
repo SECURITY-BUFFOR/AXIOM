@@ -941,6 +941,15 @@ step "Update"
 [[ -s "$(ls "$work"/three/deploy/backups/*.axiombak)" ]] || fail "the update made no backup"
 request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is lost"
 
+step "Reports are made in containers without extra rights"
+for service in axiom axiom-worker axiom-pdf; do
+  [[ "$(compose three exec -T $service sh -c 'sed -n "s/^CapBnd:\t//p; s/^NoNewPrivs:\t//p" /proc/self/status' < /dev/null | tr '\n' ' ')" == "0000000000000000 1 " ]] \
+    || fail "$service has more rights than it needs"
+done
+# The answer is a file, which the shell cannot hold.
+post $base "/api/v1/pentestprojects/$project/generate/" '{}' > "$work/report.pdf"
+[[ "$(head -c 5 "$work/report.pdf")" == %PDF- ]] || fail "no PDF: $(head -c 500 "$work/report.pdf")"
+
 step "An update that fails says how to go back, and that works"
 settings="$work/three/deploy/app.env"
 # A password with special characters, as the file says to write it.
