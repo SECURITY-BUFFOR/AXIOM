@@ -23,14 +23,17 @@ const AS_IT_IS = 'To show {{ … }} or <…> as it is written, put it in backtic
 
 const reported = new Set<string>();
 
+function excerpt(text: string): string {
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+}
+
 /** Render function for the markdown text, or null (with an error message) when it does not compile. */
 function fragmentRender(text: string, html: string): CompiledRender | null {
   const result = compileFragment(html);
   if (!result.render && !reported.has(html)) {
     reported.add(html);
-    const excerpt = text.length > 200 ? `${text.slice(0, 200)}…` : text;
     for (const e of result.errors) {
-      const details = [e.message, e.frame, `Markdown text: ${excerpt}`, AS_IT_IS].filter(Boolean).join('\n\n');
+      const details = [e.message, e.frame, `Markdown text: ${excerpt(text)}`, AS_IT_IS].filter(Boolean).join('\n\n');
       job().log.error('Markdown compilation error', details, placeOf(text));
     }
   }
@@ -51,7 +54,7 @@ function expressions(text: string): string[] {
 }
 
 function reportFailure(err: unknown, text: string): void {
-  const details = [errorText(err), `In the text: ${expressions(text).join(', ')}`, AS_IT_IS].join('\n\n');
+  const details = [errorText(err), `In the text: ${expressions(text).join(', ') || excerpt(text)}`, AS_IT_IS].join('\n\n');
   job().log.error('Template expression in a text failed', details, placeOf(text));
 }
 

@@ -438,12 +438,16 @@ describe('markdown', () => {
     const r = await render(browser, {
       template: `<markdown v-for="(part, index) in data.document.parts" :key="index" :text="part.text" />`,
       data: {
-        document: { parts: [{ title: 'Ideas', text: 'ok' }, { title: 'Payloads', text: 'See <comma-and-join><template #a>{{ a.b.c }}</template></comma-and-join>' }] },
+        document: { parts: [{ title: 'Ideas', text: 'ok' }, { title: 'Payloads', text: 'See <comma-and-join><template #a>{{ a.b.c }}</template></comma-and-join>' }, { title: 'Tags', text: 'The <b :title="a.b.c">word</b>' }] },
       },
     });
+    assert.match(errors(r)[1].details, /In the text: The <b :title/);
     assert.deepEqual(
       errors(r).map((m) => m.location),
-      [{ type: 'note', name: 'Payloads', path: 'text' }],
+      [
+        { type: 'note', name: 'Payloads', path: 'text' },
+        { type: 'note', name: 'Tags', path: 'text' },
+      ],
     );
     assert.ok(r.html.includes('{{ a.b.c }}'));
   });
