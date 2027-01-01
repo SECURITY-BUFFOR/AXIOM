@@ -1,6 +1,5 @@
 //! Lenient and strict value validation, CVSS syntax and the CWE catalogue (S04).
 
-use axiom_fields::cvss_syntax::{CvssVersion, detect_version, is_valid_vector};
 use axiom_fields::*;
 use serde_json::{Value, json};
 
@@ -222,16 +221,26 @@ fn users_are_checked_against_members_in_strict_mode() {
 }
 
 #[test]
-fn custom_cvss_check_replaces_syntax_check() {
-    let cvss = f(json!({"id": "c", "type": "cvss", "label": "", "cvss_version": "CVSS:3.1"}));
-    let never = |_: &str| false;
-    let checker = ValueChecker::strict().with_cvss(&never);
-    let v = json!("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H");
-    assert_eq!(
-        checker.check_value(&cvss, &v, "c")[0].kind,
-        IssueKind::InvalidCvss
+fn a_vector_is_valid_when_it_gets_a_score() {
+    let field = |version: Value| {
+        f(json!({"id": "c", "type": "cvss", "label": "", "cvss_version": version}))
+    };
+    let (any, only_31) = (field(json!(null)), field(json!("CVSS:3.1")));
+    let v31 = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H";
+    let checker = ValueChecker::strict();
+    for none in ["", " ", "n/a", "N/A", " n/a "] {
+        assert!(checker.check_value(&only_31, &json!(none), "c").is_empty());
+    }
+    let blank_in_front = json!(format!(" {v31}"));
+    assert!(
+        checker
+            .check_value(&only_31, &blank_in_front, "c")
+            .is_empty()
     );
-    assert!(checker.check_value(&cvss, &json!("n/a"), "c").is_empty());
+    let v2 = json!("(AV:N/AC:L/Au:N/C:P/I:P/A:P)");
+    assert!(checker.check_value(&any, &v2, "c").is_empty());
+    let issues = checker.check_value(&only_31, &v2, "c");
+    assert_eq!(issues[0].kind, IssueKind::CvssVersionMismatch);
 }
 
 #[test]
@@ -329,91 +338,6 @@ fn empty_values() {
 }
 
 #[test]
-fn cvss_vector_syntax() {
-    let cases = [
-        (
-            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
-            Some(CvssVersion::V3_1),
-            true,
-        ),
-        (
-            "CVSS:3.1/C:H/I:H/A:H/AV:N/AC:L/PR:L/UI:N/S:C",
-            Some(CvssVersion::V3_1),
-            true,
-        ),
-        (
-            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/E:F/RL:O/RC:C/CR:H/MAV:L/MS:X",
-            Some(CvssVersion::V3_1),
-            true,
-        ),
-        (
-            "CVSS:3.0/AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:N",
-            Some(CvssVersion::V3_0),
-            true,
-        ),
-        (
-            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H",
-            Some(CvssVersion::V3_1),
-            false,
-        ),
-        (
-            "CVSS:3.1/AV:N/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
-            Some(CvssVersion::V3_1),
-            false,
-        ),
-        (
-            "CVSS:3.1/AV:X/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
-            Some(CvssVersion::V3_1),
-            false,
-        ),
-        (
-            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/",
-            Some(CvssVersion::V3_1),
-            false,
-        ),
-        (
-            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H/XX:1",
-            Some(CvssVersion::V3_1),
-            false,
-        ),
-        (
-            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
-            Some(CvssVersion::V4_0),
-            true,
-        ),
-        (
-            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:A/MSI:S/U:Amber",
-            Some(CvssVersion::V4_0),
-            true,
-        ),
-        (
-            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N",
-            Some(CvssVersion::V4_0),
-            false,
-        ),
-        (
-            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:R/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
-            Some(CvssVersion::V4_0),
-            false,
-        ),
-        ("AV:N/AC:L/Au:N/C:P/I:P/A:P", Some(CvssVersion::V2), true),
-        (
-            "AV:N/AC:L/Au:N/C:P/I:P/A:P/E:POC/RL:OF/RC:C/CDP:LM/TD:H/CR:M/IR:M/AR:ND",
-            Some(CvssVersion::V2),
-            true,
-        ),
-        ("AV:N/AC:L/Au:N/C:P/I:P", None, false),
-        ("CVSS:2.0/AV:N/AC:L/Au:N/C:P/I:P/A:P", None, false),
-        ("n/a", None, false),
-        ("", None, false),
-    ];
-    for (v, version, valid) in cases {
-        assert_eq!(detect_version(v), version, "{v}");
-        assert_eq!(is_valid_vector(v), valid, "{v}");
-    }
-}
-
-#[test]
 fn cwe_catalogue() {
     let (version, date) = cwe::catalogue_version();
     assert_eq!((version, date), ("5.0", "2026-10-28"));
@@ -465,9 +389,6 @@ fn cwe_catalogue() {
     assert!(pillars.contains(&707) && pillars.contains(&284));
     let chain: Vec<u32> = cwe::ancestors(79).iter().map(|e| e.id).collect();
     assert_eq!(chain.last(), Some(&707));
-    assert!(cwe::children(74).any(|e| e.id == 79));
-    assert!(cwe::search("sql command").iter().any(|e| e.id == 89));
-    assert!(cwe::search("  ").is_empty());
     // Ids are sorted and unique; every parent exists.
     let ids: Vec<u32> = cwe::all().iter().map(|e| e.id).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]));

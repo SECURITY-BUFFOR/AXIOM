@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::design::{DesignFields, ReportSection, SortKey, SortOrder};
 use crate::field::{Field, FieldType, Origin};
@@ -314,12 +314,4 @@ pub fn default_design() -> DesignFields {
     };
     d.recompute_origins();
     d
-}
-
-/// The catalogue as JSON: `{"report": [...], "finding": [...]}`.
-pub fn catalogue_json() -> Value {
-    json!({
-        "report": crate::field::fields_to_json(catalogue_fields(Scope::Report)),
-        "finding": crate::field::fields_to_json(catalogue_fields(Scope::Finding)),
-    })
 }

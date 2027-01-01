@@ -107,117 +107,6 @@ fn normalisation_is_idempotent() {
     }
 }
 
-fn design(fields: Value) -> DesignFields {
-    DesignFields::from_design_json(&json!({
-        "report_sections": [{"id": "s", "label": "S", "fields": [{"id": "title", "type": "string", "label": "T"}]}],
-        "finding_fields": fields,
-        "finding_ordering": []
-    }))
-    .unwrap()
-}
-
-#[test]
-fn compatibility_table() {
-    let a = design(json!([
-        {"id": "title", "type": "string", "label": ""},
-        {"id": "sev", "type": "enum", "label": "", "choices": [{"value": "low", "label": ""}, {"value": "high", "label": ""}]},
-        {"id": "num", "type": "number", "label": ""},
-        {"id": "obj", "type": "object", "label": "", "properties": [
-            {"id": "p", "type": "string", "label": ""},
-            {"id": "q", "type": "boolean", "label": ""}
-        ]},
-        {"id": "rows", "type": "list", "label": "", "items": {"id": "", "type": "object", "label": "", "properties": [
-            {"id": "r", "type": "date", "label": ""}
-        ]}},
-        {"id": "only_in_a", "type": "string", "label": ""}
-    ]));
-    type Case = (&'static str, Value, Vec<&'static str>);
-    let cases: Vec<Case> = vec![
-        ("identical", a.to_json()["finding_fields"].clone(), vec![]),
-        (
-            "fields missing in target are fine",
-            json!([{"id": "title", "type": "string", "label": ""}]),
-            vec![],
-        ),
-        (
-            "extra fields in target are fine",
-            json!([
-                {"id": "title", "type": "string", "label": ""},
-                {"id": "new", "type": "number", "label": ""}
-            ]),
-            vec![],
-        ),
-        (
-            "type change",
-            json!([{"id": "num", "type": "string", "label": ""}]),
-            vec!["num"],
-        ),
-        (
-            "enum superset is fine",
-            json!([{"id": "sev", "type": "enum", "label": "", "choices": [
-            {"value": "low", "label": ""}, {"value": "mid", "label": ""}, {"value": "high", "label": ""}]}]),
-            vec![],
-        ),
-        (
-            "enum value missing",
-            json!([{"id": "sev", "type": "enum", "label": "", "choices": [{"value": "low", "label": ""}]}]),
-            vec!["sev"],
-        ),
-        (
-            "object property type change",
-            json!([{"id": "obj", "type": "object", "label": "", "properties": [
-            {"id": "p", "type": "number", "label": ""}]}]),
-            vec!["obj.p"],
-        ),
-        (
-            "list item property type change",
-            json!([{"id": "rows", "type": "list", "label": "", "items": {"id": "", "type": "object", "label": "", "properties": [
-            {"id": "r", "type": "string", "label": ""}]}}]),
-            vec!["rows[].r"],
-        ),
-        (
-            "list item type change",
-            json!([{"id": "rows", "type": "list", "label": "", "items": {"id": "", "type": "string", "label": ""}}]),
-            vec!["rows[]"],
-        ),
-        (
-            "several at once",
-            json!([
-                {"id": "title", "type": "markdown", "label": ""},
-                {"id": "num", "type": "boolean", "label": ""}
-            ]),
-            vec!["title", "num"],
-        ),
-    ];
-    for (name, target_fields, want) in cases {
-        let b = design(target_fields);
-        let got = a.compatibility_with(&b);
-        let paths: Vec<&str> = got.iter().map(|i| i.path.as_str()).collect();
-        assert_eq!(paths, want, "{name}: {got:?}");
-        assert!(
-            got.iter()
-                .all(|i| i.scope == Some(Scope::Finding) && !i.reason.is_empty())
-        );
-    }
-}
-
-#[test]
-fn report_fields_compared_across_sections() {
-    let a = default_design();
-    let mut b = a.clone();
-    // Move the customer field to another section and change its type.
-    let mut customer = b.report_sections[0].fields.remove(1);
-    customer.field_type = FieldType::Markdown;
-    b.report_sections[2].fields.push(customer);
-    let got = a.compatibility_with(&b);
-    assert_eq!(got.len(), 1);
-    assert_eq!(
-        (got[0].scope, got[0].path.as_str()),
-        (Some(Scope::Report), "customer")
-    );
-    assert!(got[0].to_string().contains("report field customer"));
-}
-
 #[test]
 fn path_parsing() {
     let ok = [
@@ -299,8 +188,6 @@ fn path_get_and_set() {
             "{bad}"
         );
     }
-    *get_value_mut(&mut data, "a.b[0].c").unwrap().unwrap() = json!(100);
-    assert_eq!(data["a"]["b"][0]["c"], json!(100));
 }
 
 #[test]

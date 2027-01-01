@@ -12,7 +12,6 @@ use std::fmt;
 use fancy_regex::Regex;
 use serde_json::Value;
 
-use crate::cvss_syntax::{CvssVersion, detect_version, is_valid_vector};
 use crate::cwe;
 use crate::field::{Field, FieldType, join};
 
@@ -52,7 +51,6 @@ impl fmt::Display for ValueIssue {
 }
 
 type UserCheck<'a> = &'a dyn Fn(&str) -> bool;
-type CvssCheck<'a> = &'a dyn Fn(&str) -> bool;
 
 /// Validates values against field definitions.
 #[derive(Clone, Copy)]
@@ -61,7 +59,6 @@ pub struct ValueChecker<'a> {
     /// Dates also when it is not strict.
     dates: bool,
     users: Option<UserCheck<'a>>,
-    cvss: Option<CvssCheck<'a>>,
     patterns: bool,
     schemas: bool,
 }
@@ -81,7 +78,6 @@ impl<'a> ValueChecker<'a> {
             strict: false,
             dates: false,
             users: None,
-            cvss: None,
             patterns: true,
             schemas: true,
         }
@@ -102,7 +98,6 @@ impl<'a> ValueChecker<'a> {
             strict: true,
             dates: true,
             users: None,
-            cvss: None,
             patterns: false,
             schemas: false,
         }
@@ -113,17 +108,6 @@ impl<'a> ValueChecker<'a> {
     pub fn with_users(mut self, is_known_user: &'a dyn Fn(&str) -> bool) -> Self {
         self.users = Some(is_known_user);
         self
-    }
-
-    /// Replaces the built-in CVSS syntax check (for example with a full CVSS implementation).
-    /// The version restriction of `cvss_version` is still checked here.
-    pub fn with_cvss(mut self, is_valid: &'a dyn Fn(&str) -> bool) -> Self {
-        self.cvss = Some(is_valid);
-        self
-    }
-
-    pub fn is_strict(&self) -> bool {
-        self.strict
     }
 
     /// Checks a data object against a list of fields. Missing keys count as `null`; keys
@@ -271,34 +255,23 @@ impl<'a> ValueChecker<'a> {
                 }
             }
             FieldType::Cvss => {
-                if s.is_empty() || s == "n/a" {
-                    return;
-                }
-                let valid = match self.cvss {
-                    Some(check) => check(s),
-                    None => is_valid_vector(s),
+                let version = match axiom_cvss::Vector::parse(s) {
+                    Ok(v) => v.version().as_str(),
+                    Err(axiom_cvss::CvssError::Empty) => return,
+                    Err(_) => {
+                        out.push(issue(
+                            path,
+                            IssueKind::InvalidCvss,
+                            "not a valid CVSS vector (use n/a when no score applies)",
+                        ));
+                        return;
+                    }
                 };
-                if !valid {
-                    out.push(issue(
-                        path,
-                        IssueKind::InvalidCvss,
-                        "not a valid CVSS vector (use n/a when no score applies)",
-                    ));
-                    return;
-                }
-                if let Some(want) = f
-                    .cvss_version
-                    .as_deref()
-                    .and_then(CvssVersion::from_setting)
-                    && detect_version(s) != Some(want)
-                {
+                if let Some(want) = f.cvss_version.as_deref().filter(|w| *w != version) {
                     out.push(issue(
                         path,
                         IssueKind::CvssVersionMismatch,
-                        format!(
-                            "this field expects a {} vector",
-                            want.prefix().unwrap_or("CVSS v2")
-                        ),
+                        format!("this field expects a {want} vector"),
                     ));
                 }
             }

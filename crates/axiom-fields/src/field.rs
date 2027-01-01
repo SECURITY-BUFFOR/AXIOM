@@ -85,11 +85,6 @@ impl FieldType {
                 | FieldType::User
         )
     }
-
-    /// Types that contain other fields.
-    pub fn is_container(self) -> bool {
-        matches!(self, FieldType::Object | FieldType::List)
-    }
 }
 
 impl fmt::Display for FieldType {

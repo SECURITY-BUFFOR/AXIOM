@@ -129,7 +129,8 @@ fn cmp_asc(a: &Key, b: &Key) -> Ordering {
         (_, Key::Missing) => Ordering::Less,
         (Key::Num(x), Key::Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
         (Key::Bool(x), Key::Bool(y)) => x.cmp(y),
-        (Key::Text(x), Key::Text(y)) => x.cmp(y),
+        // As browsers do: characters beyond U+FFFF come before some of those below.
+        (Key::Text(x), Key::Text(y)) => x.encode_utf16().cmp(y.encode_utf16()),
         // Mixed kinds only occur with malformed data: numbers, then booleans, then text.
         (Key::Num(_), _) => Ordering::Less,
         (_, Key::Num(_)) => Ordering::Greater,
@@ -222,8 +223,20 @@ fn value_key(field: &Field, v: &Value, opts: &OrderOptions) -> Key {
                 .and_then(Value::as_str)
                 .map_or(Key::Missing, text_key),
             Value::Null => Key::Missing,
-            other => text_key(&other.to_string()),
+            other => text_key(&plain_text(other)),
         },
+    }
+}
+
+fn named(label: &str) -> bool {
+    !label.is_empty()
+}
+
+/// A value that is no text, as browsers write it: 5.0 is 5.
+fn plain_text(v: &Value) -> String {
+    match v.as_f64() {
+        Some(n) => n.to_string(),
+        None => v.to_string(),
     }
 }
 
@@ -246,16 +259,17 @@ fn group_label(
         .unwrap_or(&Value::Null);
     match field.field_type {
         FieldType::Enum => match v {
-            Value::Object(m) if m.get("label").and_then(Value::as_str).is_some() => {
+            Value::Object(m) if m.get("label").and_then(Value::as_str).is_some_and(named) => {
                 m["label"].as_str().unwrap_or_default().to_string()
             }
+            // A choice without a label has its value as the name.
             _ => enum_value(v)
                 .map(|val| {
                     field
                         .choices
                         .iter()
                         .flatten()
-                        .find(|c| c.value == val)
+                        .find(|c| c.value == val && named(&c.label))
                         .map_or_else(|| val.to_string(), |c| c.label.clone())
                 })
                 .unwrap_or_default(),
@@ -281,7 +295,7 @@ fn group_label(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            other => other.to_string(),
+            other => plain_text(other),
         },
     }
 }

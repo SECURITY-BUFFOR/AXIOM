@@ -7,7 +7,6 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::catalogue::{Scope, catalogue_field, core_fields};
-use crate::cvss_syntax::CvssVersion;
 use crate::design::DesignFields;
 use crate::error::{DefinitionError, DefinitionErrors};
 use crate::field::{Field, FieldType, Origin, join};
@@ -270,7 +269,7 @@ fn check_field(f: &Field, path: &str, entry: Option<&Field>, errors: &mut Vec<De
         },
         FieldType::Cvss => {
             if let Some(v) = &f.cvss_version
-                && CvssVersion::from_setting(v).is_none()
+                && !["CVSS:4.0", "CVSS:3.1", "CVSS:3.0"].contains(&v.as_str())
             {
                 errors.push(err(
                     "cvss_version",

@@ -246,7 +246,8 @@ const V2_REQ: Record<string, number> = { L: 0.5, M: 1, H: 1.51, ND: 1 };
 
 function v2BaseEquation(impact: number, exploitability: number): number {
   const f = impact === 0 ? 0 : 1.176;
-  return round1((0.6 * impact + 0.4 * exploitability - 1.5) * f);
+  // Little impact that is hard to reach would be less than nothing.
+  return Math.max(0, round1((0.6 * impact + 0.4 * exploitability - 1.5) * f));
 }
 
 function scoreV2(m: Metrics): Scores {

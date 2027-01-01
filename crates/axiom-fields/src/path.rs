@@ -134,27 +134,6 @@ pub fn get_value<'a>(data: &'a Value, path: &str) -> Result<Option<&'a Value>, P
     Ok(Some(cur))
 }
 
-/// A mutable reference to the value at `path` inside `data`.
-pub fn get_value_mut<'a>(
-    data: &'a mut Value,
-    path: &str,
-) -> Result<Option<&'a mut Value>, PathError> {
-    let p = FieldPath::parse(path)?;
-    let mut cur = data;
-    for s in &p.0 {
-        let next = match (s, cur) {
-            (PathSegment::Key(k), Value::Object(m)) => m.get_mut(k),
-            (PathSegment::Index(i), Value::Array(a)) => a.get_mut(*i),
-            _ => None,
-        };
-        match next {
-            Some(v) => cur = v,
-            None => return Ok(None),
-        }
-    }
-    Ok(Some(cur))
-}
-
 /// Writes `value` at `path` and returns the previous value.
 ///
 /// Missing object keys and `null` values on the way become empty objects or lists (depending

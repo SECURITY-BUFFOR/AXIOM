@@ -41,6 +41,10 @@
     {
      "value": "mob",
      "label": "Mobile"
+    },
+    {
+     "value": "iot",
+     "label": ""
     }
    ]
   },
@@ -1349,6 +1353,152 @@
      [
       "b",
       "c"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group by a choice without a label",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "kind",
+      "order": "asc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "a",
+     "created": "2026-01-01T00:01:00Z",
+     "data": {
+      "title": "a",
+      "kind": "iot"
+     }
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:01:01Z",
+     "data": {
+      "title": "b"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "iot",
+     [
+      "a"
+     ]
+    ],
+    [
+     "",
+     [
+      "b"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "group by number, whole numbers written in two ways",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": [
+     {
+      "field": "count",
+      "order": "asc"
+     }
+    ]
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "a",
+     "created": "2026-01-01T00:01:00Z",
+     "data": {
+      "title": "a",
+      "count": 5.0
+     }
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:01:01Z",
+     "data": {
+      "title": "b",
+      "count": 5
+     }
+    },
+    {
+     "id": "c",
+     "created": "2026-01-01T00:01:02Z",
+     "data": {
+      "title": "c",
+      "count": 2.5
+     }
+    }
+   ],
+   "expect": [
+    [
+     "2.5",
+     [
+      "c"
+     ]
+    ],
+    [
+     "5",
+     [
+      "a",
+      "b"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "characters beyond the basic plane",
+   "design": {
+    "finding_ordering": [
+     {
+      "field": "title",
+      "order": "asc"
+     }
+    ],
+    "finding_grouping": null
+   },
+   "manual": false,
+   "findings": [
+    {
+     "id": "a",
+     "created": "2026-01-01T00:01:00Z",
+     "data": {
+      "title": "\uff41"
+     }
+    },
+    {
+     "id": "b",
+     "created": "2026-01-01T00:01:01Z",
+     "data": {
+      "title": "\ud83d\ude00"
+     }
+    }
+   ],
+   "expect": [
+    [
+     "",
+     [
+      "b",
+      "a"
      ]
     ]
    ]

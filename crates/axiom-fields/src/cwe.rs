@@ -109,11 +109,6 @@ pub fn lookup_reference(text: &str) -> Option<&'static CweEntry> {
     parse_reference(text).and_then(lookup)
 }
 
-/// Direct children of a weakness in the research view.
-pub fn children(id: u32) -> impl Iterator<Item = &'static CweEntry> {
-    all().iter().filter(move |e| e.parent == Some(id))
-}
-
 /// The chain of parents of a weakness, nearest first.
 pub fn ancestors(id: u32) -> Vec<&'static CweEntry> {
     let mut out = Vec::new();
@@ -127,20 +122,4 @@ pub fn ancestors(id: u32) -> Vec<&'static CweEntry> {
         current = e.parent;
     }
     out
-}
-
-/// Entries whose reference, name or description contains `text` (case-insensitive).
-pub fn search(text: &str) -> Vec<&'static CweEntry> {
-    let needle = text.trim().to_lowercase();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    all()
-        .iter()
-        .filter(|e| {
-            e.reference().to_lowercase().contains(&needle)
-                || e.name.to_lowercase().contains(&needle)
-                || e.description.to_lowercase().contains(&needle)
-        })
-        .collect()
 }

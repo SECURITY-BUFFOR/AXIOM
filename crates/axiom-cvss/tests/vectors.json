@@ -4,7 +4,7 @@
   "CVSS:3.1": 64,
   "CVSS:3.0": 60,
   "CVSS:4.0": 86,
-  "CVSS:2.0": 89
+  "CVSS:2.0": 90
  },
  "vectors": [
   {
@@ -2996,6 +2996,16 @@
    "final": 5.8,
    "level": "medium",
    "source": "nvd-v2-base: CVE-2012-0043"
+  },
+  {
+   "vector": "AV:L/AC:H/Au:M/C:P/I:N/A:N/CR:L",
+   "version": "CVSS:2.0",
+   "base": 0.8,
+   "temporal": null,
+   "environmental": 0.0,
+   "final": 0.0,
+   "level": "info",
+   "source": "calculated: the equations of the CVSS v2.0 guide give -0.2, and its scores begin at 0"
   }
  ],
  "invalid": [

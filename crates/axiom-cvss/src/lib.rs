@@ -119,11 +119,6 @@ impl fmt::Display for Level {
     }
 }
 
-/// Level of a score (see [`Level::for_score`]).
-pub fn rating_for_score(score: Option<f64>) -> Level {
-    Level::for_score(score)
-}
-
 /// Why a string is not a valid CVSS vector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CvssError {
@@ -299,43 +294,9 @@ pub fn vector_is_valid(s: &str) -> bool {
     Vector::parse(s).is_ok()
 }
 
-/// True for a valid CVSS v2 vector (also accepted with surrounding parentheses or a `CVSS2#`
-/// prefix).
-pub fn is_v2_vector(s: &str) -> bool {
-    vector_version(s) == Some(Version::V2)
-}
-
-/// True for a valid CVSS v3.0 or v3.1 vector.
-pub fn is_v3_vector(s: &str) -> bool {
-    matches!(vector_version(s), Some(Version::V3_0 | Version::V3_1))
-}
-
-/// True for a valid CVSS v4.0 vector.
-pub fn is_v4_vector(s: &str) -> bool {
-    vector_version(s) == Some(Version::V4_0)
-}
-
-/// Field validation: `n/a` (or empty) is always accepted; otherwise the value must be a valid
-/// vector and, when `version` (`CVSS:4.0`, `CVSS:3.1`, `CVSS:3.0`) is given, of that version.
-pub fn vector_fits_field(s: &str, version: Option<&str>) -> bool {
-    if is_no_vector(s.trim()) {
-        return true;
-    }
-    match (vector_version(s), version) {
-        (Some(_), None) => true,
-        (Some(v), Some(want)) => v.as_str() == want,
-        (None, _) => false,
-    }
-}
-
 /// The final score of a vector (None for empty, `n/a` or invalid).
 pub fn final_score_of(s: &str) -> Option<f64> {
     assess(s).final_score
-}
-
-/// Level of a vector string (info when there is no score).
-pub fn vector_rating(s: &str) -> Level {
-    assess(s).level
 }
 
 #[cfg(test)]
@@ -344,18 +305,18 @@ mod tests {
 
     #[test]
     fn levels() {
-        assert_eq!(rating_for_score(Some(9.0)), Level::Critical);
-        assert_eq!(rating_for_score(Some(10.0)), Level::Critical);
-        assert_eq!(rating_for_score(Some(8.9)), Level::High);
-        assert_eq!(rating_for_score(Some(7.0)), Level::High);
-        assert_eq!(rating_for_score(Some(6.9)), Level::Medium);
-        assert_eq!(rating_for_score(Some(4.0)), Level::Medium);
-        assert_eq!(rating_for_score(Some(3.9)), Level::Low);
-        assert_eq!(rating_for_score(Some(0.1)), Level::Low);
-        assert_eq!(rating_for_score(Some(0.0)), Level::Info);
-        assert_eq!(rating_for_score(None), Level::Info);
-        assert_eq!(rating_for_score(Some(f64::NAN)), Level::Info);
-        assert_eq!(rating_for_score(Some(9.5)).as_str(), "critical");
+        assert_eq!(Level::for_score(Some(9.0)), Level::Critical);
+        assert_eq!(Level::for_score(Some(10.0)), Level::Critical);
+        assert_eq!(Level::for_score(Some(8.9)), Level::High);
+        assert_eq!(Level::for_score(Some(7.0)), Level::High);
+        assert_eq!(Level::for_score(Some(6.9)), Level::Medium);
+        assert_eq!(Level::for_score(Some(4.0)), Level::Medium);
+        assert_eq!(Level::for_score(Some(3.9)), Level::Low);
+        assert_eq!(Level::for_score(Some(0.1)), Level::Low);
+        assert_eq!(Level::for_score(Some(0.0)), Level::Info);
+        assert_eq!(Level::for_score(None), Level::Info);
+        assert_eq!(Level::for_score(Some(f64::NAN)), Level::Info);
+        assert_eq!(Level::for_score(Some(9.5)).as_str(), "critical");
         let numbers: Vec<u8> = Level::ALL.iter().map(|l| l.number()).collect();
         assert_eq!(numbers, [5, 4, 3, 2, 1]);
         assert_eq!(Level::parse("medium"), Some(Level::Medium));
@@ -370,22 +331,20 @@ mod tests {
             assert_eq!(r.level, Level::Info);
             assert_eq!(r.level_number, 1);
             assert!(!vector_is_valid(s));
-            assert!(vector_fits_field(s, Some("CVSS:3.1")));
         }
     }
 
     #[test]
     fn version_checks() {
         let v31 = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H";
-        assert!(vector_fits_field(v31, Some("CVSS:3.1")));
-        assert!(!vector_fits_field(v31, Some("CVSS:4.0")));
-        assert!(vector_fits_field(v31, None));
-        assert!(!vector_fits_field("CVSS:3.1/AV:N", None));
-        assert!(is_v2_vector("AV:N/AC:L/Au:N/C:P/I:P/A:P"));
-        assert!(is_v2_vector("(AV:N/AC:L/Au:N/C:P/I:P/A:P)"));
-        assert!(is_v2_vector("CVSS2#AV:N/AC:L/Au:N/C:P/I:P/A:P"));
-        assert!(!is_v2_vector(v31));
-        assert!(is_v3_vector(v31));
+        assert_eq!(vector_version(v31), Some(Version::V3_1));
+        for v2 in [
+            "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+            "(AV:N/AC:L/Au:N/C:P/I:P/A:P)",
+            "CVSS2#AV:N/AC:L/Au:N/C:P/I:P/A:P",
+        ] {
+            assert_eq!(vector_version(v2), Some(Version::V2), "{v2}");
+        }
         assert_eq!(final_score_of(v31), Some(9.9));
         assert_eq!(final_score_of("garbage"), None);
     }

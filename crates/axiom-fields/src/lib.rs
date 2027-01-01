@@ -8,14 +8,11 @@
 //! * [`DesignFields::validate`], [`validate_field_list`]: checks of definitions.
 //! * [`normalize`]: data with exactly the defined keys.
 //! * [`ValueChecker`]: lenient (saving) and strict (publishing) value checks.
-//! * [`compare_fields`], [`DesignFields::compatibility_with`]: moving data between definitions.
 //! * [`path`]: field paths (`a.b[3].c`).
 //! * [`cwe`]: the bundled MITRE CWE catalogue.
 //! * [`finding_order`]: order and grouping of findings (S07).
 
 pub mod catalogue;
-pub mod compat;
-pub mod cvss_syntax;
 pub mod cwe;
 pub mod design;
 pub mod error;
@@ -28,12 +25,11 @@ pub mod validate;
 pub mod values;
 
 pub use catalogue::{Scope, default_design, recompute_origins};
-pub use compat::{Incompatibility, compare_fields};
 pub use design::{DesignFields, ReportSection, SortKey, SortOrder};
 pub use error::{DefinitionError, DefinitionErrors};
 pub use field::{Choice, Field, FieldType, Origin, fields_from_json, fields_to_json};
 pub use finding_order::{FindingGroup, OrderOptions, arrange_in_groups, order_findings};
 pub use normalize::{FillMode, NormalizeOptions, normalize};
-pub use path::{FieldPath, PathError, PathSegment, field_at, get_value, get_value_mut, set_value};
+pub use path::{FieldPath, PathError, PathSegment, field_at, get_value, set_value};
 pub use validate::{is_valid_id, parse_and_validate, validate_field_list};
 pub use values::{IssueKind, ValueChecker, ValueIssue, is_empty_value};

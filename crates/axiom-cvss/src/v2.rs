@@ -101,7 +101,8 @@ const ENVIRONMENTAL: &[&str] = &["CDP", "TD", "CR", "IR", "AR"];
 /// The base equation for a given impact sub-score.
 fn base_equation(impact: f64, exploitability: f64) -> f64 {
     let f = if impact == 0.0 { 0.0 } else { 1.176 };
-    round1(((0.6 * impact) + (0.4 * exploitability) - 1.5) * f)
+    // Little impact that is hard to reach would be less than nothing.
+    round1(((0.6 * impact) + (0.4 * exploitability) - 1.5) * f).max(0.0)
 }
 
 pub(crate) fn score(m: &Metrics) -> Scores {

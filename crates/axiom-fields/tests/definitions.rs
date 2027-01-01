@@ -2,7 +2,7 @@
 
 use axiom_fields::catalogue::{
     DEFAULT_FINDING_FIELDS, RETEST_STATES, SEVERITY_LEVELS, WSTG_CATEGORIES, catalogue_field,
-    catalogue_fields, catalogue_json,
+    catalogue_fields,
 };
 use axiom_fields::*;
 use serde_json::{Value, json};
@@ -708,8 +708,7 @@ fn catalogue_matches_specification() {
     );
 
     // The catalogue itself is a valid set of definitions.
-    let cat = catalogue_json();
-    assert_eq!(cat["finding"].as_array().unwrap().len(), 14);
+    assert_eq!(catalogue_fields(Scope::Finding).len(), 14);
     validate_field_list(catalogue_fields(Scope::Finding), "finding").unwrap();
     validate_field_list(catalogue_fields(Scope::Report), "report").unwrap();
 }

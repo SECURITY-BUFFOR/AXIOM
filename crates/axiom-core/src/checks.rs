@@ -254,10 +254,7 @@ pub fn check_data(
         })
         .collect();
     let is_member = |id: &str| Uuid::parse_str(id).is_ok_and(|u| members.contains(&u));
-    let cvss_ok = |v: &str| axiom_cvss::vector_is_valid(v);
-    let checker = ValueChecker::strict()
-        .with_users(&is_member)
-        .with_cvss(&cvss_ok);
+    let checker = ValueChecker::strict().with_users(&is_member);
     for issue in checker.check_data(fields, &Value::Object(data.clone()), "") {
         out.push(CheckMessage {
             level: if issue.kind == IssueKind::WrongType {
