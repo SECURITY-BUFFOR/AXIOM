@@ -124,7 +124,7 @@ pub async fn register_complete(
         Event::PublicKeyAdded,
         Some(owner),
         Some(Subject::user(owner)),
-        json!({"public_key": {"id": row.id, "name": row.name, "fingerprint": info["fingerprint"]}}),
+        json!({"public_key": about(&row)}),
     )
     .await;
     Ok(key_json(&row))
@@ -144,6 +144,7 @@ pub async fn update(
         Some(n) => n.to_string(),
         None => row.name.clone(),
     };
+    let before = json!({"name": row.name, "enabled": row.enabled});
     let row = axiom_db::public_keys::update(
         &ctx.db.pool,
         owner.id,
@@ -153,7 +154,24 @@ pub async fn update(
     )
     .await?
     .ok_or_else(ApiError::not_found)?;
+    let after = json!({"name": row.name, "enabled": row.enabled});
+    if let Some(mut details) = audit::changes(&before, &after, &["name", "enabled"]) {
+        details["public_key"] = about(&row);
+        audit::record(
+            ctx,
+            Event::PublicKeyUpdated,
+            Some(owner),
+            Some(Subject::user(owner)),
+            details,
+        )
+        .await;
+    }
     Ok(key_json(&row))
+}
+
+/// What the audit log says about a key.
+fn about(row: &PublicKeyRow) -> Value {
+    json!({"id": row.id, "name": row.name, "fingerprint": row.info.0["fingerprint"]})
 }
 
 pub async fn delete(ctx: &AppContext, owner: &User, id: Uuid) -> Result<(), ApiError> {
@@ -177,7 +195,7 @@ pub async fn delete(ctx: &AppContext, owner: &User, id: Uuid) -> Result<(), ApiE
         Event::PublicKeyRemoved,
         Some(owner),
         Some(Subject::user(owner)),
-        json!({"public_key": {"id": row.id, "name": row.name}}),
+        json!({"public_key": about(&row)}),
     )
     .await;
     Ok(())

@@ -147,7 +147,10 @@ fn user_routes() -> Router<AppContext> {
             post(users::reset_password),
         )
         // second factors
-        .route("/api/v1/pentestusers/{uid}/mfa", get(usersub::mfa_list))
+        .route(
+            "/api/v1/pentestusers/{uid}/mfa",
+            get(usersub::mfa_list).delete(usersub::mfa_delete_all),
+        )
         .route(
             "/api/v1/pentestusers/{uid}/mfa/register/totp/begin",
             post(usersub::mfa_totp_begin),

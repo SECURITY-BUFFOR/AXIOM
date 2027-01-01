@@ -14,6 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Map, Value, json};
 
+use crate::audit::{self, Event};
 use crate::login::{Outcome, Proof};
 use crate::session::OIDC_LOGIN_KEY;
 use crate::{ApiError, AppContext, SessionData};
@@ -374,21 +375,36 @@ pub async fn oidc_complete(
         })?;
     let verified = is_verified(&claims).unwrap_or(!p.require_email_verified);
     if p.identifier_claim == "email" && !verified {
+        record_refusal(ctx, &p.id, &identifier, "not_verified").await;
         return Err(ApiError::auth_failed(
             "The identity provider has not verified this email address.",
         ));
     }
-    let user = crate::identities::find_user(ctx, &p.id, &identifier)
-        .await?
-        .ok_or_else(|| {
-            ApiError::auth_failed("No account is linked to this identity. Ask an administrator.")
-        })?;
+    let Some(user) = crate::identities::find_user(ctx, &p.id, &identifier).await? else {
+        record_refusal(ctx, &p.id, &identifier, "not_linked").await;
+        return Err(ApiError::auth_failed(
+            "No account is linked to this identity. Ask an administrator.",
+        ));
+    };
     if reauth && session.user_id().is_some_and(|id| id != user.id) {
         return Err(ApiError::auth_failed(
             "Confirm your identity with the account you are signed in with.",
         ));
     }
     crate::login::with_external_identity(ctx, session, user, &p.id, proof).await
+}
+
+/// Somebody signed in at the provider, but AXIOM does not let them in.
+async fn record_refusal(ctx: &AppContext, provider: &str, identity: &str, reason: &str) {
+    let identity: String = identity.chars().take(200).collect();
+    audit::record(
+        ctx,
+        Event::SignInFailed,
+        None,
+        None,
+        json!({"provider": provider, "identity": identity, "reason": reason}),
+    )
+    .await;
 }
 
 /// Whether the email address was verified. Some providers say it as a text, and `None` is for those
@@ -416,9 +432,12 @@ pub async fn remote_user_login(
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .ok_or_else(|| ApiError::auth_failed("The reverse proxy did not identify a user."))?;
-    let user = crate::identities::find_user(ctx, REMOTE_USER, name)
-        .await?
-        .ok_or_else(|| ApiError::auth_failed("No account is linked to this identity."))?;
+    let Some(user) = crate::identities::find_user(ctx, REMOTE_USER, name).await? else {
+        record_refusal(ctx, REMOTE_USER, name, "not_linked").await;
+        return Err(ApiError::auth_failed(
+            "No account is linked to this identity.",
+        ));
+    };
     // The proxy says the same in every request, whoever sits there.
     let proof = Proof::Unknown;
     crate::login::with_external_identity(ctx, session, user, REMOTE_USER, proof).await

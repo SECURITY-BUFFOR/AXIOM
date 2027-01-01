@@ -103,7 +103,7 @@ pub async fn auditlog(
     uri: Uri,
 ) -> ApiResult<Json<Value>> {
     auth.require_admin()?;
-    let page = audit::list(&ctx, q.get("type").filter(|t| !t.is_empty()), q.page()).await?;
+    let page = audit::list(&ctx, q.get("type"), q.get("cursor"), q.page().limit).await?;
     Ok(super::support::paginated(&ctx, &headers, &uri, page))
 }
 

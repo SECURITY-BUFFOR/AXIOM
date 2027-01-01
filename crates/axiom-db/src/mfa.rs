@@ -174,10 +174,11 @@ pub async fn delete(pool: &PgPool, user_id: Uuid, id: Uuid) -> DbResult<bool> {
     )
 }
 
-pub async fn delete_all(pool: &PgPool, user_id: Uuid) -> DbResult<u64> {
-    Ok(sqlx::query("DELETE FROM mfa_methods WHERE user_id = $1")
-        .bind(user_id)
-        .execute(pool)
-        .await?
-        .rows_affected())
+pub async fn delete_all(pool: &PgPool, user_id: Uuid) -> DbResult<Vec<MfaRow>> {
+    Ok(
+        sqlx::query_as("DELETE FROM mfa_methods WHERE user_id = $1 RETURNING *")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?,
+    )
 }

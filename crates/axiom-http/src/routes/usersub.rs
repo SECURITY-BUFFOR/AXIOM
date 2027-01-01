@@ -105,7 +105,15 @@ pub async fn mfa_update(
     let name = optional_str(&body, "name")?;
     let primary = optional_bool(&body, "is_primary")?;
     Ok(Json(
-        mfa::update(&ctx, target.id, parse_id(&id)?, name.as_deref(), primary).await?,
+        mfa::update(
+            &ctx,
+            &target,
+            parse_id(&id)?,
+            name.as_deref(),
+            primary,
+            &auth.user,
+        )
+        .await?,
     ))
 }
 
@@ -120,6 +128,20 @@ pub async fn mfa_delete(
     require_owner_or_manager(&auth, &target)?;
     require_reauth_if_self(&ctx, &auth, &target, &session).await?;
     mfa::delete(&ctx, &target, parse_id(&id)?, &auth.user).await?;
+    Ok(no_content())
+}
+
+pub async fn mfa_delete_all(
+    State(ctx): State<AppContext>,
+    auth: AuthUser,
+    session: Session,
+    Path(uid): Path<String>,
+) -> ApiResult<Response> {
+    auth.forbid_token()?;
+    let target = path_user(&ctx, &auth, &uid).await?;
+    require_owner_or_manager(&auth, &target)?;
+    require_reauth_if_self(&ctx, &auth, &target, &session).await?;
+    mfa::delete_all(&ctx, &target, &auth.user).await?;
     Ok(no_content())
 }
 

@@ -145,6 +145,44 @@ async fn is_confirmed(client: &mut Client) -> bool {
     false
 }
 
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn refused_sign_ins_are_in_the_log() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let (name, _) = w.administrator(true).await;
+    let mut client = Client::new(w.ctx.clone());
+    let (status, _) = w
+        .through(&mut client, "", "stranger@example.com", None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = by_header(&mut client, "stranger").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    *w.provider.more.lock().unwrap() = json!({"email_verified": false});
+    let (status, _) = w.through(&mut client, "", &name, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let mut admin = admin_mode(&w.ctx).await;
+    let log = "/api/v1/utils/auditlog/?type=auth.sign_in.failed";
+    let (_, log) = admin.get(log).await;
+    let said: Vec<&Value> = log["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["data"])
+        .collect();
+    let refusal = |provider: &str, identity: &str, reason: &str| json!({"provider": provider, "identity": identity, "reason": reason});
+    assert_eq!(
+        said,
+        [
+            &refusal("corp", &name, "not_verified"),
+            &refusal("remoteuser", "stranger", "not_linked"),
+            &refusal("corp", "stranger@example.com", "not_linked"),
+        ]
+    );
+}
+
 /// Whoever finds an unlocked browser gets through the provider without a question.
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]

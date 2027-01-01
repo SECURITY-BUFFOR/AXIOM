@@ -322,27 +322,39 @@ pub struct UserPatch {
     pub can_login_local: Option<bool>,
 }
 
+/// What the audit log says about a changed account; names as in [`User::json`].
+const ROLE_FIELDS: &[&str] = &[
+    "is_active",
+    "is_superuser",
+    "is_project_admin",
+    "is_user_manager",
+    "is_designer",
+    "is_template_editor",
+    "is_guest",
+    "is_system_user",
+    "is_global_archiver",
+];
+const PERSONAL_FIELDS: &[&str] = &[
+    "username",
+    "email",
+    "title_before",
+    "first_name",
+    "middle_name",
+    "last_name",
+    "title_after",
+    "phone",
+    "mobile",
+    "color",
+    "must_change_password",
+    "can_login_local",
+];
+
 /// Present-but-null becomes `Some(None)`; absent stays `None` (with `#[serde(default)]`).
 fn nullable<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
     Ok(Some(Option::<String>::deserialize(d)?))
 }
 
 impl UserPatch {
-    /// True when the patch touches a role or the active flag (administration only).
-    pub fn touches_roles(&self) -> bool {
-        self.is_active.is_some()
-            || self.is_superuser.is_some()
-            || self.is_project_admin.is_some()
-            || self.is_user_manager.is_some()
-            || self.is_designer.is_some()
-            || self.is_template_editor.is_some()
-            || self.is_guest.is_some()
-            || self.is_system_user.is_some()
-            || self.is_global_archiver.is_some()
-            || self.must_change_password.is_some()
-            || self.can_login_local.is_some()
-    }
-
     /// Whether the patch changes how `user` signs in or gets back into the account: the
     /// username, or the address that receives password-reset links.
     pub fn changes_sign_in(&self, user: &User) -> bool {
@@ -817,29 +829,26 @@ impl UserService {
                 "You cannot deactivate your own account.",
             ));
         }
-        let roles_changed = patch.touches_roles();
         let updated = Self::update(ctx, target, patch).await?;
         if target.is_active && !updated.is_active {
             axiom_db::sessions::remove_for_user(&ctx.db.pool, target.id, None).await?;
         }
-        let event = if roles_changed
-            && (updated.scope(false) != target.scope(false)
-                || updated.is_superuser != target.is_superuser
-                || updated.is_active != target.is_active)
-        {
+        Self::record_changes(ctx, actor, target, &updated).await;
+        Ok(updated)
+    }
+
+    async fn record_changes(ctx: &AppContext, actor: &User, before: &User, after: &User) {
+        let fields = [ROLE_FIELDS, PERSONAL_FIELDS].concat();
+        let (before, now) = (before.json(false), after.json(false));
+        let Some(details) = audit::changes(&before, &now, &fields) else {
+            return;
+        };
+        let event = if ROLE_FIELDS.iter().any(|f| before[*f] != now[*f]) {
             Event::UserRolesChanged
         } else {
             Event::UserUpdated
         };
-        audit::record(
-            ctx,
-            event,
-            Some(actor),
-            Some(Subject::user(&updated)),
-            json!({"scope": updated.scope(false), "is_superuser": updated.is_superuser, "is_active": updated.is_active}),
-        )
-        .await;
-        Ok(updated)
+        audit::record(ctx, event, Some(actor), Some(Subject::user(after)), details).await;
     }
 
     /// Change one's own personal data (roles and flags in the request are ignored).
@@ -849,14 +858,7 @@ impl UserService {
         patch: UserPatch,
     ) -> Result<User, ApiError> {
         let updated = Self::update(ctx, user, patch.personal_only()).await?;
-        audit::record(
-            ctx,
-            Event::UserUpdated,
-            Some(user),
-            Some(Subject::user(&updated)),
-            json!({}),
-        )
-        .await;
+        Self::record_changes(ctx, user, user, &updated).await;
         Ok(updated)
     }
 

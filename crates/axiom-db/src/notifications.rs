@@ -20,9 +20,7 @@ pub struct NotificationRow {
     pub content: Vec<u8>,
 }
 
-/// New notification for a user.
 pub struct NewNotification<'a> {
-    pub user_id: Uuid,
     pub kind: &'a str,
     pub project_id: Option<Uuid>,
     pub notice_id: Option<Uuid>,
@@ -31,36 +29,39 @@ pub struct NewNotification<'a> {
     pub content: &'a [u8],
 }
 
-pub async fn insert(pool: &PgPool, n: &NewNotification<'_>) -> DbResult<NotificationRow> {
-    Ok(sqlx::query_as(
+/// The same notification for each of `users`; accounts that are gone meanwhile are left out.
+pub async fn insert(pool: &PgPool, users: &[Uuid], n: &NewNotification<'_>) -> DbResult<u64> {
+    Ok(sqlx::query(
         "INSERT INTO notifications (id, user_id, kind, project_id, notice_id, visible_until, content) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
+         SELECT gen_random_uuid(), id, $2, $3, $4, $5, $6 FROM users WHERE id = ANY($1)",
     )
-    .bind(Uuid::new_v4())
-    .bind(n.user_id)
+    .bind(users)
     .bind(n.kind)
     .bind(n.project_id)
     .bind(n.notice_id)
     .bind(n.visible_until)
     .bind(n.content)
-    .fetch_one(pool)
-    .await?)
+    .execute(pool)
+    .await?
+    .rows_affected())
 }
 
-/// Visible notifications of a user, newest first (`read` filters on the read flag).
+/// The newest visible notifications of a user (`read` filters on the read flag).
 pub async fn list_for_user(
     pool: &PgPool,
     user_id: Uuid,
     read: Option<bool>,
+    limit: i64,
 ) -> DbResult<Vec<NotificationRow>> {
     Ok(sqlx::query_as(
         "SELECT * FROM notifications WHERE user_id = $1 \
            AND (visible_until IS NULL OR visible_until > now()) \
            AND ($2::boolean IS NULL OR read = $2) \
-         ORDER BY created DESC, id",
+         ORDER BY created DESC, id LIMIT $3",
     )
     .bind(user_id)
     .bind(read)
+    .bind(limit)
     .fetch_all(pool)
     .await?)
 }
@@ -101,12 +102,19 @@ pub async fn read_all(pool: &PgPool, user_id: Uuid) -> DbResult<u64> {
     .rows_affected())
 }
 
-/// Delete read notifications created before `cutoff` and expired ones.
-pub async fn cleanup(pool: &PgPool, cutoff: DateTime<Utc>) -> DbResult<u64> {
+/// Deletes read notifications created before `read_before`, all created before `any_before`, and
+/// those that are not shown any more.
+pub async fn cleanup(
+    pool: &PgPool,
+    read_before: DateTime<Utc>,
+    any_before: DateTime<Utc>,
+) -> DbResult<u64> {
     Ok(sqlx::query(
-        "DELETE FROM notifications WHERE (read AND created < $1) OR visible_until < now()",
+        "DELETE FROM notifications \
+         WHERE (read AND created < $1) OR created < $2 OR visible_until < now()",
     )
-    .bind(cutoff)
+    .bind(read_before)
+    .bind(any_before)
     .execute(pool)
     .await?
     .rows_affected())

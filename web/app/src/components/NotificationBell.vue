@@ -2,7 +2,7 @@
   <v-menu v-model="open" location="bottom end" :close-on-content-click="false" max-width="380">
     <template #activator="{ props: p }">
       <v-btn v-bind="p" icon variant="text" size="small" :aria-label="unread ? `Notifications, ${unread} unread` : 'Notifications'">
-        <v-badge :content="unread" :model-value="unread > 0" color="error">
+        <v-badge :content="unread" :max="99" :model-value="unread > 0" color="error">
           <v-icon icon="mdi-bell-outline" />
         </v-badge>
       </v-btn>

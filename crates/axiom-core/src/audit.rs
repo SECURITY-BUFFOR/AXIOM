@@ -6,14 +6,32 @@
 //! and subject's names and the details are stored sealed, so the log stays readable after the
 //! user or object is gone.
 
-use serde_json::{Value, json};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use axiom_db::audit::{EventFilter, NewEntry};
+use axiom_db::audit::{AuditRow, EventFilter, NewEntry};
 
-use crate::pagination::{Page, PageRequest};
+use crate::pagination::Page;
 use crate::users::{User, UserService};
 use crate::{ApiError, AppContext};
+
+/// Details of a change: `{"changed": [names], "old": {…}, "new": {…}}` with the `fields` whose
+/// values differ. `None` when none does.
+pub fn changes(before: &Value, after: &Value, fields: &[&str]) -> Option<Value> {
+    let (mut old, mut new) = (Map::new(), Map::new());
+    let changed: Vec<&&str> = fields
+        .iter()
+        .filter(|f| before[**f] != after[**f])
+        .collect();
+    for field in &changed {
+        old.insert(field.to_string(), before[**field].clone());
+        new.insert(field.to_string(), after[**field].clone());
+    }
+    (!changed.is_empty()).then(|| json!({"changed": changed, "old": old, "new": new}))
+}
 
 macro_rules! events {
     ($($variant:ident => $code:literal, $label:literal;)*) => {
@@ -55,10 +73,12 @@ events! {
     PasswordChanged => "account.password.changed", "Password changed";
     PasswordResetRequested => "account.password.reset_requested", "Password reset requested";
     MfaMethodAdded => "account.mfa.added", "Second factor added";
+    MfaMethodUpdated => "account.mfa.updated", "Second factor changed";
     MfaMethodRemoved => "account.mfa.removed", "Second factor removed";
     ApiTokenCreated => "account.api_token.created", "API token created";
     ApiTokenRevoked => "account.api_token.revoked", "API token revoked";
     PublicKeyAdded => "account.public_key.added", "Public key added";
+    PublicKeyUpdated => "account.public_key.updated", "Public key changed";
     PublicKeyRemoved => "account.public_key.removed", "Public key removed";
     IdentityLinked => "account.identity.linked", "Sign-in identity linked";
     IdentityUnlinked => "account.identity.unlinked", "Sign-in identity unlinked";
@@ -100,6 +120,9 @@ events! {
     BackupRestored => "backup.restored", "Backup restored";
     // Instance configuration and plugins.
     SettingsChanged => "settings.changed", "Settings changed";
+    NoticeCreated => "notice.created", "Notice to users created";
+    NoticeUpdated => "notice.updated", "Notice to users changed";
+    NoticeDeleted => "notice.deleted", "Notice to users deleted";
     PluginEnabled => "plugin.enabled", "Plugin enabled";
     PluginDisabled => "plugin.disabled", "Plugin disabled";
 }
@@ -155,6 +178,10 @@ impl Subject {
 
     pub fn template(id: Uuid, title: impl Into<String>) -> Self {
         Self::new("template", id, title)
+    }
+
+    pub fn notice(id: Uuid, title: impl Into<String>) -> Self {
+        Self::new("notice", id, title)
     }
 
     /// A share link of a note; the name is the note's title.
@@ -251,11 +278,29 @@ pub async fn record_by_id(
     record(ctx, event, user.as_ref(), subject, details).await;
 }
 
-/// Entries, newest first. `filter` is an event code or an area (`project`, `auth`, ...).
+/// Where the next page begins: after this entry, however many came in at the top meanwhile.
+fn cursor_after(row: &AuditRow) -> String {
+    URL_SAFE_NO_PAD.encode(format!(
+        "after:{}:{}",
+        row.created.timestamp_micros(),
+        row.id
+    ))
+}
+
+fn read_cursor(token: &str) -> Option<(DateTime<Utc>, Uuid)> {
+    let text = String::from_utf8(URL_SAFE_NO_PAD.decode(token).ok()?).ok()?;
+    let (micros, id) = text.strip_prefix("after:")?.split_once(':')?;
+    let created = DateTime::from_timestamp_micros(micros.parse().ok()?)?;
+    Some((created, id.parse().ok()?))
+}
+
+/// Entries, newest first. `filter` is an event code or an area (`project`, `auth`, ...). Pages go
+/// forward only; a cursor that is not one of ours starts at the top.
 pub async fn list(
     ctx: &AppContext,
     filter: Option<&str>,
-    page: PageRequest,
+    cursor: Option<&str>,
+    limit: i64,
 ) -> Result<Page<Value>, ApiError> {
     let filter = match filter.map(str::trim).filter(|f| !f.is_empty()) {
         None => EventFilter::All,
@@ -265,8 +310,15 @@ pub async fn list(
             return Err(ApiError::field("type", "Not a known audit event or area."));
         }
     };
-    let rows = axiom_db::audit::list(&ctx.db.pool, filter, page.offset, page.limit).await?;
-    let rows = page.finish(rows);
+    let after = cursor.and_then(read_cursor);
+    let mut rows = axiom_db::audit::list(&ctx.db.pool, filter, after, limit + 1).await?;
+    let more = rows.len() as i64 > limit;
+    rows.truncate(limit as usize);
+    let rows = Page {
+        next: rows.last().filter(|_| more).map(cursor_after),
+        previous: None,
+        items: rows,
+    };
     let mut actor_ids: Vec<Uuid> = rows.items.iter().filter_map(|r| r.actor_id).collect();
     actor_ids.sort();
     actor_ids.dedup();

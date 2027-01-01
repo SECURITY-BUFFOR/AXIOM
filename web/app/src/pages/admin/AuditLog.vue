@@ -81,7 +81,7 @@ type Entry = {
   data: Record<string, unknown> | null;
 };
 
-const SUBJECT_TYPES: Record<string, string> = { user: 'User', project: 'Project', group: 'Group', design: 'Design', template: 'Template', share: 'Share link' };
+const SUBJECT_TYPES: Record<string, string> = { user: 'User', project: 'Project', group: 'Group', design: 'Design', template: 'Template', share: 'Share link', notice: 'Notice' };
 const DETAIL_LABELS: Record<string, string> = {
   username: 'Username',
   client: 'Client',
@@ -125,6 +125,12 @@ const DETAIL_LABELS: Record<string, string> = {
   writable: 'Editable',
   changed: 'Changed',
   failed_passwords: 'Wrong passwords',
+  reason: 'Reason',
+  email: 'Email',
+  enabled: 'Enabled',
+  is_primary: 'Primary',
+  can_login_local: 'Sign-in with a password',
+  must_change_password: 'Must change the password',
 };
 
 const route = useRoute();
@@ -180,7 +186,12 @@ function plain(v: unknown): string {
 
 function details(d: Record<string, unknown> | null): [string, string][] {
   if (!d) return [];
-  return Object.entries(d).map(([k, v]) => [DETAIL_LABELS[k] ?? k.replace(/_/g, ' '), plain(v)]);
+  const label = (k: string) => DETAIL_LABELS[k] ?? k.replace(/_/g, ' ');
+  const { old, new: now, ...rest } = d as { old?: Record<string, unknown>; new?: Record<string, unknown> };
+  const lines = (values: object): [string, string][] => Object.entries(values).map(([k, v]) => [label(k), plain(v)]);
+  if (!old || !now) return lines(d);
+  delete (rest as Record<string, unknown>).changed;
+  return [...lines(rest), ...Object.keys(now).map((k): [string, string] => [label(k), `${plain(old[k])} → ${plain(now[k])}`])];
 }
 
 let asked = 0;

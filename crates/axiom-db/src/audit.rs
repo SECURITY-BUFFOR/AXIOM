@@ -52,11 +52,11 @@ pub enum EventFilter<'a> {
     Area(&'a str),
 }
 
-/// Newest first; fetches `limit + 1` rows so the caller can tell whether more follow.
+/// Newest first, those after the entry `after` in this order.
 pub async fn list(
     pool: &PgPool,
     filter: EventFilter<'_>,
-    offset: i64,
+    after: Option<(DateTime<Utc>, Uuid)>,
     limit: i64,
 ) -> DbResult<Vec<AuditRow>> {
     let (code, area) = match filter {
@@ -67,12 +67,14 @@ pub async fn list(
     Ok(sqlx::query_as(
         "SELECT * FROM audit_log WHERE ($1::text IS NULL OR event = $1) \
          AND ($2::text IS NULL OR starts_with(event, $2)) \
-         ORDER BY created DESC, id OFFSET $3 LIMIT $4",
+         AND ($3::timestamptz IS NULL OR (created, id) < ($3, $4)) \
+         ORDER BY created DESC, id DESC LIMIT $5",
     )
     .bind(code)
     .bind(area)
-    .bind(offset)
-    .bind(limit + 1)
+    .bind(after.map(|a| a.0))
+    .bind(after.map(|a| a.1))
+    .bind(limit)
     .fetch_all(pool)
     .await?)
 }

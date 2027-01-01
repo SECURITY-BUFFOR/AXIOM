@@ -36,14 +36,17 @@ fn row_json(ctx: &AppContext, r: &NotificationRow) -> Value {
     })
 }
 
-/// Notifications of a user, newest first; `read` filters by read state.
+/// The bell shows so many.
+const MAX_LISTED: i64 = 100;
+
+/// The newest notifications of a user; `read` filters by read state.
 pub async fn list(
     ctx: &AppContext,
     user_id: Uuid,
     read: Option<bool>,
 ) -> Result<Vec<Value>, ApiError> {
     Ok(
-        axiom_db::notifications::list_for_user(&ctx.db.pool, user_id, read)
+        axiom_db::notifications::list_for_user(&ctx.db.pool, user_id, read, MAX_LISTED)
             .await?
             .iter()
             .map(|r| row_json(ctx, r))
@@ -102,19 +105,13 @@ async fn store(
         "text": message.text,
         "link_url": message.link_url,
     }))?;
-    for user_id in user_ids {
-        axiom_db::notifications::insert(
-            &ctx.db.pool,
-            &NewNotification {
-                user_id: *user_id,
-                kind,
-                project_id,
-                notice_id: None,
-                visible_until,
-                content: &content,
-            },
-        )
-        .await?;
-    }
+    let new = NewNotification {
+        kind,
+        project_id,
+        notice_id: None,
+        visible_until,
+        content: &content,
+    };
+    axiom_db::notifications::insert(&ctx.db.pool, user_ids, &new).await?;
     Ok(())
 }

@@ -13,6 +13,7 @@ use uuid::Uuid;
 use axiom_db::notifications::{NewNotification, NoticeRow};
 
 use crate::access::Caller;
+use crate::audit::{self, Event, Subject};
 use crate::users::User;
 use crate::{ApiError, AppContext};
 
@@ -181,47 +182,38 @@ fn require_admin(caller: &Caller) -> Result<(), ApiError> {
 }
 
 async fn active_users(ctx: &AppContext) -> Result<Vec<User>, ApiError> {
-    let rows = axiom_db::users::list(
-        &ctx.db.pool,
-        &axiom_db::users::Filter {
-            is_active: Some(true),
-            ..Default::default()
-        },
-        0,
-        1_000_000,
-    )
-    .await?;
-    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-    crate::users::UserService::get_many(ctx, &ids).await
+    let active = axiom_db::users::Filter {
+        is_active: Some(true),
+        ..Default::default()
+    };
+    let rows = axiom_db::users::list(&ctx.db.pool, &active, 0, 1_000_000).await?;
+    Ok(rows.into_iter().map(User::from).collect())
 }
 
 /// Delivers a notice to every matching active user who does not have it yet.
-async fn deliver(ctx: &AppContext, row: &NoticeRow, n: &NoticeInput) -> Result<usize, ApiError> {
+async fn deliver(ctx: &AppContext, row: &NoticeRow, n: &NoticeInput) -> Result<(), ApiError> {
     let have: std::collections::HashSet<Uuid> =
         axiom_db::notifications::notice_recipients(&ctx.db.pool, row.id)
             .await?
             .into_iter()
             .collect();
-    let mut sent = 0;
-    for u in active_users(ctx).await? {
-        if have.contains(&u.id) || !matches(&u, &n.conditions) {
-            continue;
-        }
-        axiom_db::notifications::insert(
-            &ctx.db.pool,
-            &NewNotification {
-                user_id: u.id,
-                kind: "custom",
-                project_id: None,
-                notice_id: Some(row.id),
-                visible_until: row.visible_until,
-                content: &row.content,
-            },
-        )
-        .await?;
-        sent += 1;
-    }
-    Ok(sent)
+    let mut users = active_users(ctx).await?;
+    users.retain(|u| !have.contains(&u.id) && matches(u, &n.conditions));
+    let users: Vec<Uuid> = users.iter().map(|u| u.id).collect();
+    let new = NewNotification {
+        kind: "custom",
+        project_id: None,
+        notice_id: Some(row.id),
+        visible_until: row.visible_until,
+        content: &row.content,
+    };
+    axiom_db::notifications::insert(&ctx.db.pool, &users, &new).await?;
+    Ok(())
+}
+
+async fn record(ctx: &AppContext, caller: &Caller, event: Event, id: Uuid, title: &str) {
+    let about = Some(Subject::notice(id, title));
+    audit::record(ctx, event, Some(&caller.user), about, json!({})).await;
 }
 
 fn audience(n: &NoticeInput) -> Value {
@@ -263,6 +255,7 @@ pub async fn create(
     )
     .await?;
     deliver(ctx, &row, &n).await?;
+    record(ctx, caller, Event::NoticeCreated, row.id, &n.title).await;
     json_of(ctx, &row)
 }
 
@@ -291,13 +284,17 @@ pub async fn update(
             .ok_or_else(ApiError::not_found)?;
     axiom_db::notifications::update_notice_notifications(&ctx.db.pool, id, until, &content).await?;
     deliver(ctx, &row, &n).await?;
+    record(ctx, caller, Event::NoticeUpdated, id, &n.title).await;
     json_of(ctx, &row)
 }
 
 pub async fn delete(ctx: &AppContext, caller: &Caller, id: Uuid) -> Result<(), ApiError> {
     require_admin(caller)?;
-    if !axiom_db::notifications::delete_notice(&ctx.db.pool, id).await? {
-        return Err(ApiError::not_found());
-    }
+    let row = axiom_db::notifications::get_notice(&ctx.db.pool, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    axiom_db::notifications::delete_notice(&ctx.db.pool, id).await?;
+    let title = open(ctx, &row).map(|n| n.title).unwrap_or_default();
+    record(ctx, caller, Event::NoticeDeleted, id, &title).await;
     Ok(())
 }

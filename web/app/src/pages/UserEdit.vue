@@ -125,8 +125,7 @@ async function resetPassword() {
 const credentials = ref<{ load: () => Promise<void> } | null>(null);
 async function resetMfa() {
   const done = await guarded(async () => {
-    const methods = await api<{ id: string }[]>('GET', `/api/v1/pentestusers/${userId.value}/mfa/`);
-    for (const m of methods) await api('DELETE', `/api/v1/pentestusers/${userId.value}/mfa/${m.id}/`);
+    await api('DELETE', `/api/v1/pentestusers/${userId.value}/mfa/`);
     return true;
   });
   if (!done) return;

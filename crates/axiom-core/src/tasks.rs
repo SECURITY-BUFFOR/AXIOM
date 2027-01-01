@@ -36,8 +36,9 @@ pub const PERIODIC_TASKS: &[(&str, i64)] = &[
 
 /// A run that did not finish within this time is considered crashed and may be retried.
 const STALE_SECS: i64 = 3600;
-/// Read notifications are kept this long.
+/// Read notifications are kept this long, and those that nobody ever looked at a year.
 const NOTIFICATION_RETENTION_DAYS: i64 = 90;
+const UNREAD_NOTIFICATION_RETENTION_DAYS: i64 = 365;
 
 const STREAM: &str = "axiom:tasks";
 const DEAD_STREAM: &str = "axiom:tasks:dead";
@@ -76,7 +77,8 @@ pub async fn run_task(ctx: &AppContext, id: &str) -> Result<String, ApiError> {
             "{} notifications removed",
             axiom_db::notifications::cleanup(
                 pool,
-                Utc::now() - chrono::Duration::days(NOTIFICATION_RETENTION_DAYS)
+                Utc::now() - chrono::Duration::days(NOTIFICATION_RETENTION_DAYS),
+                Utc::now() - chrono::Duration::days(UNREAD_NOTIFICATION_RETENTION_DAYS),
             )
             .await?
         ),

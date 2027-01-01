@@ -310,15 +310,16 @@ pub async fn totp_complete(
     let reg = pending_registration(session, TOTP)?;
     let secret = reg["secret"].as_str().unwrap_or_default().to_string();
     let totp = totp_for(&secret, &ctx.settings.mfa_server_name, &user.username)?;
-    if totp_step(&totp, code).is_none() {
+    let Some(step) = totp_step(&totp, code) else {
         return Err(ApiError::field("code", "The code is not valid."));
-    }
+    };
     let row = add_method(
         ctx,
         user,
         TOTP,
         name,
-        json!({"secret": secret, "last_step": 0}),
+        // This code has been used.
+        json!({"secret": secret, "last_step": step}),
     )
     .await?;
     session.remove(MFA_REGISTER_KEY);
@@ -439,10 +440,15 @@ async fn add_method(
         Event::MfaMethodAdded,
         Some(user),
         Some(Subject::user(user)),
-        json!({"mfa_method": {"id": row.id, "method_type": kind, "name": row.name}}),
+        json!({"mfa_method": about(&row)}),
     )
     .await;
     Ok(row)
+}
+
+/// What the audit log says about a method.
+fn about(row: &MfaRow) -> Value {
+    json!({"id": row.id, "method_type": row.kind, "name": row.name})
 }
 
 // ---- management ----
@@ -456,12 +462,13 @@ pub async fn get(ctx: &AppContext, user_id: Uuid, id: Uuid) -> Result<MfaRow, Ap
 /// Rename a method or make it the primary one.
 pub async fn update(
     ctx: &AppContext,
-    user_id: Uuid,
+    target: &User,
     id: Uuid,
     name: Option<&str>,
     is_primary: Option<bool>,
+    actor: &User,
 ) -> Result<Value, ApiError> {
-    let row = get(ctx, user_id, id).await?;
+    let row = get(ctx, target.id, id).await?;
     if let Some(n) = name.map(str::trim) {
         if n.is_empty() {
             return Err(ApiError::field("name", "This field may not be blank."));
@@ -469,9 +476,18 @@ pub async fn update(
         axiom_db::mfa::rename(&ctx.db.pool, id, n).await?;
     }
     if is_primary == Some(true) && !row.is_primary {
-        axiom_db::mfa::make_primary(&ctx.db.pool, user_id, id).await?;
+        axiom_db::mfa::make_primary(&ctx.db.pool, target.id, id).await?;
     }
-    Ok(method_json(&get(ctx, user_id, id).await?))
+    let (before, now) = (
+        method_json(&row),
+        method_json(&get(ctx, target.id, id).await?),
+    );
+    if let Some(mut details) = audit::changes(&before, &now, &["name", "is_primary"]) {
+        details["mfa_method"] = about(&row);
+        let about = Some(Subject::user(target));
+        audit::record(ctx, Event::MfaMethodUpdated, Some(actor), about, details).await;
+    }
+    Ok(now)
 }
 
 /// Remove a method. Backup codes go too when no other factor is left; a new primary method
@@ -497,15 +513,27 @@ pub async fn delete(
     {
         axiom_db::mfa::make_primary(&ctx.db.pool, target.id, next.id).await?;
     }
+    record_removal(ctx, target, &row, actor).await;
+    Ok(())
+}
+
+/// Remove all methods of an account, for somebody who lost them.
+pub async fn delete_all(ctx: &AppContext, target: &User, actor: &User) -> Result<(), ApiError> {
+    for row in axiom_db::mfa::delete_all(&ctx.db.pool, target.id).await? {
+        record_removal(ctx, target, &row, actor).await;
+    }
+    Ok(())
+}
+
+async fn record_removal(ctx: &AppContext, target: &User, row: &MfaRow, actor: &User) {
     audit::record(
         ctx,
         Event::MfaMethodRemoved,
         Some(actor),
         Some(Subject::user(target)),
-        json!({"mfa_method": {"id": row.id, "method_type": row.kind, "name": row.name}}),
+        json!({"mfa_method": about(row)}),
     )
     .await;
-    Ok(())
 }
 
 #[cfg(test)]

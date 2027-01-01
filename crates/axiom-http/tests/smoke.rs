@@ -258,7 +258,7 @@ async fn totp_mfa_and_api_tokens() {
     let (status, body) = c
         .post(
             "/api/v1/auth/login/code/",
-            json!({"id": &mfa_id, "code": totp.generate_current().unwrap()}),
+            json!({"id": &mfa_id, "code": totp.generate(chrono::Utc::now().timestamp() as u64 + 30)}),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");

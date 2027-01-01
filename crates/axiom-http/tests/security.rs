@@ -404,12 +404,27 @@ fn successes(answers: &[(StatusCode, Value)]) -> usize {
     answers.iter().filter(|a| a.0 == StatusCode::OK).count()
 }
 
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn the_code_of_the_registration_signs_nobody_in() {
+    let Some(ctx) = context().await else { return };
+    let (name, pw, totp, _) = user_with_mfa(&ctx).await;
+    // Neither that code nor one from before it, in case the next half minute has begun.
+    let seen = totp.generate(chrono::Utc::now().timestamp() as u64 - 30);
+    let current = totp.generate_current().unwrap();
+    let answers = parallel_codes(&ctx, &name, &pw, "totp", vec![seen]).await;
+    assert_eq!(successes(&answers), 0, "{answers:?}");
+    let answers = parallel_codes(&ctx, &name, &pw, "totp", vec![current]).await;
+    assert_eq!(successes(&answers), 0, "{answers:?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs DATABASE_URL"]
 async fn a_second_factor_code_works_once() {
     let Some(ctx) = context().await else { return };
     let (name, pw, totp, backup) = user_with_mfa(&ctx).await;
-    let code = totp.generate_current().unwrap();
+    // The code after the one of the registration.
+    let code = totp.generate(chrono::Utc::now().timestamp() as u64 + 30);
     let answers = parallel_codes(&ctx, &name, &pw, "totp", vec![code; 12]).await;
     assert_eq!(successes(&answers), 1, "TOTP code: {answers:?}");
 

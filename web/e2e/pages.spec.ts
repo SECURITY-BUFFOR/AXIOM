@@ -338,6 +338,16 @@ test('steps of later answers are their own, whatever the model calls them', asyn
   await expect(page.getByText('Searched the project for')).toHaveCount(2);
 });
 
+test('the audit log shows what was changed, from what and to what', async ({ page }) => {
+  await login(page);
+  const data = { changed: ['email', 'is_superuser'], old: { email: 'ada@example.com', is_superuser: false }, new: { email: null, is_superuser: true } };
+  const entry = { id: 'e1', created: '2027-01-01T10:00:00Z', type: 'user.updated', actor: null, actor_name: 'root', subject: { type: 'user', id: 'u1', name: 'ada' }, data };
+  await page.route('**/api/v1/utils/auditlog/**', (route) => route.fulfill({ json: { next: null, previous: null, results: [entry] } }));
+  await page.goto('/admin/auditlog');
+  await expect(page.getByText('Email: ada@example.com → —')).toBeVisible();
+  await expect(page.getByText('Superuser: no → yes')).toBeVisible();
+});
+
 test('a list shows the newest search, says when it could not be read, and is open to the keyboard', async ({ page }) => {
   await login(page);
   const name = unique('Listed');
