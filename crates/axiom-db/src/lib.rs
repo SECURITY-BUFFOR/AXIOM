@@ -36,6 +36,7 @@ pub mod findings;
 pub mod groups;
 pub mod history;
 pub mod locks;
+pub mod lookup;
 pub mod notes;
 pub mod projects;
 pub mod search;
@@ -85,6 +86,27 @@ pub type DbResult<T> = Result<T, DbError>;
 
 /// The schema migrations, embedded at build time.
 pub static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+/// Version of the newest migration.
+pub fn newest_migration() -> i64 {
+    MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)
+}
+
+/// Apply the migrations up to and including `version` on one connection. In a transaction they
+/// are undone with it.
+pub async fn migrate_on(conn: &mut sqlx::PgConnection, version: i64) -> DbResult<()> {
+    let migrations: Vec<_> = MIGRATIONS
+        .iter()
+        .filter(|m| m.version <= version)
+        .cloned()
+        .collect();
+    let some = sqlx::migrate::Migrator {
+        migrations: migrations.into(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    some.run(conn).await?;
+    Ok(())
+}
 
 /// Connection pool handle (cheap to clone).
 #[derive(Clone, Debug)]

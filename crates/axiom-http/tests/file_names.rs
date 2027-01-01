@@ -4,8 +4,8 @@
 
 mod common;
 
-use axiom_core::AppContext;
 use axiom_core::files::{self, FileKind, Owner, StoredFile, Upload};
+use axiom_core::{AppContext, lookup};
 use axiom_db::sqlx;
 use common::*;
 use http::{Method, StatusCode};
@@ -49,8 +49,9 @@ async fn uploads_get_names_that_fit_into_a_link() {
 
 /// The picture once more under a name as older versions stored it.
 async fn add_as(ctx: &AppContext, picture: &StoredFile, name: &str) {
-    let secret = ctx.settings.secret_key.as_bytes();
-    let key = axiom_crypto::hash::hmac_sha3_256(secret, b"axiom stored file name");
+    let digests = lookup::digests(ctx, lookup::Purpose::FileName)
+        .await
+        .unwrap();
     let row = &picture.row;
     let file = axiom_db::files::NewFile {
         id: uuid::Uuid::new_v4(),
@@ -58,7 +59,7 @@ async fn add_as(ctx: &AppContext, picture: &StoredFile, name: &str) {
         owner_id: row.owner_id,
         kind: &row.kind,
         name: &ctx.cipher.enc_str(name).unwrap(),
-        name_digest: &axiom_crypto::hash::hmac_sha3_256(&key, name.as_bytes()),
+        name_digest: &digests.of(name.as_bytes()),
         storage_key: &row.storage_key,
         size: row.size,
         uploaded_by_id: None,

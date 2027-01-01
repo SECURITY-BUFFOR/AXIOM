@@ -237,7 +237,7 @@ async fn designs_projects_and_permissions() {
     let (_, orig) = a.get(&format!("/api/v1/projecttypes/{did}/")).await;
     assert_eq!(orig["usage_count"], 2);
 
-    // Customising gives a fresh copy that members change.
+    // The project has its own copy of the design, which members may change.
     let (s, p4) = b
         .post(
             &format!("/api/v1/pentestprojects/{pid}/customize-projecttype/"),

@@ -10,6 +10,11 @@ root and are embedded into the binary (`axiom_db::MIGRATIONS`); `axiom migrate` 
 | `20261202000200_domain.sql` | reporting domain |
 | `20261203000100_archive_share_digest.sql` | digests of archive key shares |
 | `20261203000300_plugins_chat.sql` | plugin storage, AI assistant runs and message order |
+| `20261230000100_updates.sql` | the newest published version |
+| `20261231000100_sessions.sql` | the value of the session cookie is not stored any more |
+| `20270101000100_lookup_key.sql` | the key of the digests, files missing in a backup |
+| `20270101000200_indexes.sql`, `20270101000300_history.sql` | indexes; personal notes have no history |
+| `20270101000400_unused_columns.sql` | columns that nothing used are gone |
 
 Applied migrations must not change (their checksums are stored); schema changes go into new
 migrations.
@@ -25,7 +30,9 @@ migrations.
   their content in SQL.
 * **Digests** for lookups of sealed values (`sessions.lookup`, `stored_files.name_digest`,
   `fieldwork_items.name_digest`, `search_tokens.token`) are keyed HMACs computed by the
-  services, never plain hashes of guessable text.
+  services, never plain hashes of guessable text. Those of names and of the search use the
+  random key in `lookup_key` (`axiom_core::lookup`), which is part of every backup: they stay
+  valid on another server and with another `SECRET_KEY`.
 * Case-insensitive uniqueness uses expression indexes on `lower(...)` (usernames, group
   names, identities).
 * Text arrays (`tags`, `roles`) are `text[]`.
@@ -63,21 +70,22 @@ in `notifications`, `backups`, `fieldwork`, `groups`, `archive`, `chat`, `collab
 | `findings` | findings; *data* keeps values of fields the design no longer has | *data* | status, assignee_id, template_id, position (manual order) |
 | `finding_templates`, `template_translations` | templates and translations (one main; translation data holds only the fields it sets) | *data* | tags, usage_count, source, copy_of_id, language, is_main, status |
 | `notes` | project notes (`project_id`) or personal notes (`owner_id`), exactly one set | *title*, *body*, *drawing* | parent_id, position, kind, checked, icon_emoji, assignee_id |
-| `note_shares` | public share links | *password* (shown to members), *comment* | note_id, expire_date (date), writable, comments_allowed, revoked, failed_passwords (link revoked after 10) |
+| `note_shares` | public share links | *password* (shown to members), *comment* | note_id, expire_date (date), writable, revoked, failed_passwords (link revoked after 10) |
 | `note_share_files` | files a link may serve | – | share_id, file_id, status (`allowed` / `pending` approval) |
 | `comments`, `comment_answers` | comments on field paths | *body*, *quoted* | field_path, status, text_range (jsonb) |
-| `stored_files` | images, files, assets; owner_kind `project`/`user_notes`/`design`/`template`/`share_pending` (no foreign key: services delete them with the owner) | *name* | name_digest (HMAC with a key derived from `SECRET_KEY`), kind, storage_key (copies share content; removed with the last row), size, share_id; unique per owner and kind |
-| `history_entries` | snapshots for timelines and restore | *data* (snapshot JSON) | `id` bigserial, history_date, window_start (merge window), model (`project`, `section`, `finding`, `project_note`, `user_note`, `design`, `template`, `template_translation`), object_id (text; section key for sections), project_id, history_type (`+`/`~`/`-`), user_id |
+| `stored_files` | images, files, assets; owner_kind `project`/`user_notes`/`design`/`template` (no foreign key: services delete them with the owner) | *name* | name_digest, kind, storage_key (copies share content; removed with the last row), size; unique per owner and kind |
+| `history_entries` | snapshots for timelines and restore | *data* (snapshot JSON) | `id` bigserial, history_date, window_start (merge window), model (`project`, `section`, `finding`, `project_note`, `design`, `template`, `template_translation`), object_id (text; section key for sections), project_id, history_type (`+`/`~`/`-`), user_id |
 | `edit_locks` | exclusive edit locks | – | `(object_type, object_id)` unique, last_ping |
 | `collab_events` | live-collaboration event log (kept for a retention window) | *data* | related_id (project or user), version (1, 2, … per related_id, unique), path, type, client_id |
 | `collab_pruned` | highest pruned version per related_id (older bases must resync) | – | related_id, version |
 | `collab_clients` | connected collaboration clients (websocket or HTTP fallback) | – | client_id, channel, user_id, transport, last_seen |
 | `search_tokens` | keyed trigram digests for search over sealed text (scheme in `axiom_core::search`) | – | object_type (`project`/`template`), object_id, project_id, token (16 bytes) |
-| `archived_projects`, `archive_key_parts` | encrypted archives (export encrypted with a random key, file in the "archived" storage area) and one Shamir key part per holder | *name*, *released_share* | threshold, storage_key, restore_started (first share of the current restore), delete_after (unused: deletion dates follow the setting); key parts: to_holder (OpenPGP message), share_digest (SHA3-256 of part id and share, migration `20261203000100`), released; they reference `users` and `user_public_keys` with RESTRICT |
-| `fieldwork_items` | working files and folders | *name* | name_digest (HMAC of the lower-cased name, see `axiom_core::import_export::projects::fieldwork_name_digest`; names are unique per folder ignoring case), kind, parent_id, storage_key, size |
+| `archived_projects`, `archive_key_parts` | encrypted archives (export encrypted with a random key, file in the "archived" storage area) and one Shamir key part per holder | *name*, *released_share* | threshold, storage_key, restore_started (first share of the current restore) (deletion dates follow the setting); key parts: to_holder (OpenPGP message), share_digest (SHA3-256 of part id and share, migration `20261203000100`), released; they reference `users` and `user_public_keys` with RESTRICT |
+| `fieldwork_items` | working files and folders | *name* | name_digest (of the lower-cased name; names are unique per folder ignoring case), kind, parent_id, storage_key, size |
 | `chat_threads`, `chat_messages` | AI assistant (`axiom_db::chat`) | *title*, *run_error*, *content* | agent (`project_ask`/`project_agent`), model_id, run_state (`idle`, `running`, `completed`, `interrupted`, `error`, `cancelled`), run_id, run_owner, run_heartbeat; messages ordered by `seq` |
 | `plugin_kv` | private key-value store per plugin (`axiom_plugins::kv`) | – | `(plugin_id, key)` primary key, value jsonb |
-| `backup_log` | backups and restores made (`axiom_db::backups`) | – | kind (`backup`, `restore`), user_id (`NULL`: command line) |
+| `backup_log` | backups and restores made (`axiom_db::backups`) | – | kind (`backup`, `restore`), user_id (`NULL`: command line), missing_files (known to the database, but not in the storage) |
+| `lookup_key` | the one key of the digests of names and of the search (`axiom_db::lookup`) | *key* | made at the first use |
 
 Foreign keys that matter for permissions and deletion:
 

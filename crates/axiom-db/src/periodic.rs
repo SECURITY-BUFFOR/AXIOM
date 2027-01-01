@@ -62,15 +62,6 @@ pub async fn finish(pool: &PgPool, id: &str, error: Option<&str>) -> DbResult<()
     Ok(())
 }
 
-/// Let a task run again right away (manual "run now").
-pub async fn mark_due(pool: &PgPool, id: &str) -> DbResult<()> {
-    sqlx::query("UPDATE periodic_tasks SET started = NULL WHERE id = $1 AND status <> 'running'")
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 pub async fn list(pool: &PgPool) -> DbResult<Vec<PeriodicRow>> {
     Ok(sqlx::query_as("SELECT * FROM periodic_tasks ORDER BY id")
         .fetch_all(pool)

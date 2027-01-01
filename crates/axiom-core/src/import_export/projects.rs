@@ -52,15 +52,6 @@ pub enum Scope {
 /// Largest fieldwork file accepted from an archive (as for uploads).
 const MAX_FIELDWORK_FILE: usize = crate::files::MAX_UPLOAD_BYTES;
 
-/// Keyed digest of a fieldwork item name (lookups and duplicate checks without opening the
-/// sealed names), shared by the import and the fieldwork service. Names are compared ignoring
-/// case, as the import's renaming does (`scan.xml` and `Scan.xml` collide).
-pub fn fieldwork_name_digest(ctx: &AppContext, name: &str) -> Vec<u8> {
-    static LABEL: &[u8] = b"axiom fieldwork item name";
-    let key = axiom_crypto::hash::hmac_sha3_256(ctx.settings.secret_key.as_bytes(), LABEL);
-    axiom_crypto::hash::hmac_sha3_256(&key, name.to_lowercase().as_bytes())
-}
-
 // ---------------------------------------------------------------------------------------
 // export
 // ---------------------------------------------------------------------------------------
@@ -1156,7 +1147,7 @@ async fn import_fieldwork(
                     parent_id: parent,
                     kind,
                     name: &sealed,
-                    name_hash: &fieldwork_name_digest(ctx, &name),
+                    name_hash: &crate::fieldwork::name_digest(ctx, &name).await?,
                     file: key.as_deref(),
                     size,
                     created_by_id: Some(caller.id()),

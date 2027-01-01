@@ -485,6 +485,7 @@ dependencies = [
  "http-body-util",
  "mime_guess",
  "pgp",
+ "redis",
  "reqwest",
  "serde",
  "serde_json",

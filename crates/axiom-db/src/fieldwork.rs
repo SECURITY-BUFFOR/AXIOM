@@ -1,7 +1,7 @@
 //! `fieldwork_items`: working files and folders of a project.
 //!
 //! Names are sealed; `name_digest` is a keyed digest of the case-folded name (computed by
-//! `axiom_core::import_export::projects::fieldwork_name_digest`) for duplicate checks.
+//! `axiom_core::lookup`) for duplicate checks.
 
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgExecutor, PgPool};

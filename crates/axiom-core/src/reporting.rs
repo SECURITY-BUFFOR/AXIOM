@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::access::Caller;
 use crate::collab::{self, Change};
+use crate::comments;
 use crate::designs::{Design, DesignService};
 use crate::domain::{id_field, status_field};
 use crate::fielddata;
@@ -812,6 +813,8 @@ impl ReportingService {
         let texts = fielddata::overlay(&fields.finding_fields, &Map::new(), &texts);
         // A field of the design can have another type than the one of the templates.
         let mut data = fielddata::migrate(&fields.finding_fields, &texts, &mut Map::new());
+        let (from, to) = (Owner::template(tid), Owner::project(p.id()));
+        files::copy_referenced(ctx, from, to, &mut data).await?;
         // Optional `data`: values that replace the template's (AI agent, scan import).
         if let Some(given) = input_data(input)? {
             data = fielddata::overlay(&fields.finding_fields, &data, &given);
@@ -824,17 +827,10 @@ impl ReportingService {
             &p,
             batch,
             &fields,
-            data.clone(),
+            data,
             "in-progress".into(),
             assignee,
             Some(tid),
-        )
-        .await?;
-        files::copy_referenced(
-            ctx,
-            Owner::template(tid),
-            Owner::project(p.id()),
-            &Value::Object(data),
         )
         .await?;
         axiom_db::templates::increment_usage(&ctx.db.pool, tid).await?;
@@ -882,6 +878,7 @@ impl ReportingService {
             keep_keys.push(def.id.clone());
         }
         axiom_db::sections::delete_others(&mut *tx, p.id(), &keep_keys).await?;
+        comments::follow_sections(&mut *tx, p.id(), &fields.report_sections).await?;
         extra.insert("report_extra".into(), Value::Object(merged));
         for f in Self::load_findings(ctx, p.id()).await? {
             let object = f.row.id.to_string();

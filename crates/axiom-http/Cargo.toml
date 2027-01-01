@@ -40,6 +40,7 @@ sha2.workspace = true
 http-body-util.workspace = true
 totp-rs.workspace = true
 tar = "0.4"
+redis.workspace = true
 flate2 = "1"
 tokio-tungstenite = "0.26"
 pgp = "0.21"

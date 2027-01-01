@@ -28,22 +28,15 @@ pub async fn create(
     auth.require_admin()?;
     let key = required_str(&body, "key")?;
     backup::check_key(&ctx, Some(&key))?;
-    let path = std::env::temp_dir().join(format!(
-        "axiom-backup-{}.axiom-backup",
-        axiom_crypto::hash::random_hex(8)
-    ));
-    let made = backup::create(&ctx, &path, Some(auth.user.id)).await;
-    if let Err(e) = made {
-        let _ = std::fs::remove_file(&path);
-        return Err(e.into());
-    }
+    // The open file stays readable after the folder is gone, so nothing is left behind whether
+    // or not the download completes.
+    let folder = backup::WorkDir::new()?;
+    let path = folder.path().join("download");
+    backup::create(&ctx, &path, Some(auth.user.id)).await?;
     let file = tokio::fs::File::open(&path)
         .await
-        .map_err(ApiError::internal);
-    // The open file stays readable after its name is removed, so nothing is left behind
-    // whether or not the download completes.
-    let _ = std::fs::remove_file(&path);
-    let file = file?;
+        .map_err(ApiError::internal)?;
+    drop(folder);
     let name = format!(
         "axiom-{}.axiom-backup",
         chrono::Utc::now().format("%Y%m%d-%H%M%S")

@@ -881,7 +881,8 @@ impl ProjectService {
         Ok(())
     }
 
-    /// Gives the project a fresh copy of its design to change (`customize-projecttype`).
+    /// The project gets a design of its own to change (`customize-projecttype`). Mostly it has
+    /// one already, made when the project was created.
     pub async fn customize_design(
         ctx: &AppContext,
         caller: &Caller,
@@ -891,6 +892,10 @@ impl ProjectService {
         caller.require_guest_rule(ctx, GuestRule::UpdateProjectSettings)?;
         let (p, mut batch) = Self::begin_change(ctx, id).await?;
         let current = DesignService::load(ctx, p.row.design_id).await?;
+        if current.row.project_id == Some(id) {
+            axiom_db::designs::set_source(&ctx.db.pool, current.id(), "customized").await?;
+            return Ok(p);
+        }
         let p = Self::switch_design(ctx, &p, &current, "customized").await?;
         batch.push(Change::key("project.project_type", json!(p.row.design_id)));
         batch.commit(ctx).await?;

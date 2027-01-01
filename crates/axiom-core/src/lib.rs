@@ -37,6 +37,7 @@ pub mod import_export;
 pub mod languages;
 pub mod locks;
 pub mod login;
+pub mod lookup;
 pub mod mail;
 pub mod mfa;
 pub mod notes;
@@ -89,6 +90,8 @@ pub struct AppContext {
     pub config: Arc<Configuration>,
     pub db: Db,
     pub cipher: Cipher,
+    /// Finds sealed names and words.
+    pub lookup: lookup::LookupKey,
     pub redis: Option<redis::aio::ConnectionManager>,
     pub storages: Storages,
     /// Domain events for plugins.
@@ -138,6 +141,7 @@ impl AppContext {
             config,
             db,
             cipher,
+            lookup: lookup::LookupKey::default(),
             storages,
             collab: hub,
             redis,

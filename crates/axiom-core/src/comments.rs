@@ -12,6 +12,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use axiom_db::comments::{AnswerRow, CommentRow, NewComment};
+use axiom_db::sqlx::PgConnection;
+use axiom_fields::ReportSection;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -621,6 +623,27 @@ pub async fn open_comments(
         .into_iter()
         .map(|c| Ok((c.field_path, ctx.cipher.dec_str(&c.body)?)))
         .collect()
+}
+
+/// Comments follow their field into another section. Those on a field that is gone stay: it may
+/// come back.
+pub async fn follow_sections(
+    tx: &mut PgConnection,
+    project_id: Uuid,
+    sections: &[ReportSection],
+) -> Result<(), ApiError> {
+    for c in axiom_db::comments::list(&mut *tx, project_id, None, None).await? {
+        let Some((Target::Section(key), rest)) = parse_path(&c.field_path) else {
+            continue;
+        };
+        let holds = |s: &&ReportSection| s.fields.iter().any(|f| f.id == rest[0]);
+        let now = sections.iter().find(holds).map(|s| &s.id);
+        if let Some(now) = now.filter(|now| **now != key) {
+            let path = format!("sections.{now}.data.{}", rest.join("."));
+            axiom_db::comments::set_path(&mut *tx, c.id, &path).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Removes the comments on a finding that is being deleted.

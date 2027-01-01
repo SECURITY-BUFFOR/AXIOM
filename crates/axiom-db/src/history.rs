@@ -35,16 +35,26 @@ pub struct ObjectKey<'a> {
     pub project_id: Option<Uuid>,
 }
 
+impl ObjectKey<'_> {
+    /// The condition for `$1` to `$3`. PostgreSQL finds neither `IS NOT DISTINCT FROM` nor a
+    /// parameter that may be NULL in an index.
+    fn condition(&self) -> &'static str {
+        match self.project_id {
+            Some(_) => "model = $1 AND object_id = $2 AND project_id = $3",
+            None => "model = $1 AND object_id = $2 AND project_id IS NULL AND $3::uuid IS NULL",
+        }
+    }
+}
+
 /// The newest entry of an object.
 pub async fn latest<'e>(
     exec: impl PgExecutor<'e>,
     key: ObjectKey<'_>,
 ) -> DbResult<Option<HistoryRow>> {
-    Ok(sqlx::query_as(
-        "SELECT * FROM history_entries WHERE model = $1 AND object_id = $2 \
-           AND project_id IS NOT DISTINCT FROM $3 \
-         ORDER BY history_date DESC, id DESC LIMIT 1",
-    )
+    Ok(sqlx::query_as(&format!(
+        "SELECT * FROM history_entries WHERE {} ORDER BY history_date DESC, id DESC LIMIT 1",
+        key.condition()
+    ))
     .bind(key.model)
     .bind(key.object_id)
     .bind(key.project_id)
@@ -73,14 +83,33 @@ pub async fn insert<'e>(
     .await?)
 }
 
-/// Replaces the snapshot of an entry with a newer one (same user, same editing window).
-pub async fn merge<'e>(exec: impl PgExecutor<'e>, id: i64, data: &[u8]) -> DbResult<()> {
-    sqlx::query("UPDATE history_entries SET data = $2, history_date = now() WHERE id = $1")
-        .bind(id)
-        .bind(data)
-        .execute(exec)
-        .await?;
-    Ok(())
+/// Writes a newer snapshot into the last change by this user, when their editing window began
+/// after `since` and the object was not created or deleted after it. False: there is none.
+pub async fn merge<'e>(
+    exec: impl PgExecutor<'e>,
+    key: ObjectKey<'_>,
+    user_id: Option<Uuid>,
+    since: DateTime<Utc>,
+    data: &[u8],
+) -> DbResult<bool> {
+    let of_object = key.condition();
+    let merged = sqlx::query(&format!(
+        "UPDATE history_entries SET data = $6, history_date = now() WHERE id = ( \
+           SELECT id FROM history_entries WHERE {of_object} AND history_type = '~' \
+             AND user_id IS NOT DISTINCT FROM $4 AND window_start > $5 \
+             AND id > COALESCE((SELECT max(id) FROM history_entries \
+                                WHERE {of_object} AND history_type <> '~'), 0) \
+           ORDER BY id DESC LIMIT 1)"
+    ))
+    .bind(key.model)
+    .bind(key.object_id)
+    .bind(key.project_id)
+    .bind(user_id)
+    .bind(since)
+    .bind(data)
+    .execute(exec)
+    .await?;
+    Ok(merged.rows_affected() > 0)
 }
 
 /// Filter of a timeline: one object, or every object of a project.
@@ -99,11 +128,11 @@ pub async fn timeline(
     limit: i64,
 ) -> DbResult<Vec<HistoryRow>> {
     match t {
-        Timeline::Object(key) => Ok(sqlx::query_as(
-            "SELECT * FROM history_entries WHERE model = $1 AND object_id = $2 \
-               AND project_id IS NOT DISTINCT FROM $3 \
+        Timeline::Object(key) => Ok(sqlx::query_as(&format!(
+            "SELECT * FROM history_entries WHERE {} \
              ORDER BY history_date DESC, id DESC OFFSET $4 LIMIT $5",
-        )
+            key.condition()
+        ))
         .bind(key.model)
         .bind(key.object_id)
         .bind(key.project_id)
@@ -129,11 +158,11 @@ pub async fn as_of(
     key: ObjectKey<'_>,
     at: DateTime<Utc>,
 ) -> DbResult<Option<HistoryRow>> {
-    Ok(sqlx::query_as(
-        "SELECT * FROM history_entries WHERE model = $1 AND object_id = $2 \
-           AND project_id IS NOT DISTINCT FROM $3 AND history_date <= $4 \
+    Ok(sqlx::query_as(&format!(
+        "SELECT * FROM history_entries WHERE {} AND history_date <= $4 \
          ORDER BY history_date DESC, id DESC LIMIT 1",
-    )
+        key.condition()
+    ))
     .bind(key.model)
     .bind(key.object_id)
     .bind(key.project_id)
@@ -144,11 +173,10 @@ pub async fn as_of(
 
 /// The oldest entry of an object.
 pub async fn first(pool: &PgPool, key: ObjectKey<'_>) -> DbResult<Option<HistoryRow>> {
-    Ok(sqlx::query_as(
-        "SELECT * FROM history_entries WHERE model = $1 AND object_id = $2 \
-           AND project_id IS NOT DISTINCT FROM $3 \
-         ORDER BY history_date, id LIMIT 1",
-    )
+    Ok(sqlx::query_as(&format!(
+        "SELECT * FROM history_entries WHERE {} ORDER BY history_date, id LIMIT 1",
+        key.condition()
+    ))
     .bind(key.model)
     .bind(key.object_id)
     .bind(key.project_id)
@@ -176,7 +204,8 @@ pub async fn project_as_of(
 }
 
 /// Thins old history: for entries older than `hourly_before` one entry (the newest) per object
-/// and hour is kept, for entries older than `daily_before` one per object and day.
+/// and hour is kept, for entries older than `daily_before` one per object and day. The entry of
+/// the creation always stays: it says who created the object, and since when it exists.
 pub async fn thin(
     pool: &PgPool,
     hourly_before: DateTime<Utc>,
@@ -193,7 +222,7 @@ pub async fn thin(
                  PARTITION BY model, object_id, project_id, date_trunc('{unit}', history_date) \
                  ORDER BY history_date DESC, id DESC) AS rn \
                FROM history_entries \
-               WHERE history_date < $2 AND ($1::timestamptz IS NULL OR history_date >= $1)) x \
+               WHERE history_type <> '+' AND history_date < $2 AND ($1::timestamptz IS NULL OR history_date >= $1)) x \
              WHERE h.id = x.id AND x.rn > 1"
         ))
         .bind(from)
@@ -216,22 +245,34 @@ pub async fn delete_project(pool: &PgPool, project_id: Uuid) -> DbResult<u64> {
     )
 }
 
-/// Id and sealed snapshot of the next `limit` history entries of a project after the entry
-/// `after` (sections, findings, notes, the project itself), for finding uploads that older
-/// versions still reference.
-pub async fn project_snapshots(
+/// Id and sealed snapshot of the next `limit` entries of a timeline after the entry `after`, for
+/// finding uploads that older versions still reference.
+pub async fn snapshots(
     pool: &PgPool,
-    project_id: Uuid,
+    t: Timeline<'_>,
     after: i64,
     limit: i64,
 ) -> DbResult<Vec<(i64, Vec<u8>)>> {
-    Ok(sqlx::query_as(
-        "SELECT id, data FROM history_entries WHERE project_id = $1 AND id > $2 \
-         ORDER BY id LIMIT $3",
-    )
-    .bind(project_id)
-    .bind(after)
-    .bind(limit)
-    .fetch_all(pool)
-    .await?)
+    match t {
+        Timeline::Object(key) => Ok(sqlx::query_as(&format!(
+            "SELECT id, data FROM history_entries WHERE {} AND id > $4 ORDER BY id LIMIT $5",
+            key.condition()
+        ))
+        .bind(key.model)
+        .bind(key.object_id)
+        .bind(key.project_id)
+        .bind(after)
+        .bind(limit)
+        .fetch_all(pool)
+        .await?),
+        Timeline::Project(pid) => Ok(sqlx::query_as(
+            "SELECT id, data FROM history_entries WHERE project_id = $1 AND id > $2 \
+             ORDER BY id LIMIT $3",
+        )
+        .bind(pid)
+        .bind(after)
+        .bind(limit)
+        .fetch_all(pool)
+        .await?),
+    }
 }

@@ -102,6 +102,16 @@ pub async fn get<'e>(exec: impl PgExecutor<'e>, id: Uuid) -> DbResult<Option<Des
         .await?)
 }
 
+/// Where the design comes from.
+pub async fn set_source<'e>(exec: impl PgExecutor<'e>, id: Uuid, source: &str) -> DbResult<()> {
+    sqlx::query("UPDATE designs SET source = $2 WHERE id = $1")
+        .bind(id)
+        .bind(source)
+        .execute(exec)
+        .await?;
+    Ok(())
+}
+
 pub async fn delete<'e>(exec: impl PgExecutor<'e>, id: Uuid) -> DbResult<bool> {
     Ok(sqlx::query("DELETE FROM designs WHERE id = $1")
         .bind(id)

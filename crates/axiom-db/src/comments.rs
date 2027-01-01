@@ -146,6 +146,16 @@ pub async fn set_text_range<'e>(
     Ok(())
 }
 
+/// The field of a comment is at another place now.
+pub async fn set_path<'e>(exec: impl PgExecutor<'e>, id: Uuid, path: &str) -> DbResult<()> {
+    sqlx::query("UPDATE comments SET field_path = $2 WHERE id = $1")
+        .bind(id)
+        .bind(path)
+        .execute(exec)
+        .await?;
+    Ok(())
+}
+
 pub async fn delete<'e>(exec: impl PgExecutor<'e>, project_id: Uuid, id: Uuid) -> DbResult<bool> {
     Ok(
         sqlx::query("DELETE FROM comments WHERE project_id = $1 AND id = $2")

@@ -14,28 +14,34 @@ pub struct BackupLogRow {
     pub kind: String,
     /// `None` for the command line.
     pub user_id: Option<Uuid>,
+    /// Stored files that could not be included, because the storage does not have them.
+    pub missing_files: i32,
 }
 
 pub async fn insert<'e>(
     exec: impl PgExecutor<'e>,
     kind: &str,
     user_id: Option<Uuid>,
-) -> DbResult<BackupLogRow> {
-    Ok(sqlx::query_as(
-        "INSERT INTO backup_log (id, kind, user_id) VALUES (gen_random_uuid(), $1, $2) RETURNING *",
+    missing_files: i32,
+) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO backup_log (id, kind, user_id, missing_files) \
+         VALUES (gen_random_uuid(), $1, $2, $3)",
     )
     .bind(kind)
     .bind(user_id)
-    .fetch_one(exec)
-    .await?)
+    .bind(missing_files)
+    .execute(exec)
+    .await?;
+    Ok(())
 }
 
-/// Time of the latest entry of this kind.
-pub async fn latest<'e>(exec: impl PgExecutor<'e>, kind: &str) -> DbResult<Option<DateTime<Utc>>> {
+/// The latest entry of this kind.
+pub async fn latest<'e>(exec: impl PgExecutor<'e>, kind: &str) -> DbResult<Option<BackupLogRow>> {
     Ok(
-        sqlx::query_scalar("SELECT max(created) FROM backup_log WHERE kind = $1")
+        sqlx::query_as("SELECT * FROM backup_log WHERE kind = $1 ORDER BY created DESC LIMIT 1")
             .bind(kind)
-            .fetch_one(exec)
+            .fetch_optional(exec)
             .await?,
     )
 }

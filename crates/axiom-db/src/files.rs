@@ -1,11 +1,11 @@
 //! `stored_files`: uploaded images, files and design assets (names sealed, keyed digests of
 //! the names for uniqueness and lookup).
 //!
-//! `owner_kind`: `project`, `user_notes`, `design`, `template`, `share_pending`;
+//! `owner_kind`: `project`, `user_notes`, `design`, `template`;
 //! `kind`: `image`, `file`, `asset`.
 
 use chrono::{DateTime, Utc};
-use sqlx::{FromRow, PgExecutor, PgPool};
+use sqlx::{FromRow, PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::DbResult;
@@ -138,12 +138,24 @@ pub async fn delete_owner(
     .await?)
 }
 
+/// Until the end of the transaction nobody else copies this content or deletes it.
+pub async fn lock_content(tx: &mut PgConnection, storage_key: &str) -> DbResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(storage_key)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
 /// True while another row still points at the same stored content (copies share content).
-pub async fn storage_key_in_use(pool: &PgPool, storage_key: &str) -> DbResult<bool> {
+pub async fn storage_key_in_use<'e>(
+    exec: impl PgExecutor<'e>,
+    storage_key: &str,
+) -> DbResult<bool> {
     Ok(
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM stored_files WHERE storage_key = $1)")
             .bind(storage_key)
-            .fetch_one(pool)
+            .fetch_one(exec)
             .await?,
     )
 }

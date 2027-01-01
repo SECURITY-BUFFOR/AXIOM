@@ -6,13 +6,15 @@
 //! (project copy, finding from template, …) share the stored content; the content is removed
 //! when the last row pointing at it is deleted.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use axiom_db::files::{FileRow, NewFile};
+use axiom_db::sqlx::PgConnection;
 
-use crate::file_links::{Search, link_name};
-use crate::{ApiError, AppContext};
+use crate::file_links::{Renames, Search, link_name};
+use crate::import_export::rewrite_refs;
+use crate::{ApiError, AppContext, lookup};
 
 pub use crate::file_links::referenced_names;
 
@@ -157,10 +159,9 @@ pub struct Upload {
     pub data: Vec<u8>,
 }
 
-fn name_digest(ctx: &AppContext, name: &str) -> Vec<u8> {
-    static LABEL: &[u8] = b"axiom stored file name";
-    let key = axiom_crypto::hash::hmac_sha3_256(ctx.settings.secret_key.as_bytes(), LABEL);
-    axiom_crypto::hash::hmac_sha3_256(&key, name.as_bytes())
+async fn name_digest(ctx: &AppContext, name: &str) -> Result<Vec<u8>, ApiError> {
+    let digests = lookup::digests(ctx, lookup::Purpose::FileName).await?;
+    Ok(digests.of(name.as_bytes()))
 }
 
 /// A safe file name: last path component, no control characters, at most 200 characters.
@@ -210,15 +211,21 @@ fn storage_error(e: axiom_storage::StorageError) -> ApiError {
     }
 }
 
+/// Content that is in the storage already.
+struct Content<'a> {
+    key: &'a str,
+    size: i64,
+    uploaded_by: Option<Uuid>,
+}
+
 /// Stores content under a free name for the owner (numbering the name when taken).
 async fn insert_named(
     ctx: &AppContext,
+    conn: &mut PgConnection,
     owner: Owner,
     kind: FileKind,
     wanted: &str,
-    storage_key: &str,
-    size: i64,
-    uploaded_by: Option<Uuid>,
+    content: Content<'_>,
 ) -> Result<StoredFile, ApiError> {
     for n in 1..1000u32 {
         let name = if n == 1 {
@@ -227,9 +234,9 @@ async fn insert_named(
             numbered(wanted, n)
         };
         let sealed = ctx.cipher.enc_str(&name)?;
-        let digest = name_digest(ctx, &name);
+        let digest = name_digest(ctx, &name).await?;
         let row = axiom_db::files::insert(
-            &ctx.db.pool,
+            &mut *conn,
             &NewFile {
                 id: Uuid::new_v4(),
                 owner_kind: owner.kind.as_str(),
@@ -237,9 +244,9 @@ async fn insert_named(
                 kind: kind.as_str(),
                 name: &sealed,
                 name_digest: &digest,
-                storage_key,
-                size,
-                uploaded_by_id: uploaded_by,
+                storage_key: content.key,
+                size: content.size,
+                uploaded_by_id: content.uploaded_by,
             },
         )
         .await?;
@@ -306,17 +313,16 @@ pub async fn upload(
         .put(&key, &data)
         .await
         .map_err(storage_error)?;
-    match insert_named(
-        ctx,
-        owner,
-        kind,
-        &name,
-        &key,
-        data.len() as i64,
+    let content = Content {
+        key: &key,
+        size: data.len() as i64,
         uploaded_by,
-    )
-    .await
-    {
+    };
+    let inserted = match ctx.db.pool.acquire().await {
+        Ok(mut conn) => insert_named(ctx, &mut conn, owner, kind, &name, content).await,
+        Err(e) => Err(axiom_db::DbError::from(e).into()),
+    };
+    match inserted {
         Ok(f) => Ok(f),
         Err(e) => {
             let _ = kind.storage(ctx).delete(&key).await;
@@ -387,7 +393,7 @@ pub async fn get_by_name(
         owner.kind.as_str(),
         owner.id,
         kind.as_str(),
-        &name_digest(ctx, name),
+        &name_digest(ctx, name).await?,
     )
     .await?
     .ok_or_else(ApiError::not_found)?;
@@ -405,20 +411,29 @@ pub async fn content(ctx: &AppContext, file: &StoredFile) -> Result<Vec<u8>, Api
 
 async fn release_content(ctx: &AppContext, rows: &[FileRow]) {
     for row in rows {
-        match axiom_db::files::storage_key_in_use(&ctx.db.pool, &row.storage_key).await {
-            Ok(false) => {
-                if let Err(e) = FileKind::parse(&row.kind)
-                    .storage(ctx)
-                    .delete(&row.storage_key)
-                    .await
-                {
-                    tracing::warn!("could not delete stored content {}: {e}", row.storage_key);
-                }
-            }
-            Ok(true) => {}
-            Err(e) => tracing::warn!("could not check stored content use: {e}"),
+        if let Err(e) = delete_unused(ctx, row).await {
+            tracing::warn!(
+                "could not delete stored content {}: {}",
+                row.storage_key,
+                e.message()
+            );
         }
     }
+}
+
+/// Deletes the content of a deleted file, unless a copy still has it.
+async fn delete_unused(ctx: &AppContext, row: &FileRow) -> Result<(), ApiError> {
+    let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
+    // Nobody makes a copy until it is gone.
+    axiom_db::files::lock_content(&mut tx, &row.storage_key).await?;
+    if !axiom_db::files::storage_key_in_use(&mut *tx, &row.storage_key).await? {
+        FileKind::parse(&row.kind)
+            .storage(ctx)
+            .delete(&row.storage_key)
+            .await
+            .map_err(storage_error)?;
+    }
+    Ok(())
 }
 
 pub async fn delete(
@@ -441,41 +456,48 @@ pub async fn delete_owner(ctx: &AppContext, owner: Owner) -> Result<(), ApiError
     Ok(())
 }
 
-async fn copy_rows(ctx: &AppContext, rows: Vec<FileRow>, to: Owner) -> Result<(), ApiError> {
-    for row in rows {
-        let file = open(ctx, row)?;
-        let kind = file.kind();
-        // Same name in the target: keep the existing file (references stay valid).
-        if axiom_db::files::by_digest(
-            &ctx.db.pool,
-            to.kind.as_str(),
-            to.id,
-            kind.as_str(),
-            &name_digest(ctx, &file.name),
-        )
-        .await?
-        .is_some()
-        {
+/// Gives the files to another owner as well; the copies share the content. A file of another
+/// content that has the name already keeps it: the copy gets a numbered name.
+async fn share_with(
+    ctx: &AppContext,
+    files: Vec<StoredFile>,
+    to: Owner,
+) -> Result<Renames, ApiError> {
+    let mut names = Vec::new();
+    for file in files {
+        let (row, kind) = (&file.row, file.kind());
+        let digest = name_digest(ctx, &file.name).await?;
+        let mut tx = ctx.db.pool.begin().await.map_err(axiom_db::DbError::from)?;
+        axiom_db::files::lock_content(&mut tx, &row.storage_key).await?;
+        if !axiom_db::files::storage_key_in_use(&mut *tx, &row.storage_key).await? {
+            continue; // Deleted since it was listed.
+        }
+        let (owner, k) = (to.kind.as_str(), kind.as_str());
+        let there = axiom_db::files::by_digest(&mut *tx, owner, to.id, k, &digest).await?;
+        if there.is_some_and(|t| t.storage_key == row.storage_key) {
             continue;
         }
-        insert_named(
-            ctx,
-            to,
-            kind,
-            &file.name,
-            &file.row.storage_key,
-            file.row.size,
-            file.row.uploaded_by_id,
-        )
-        .await?;
+        let content = Content {
+            key: &row.storage_key,
+            size: row.size,
+            uploaded_by: row.uploaded_by_id,
+        };
+        let copy = insert_named(ctx, &mut tx, to, kind, &file.name, content).await?;
+        tx.commit().await.map_err(axiom_db::DbError::from)?;
+        names.push(((kind, file.name), (kind, copy.name)));
     }
-    Ok(())
+    Ok(Renames::new(names))
 }
 
-/// Copies every file of `from` to `to` (content shared).
+/// Copies every file of `from` to `to`, which is new.
 pub async fn copy_all(ctx: &AppContext, from: Owner, to: Owner) -> Result<(), ApiError> {
     let rows = axiom_db::files::list(&ctx.db.pool, from.kind.as_str(), from.id, None).await?;
-    copy_rows(ctx, rows, to).await
+    let files = rows
+        .into_iter()
+        .map(|row| open(ctx, row))
+        .collect::<Result<_, _>>()?;
+    share_with(ctx, files, to).await?;
+    Ok(())
 }
 
 /// The images and files of `owner` that the texts link to.
@@ -506,18 +528,21 @@ pub fn strings_of(v: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// Copies the images and files that `data` references from `from` to `to`.
+/// Copies the images and files that `data` links to from `from` to `to`. The links follow when
+/// a copy gets another name.
 pub async fn copy_referenced(
     ctx: &AppContext,
     from: Owner,
     to: Owner,
-    data: &Value,
+    data: &mut Map<String, Value>,
 ) -> Result<(), ApiError> {
     let mut texts = Vec::new();
-    strings_of(data, &mut texts);
+    data.values().for_each(|v| strings_of(v, &mut texts));
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
     let files = referenced(ctx, from, &texts).await?;
-    copy_rows(ctx, files.into_iter().map(|f| f.row).collect(), to).await
+    let renames = share_with(ctx, files, to).await?;
+    data.values_mut().for_each(|v| rewrite_refs(v, &renames));
+    Ok(())
 }
 
 #[cfg(test)]

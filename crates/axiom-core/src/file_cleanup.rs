@@ -7,19 +7,21 @@
 //!   kept report values, notes, comments and answers, and every history snapshot of the
 //!   project (so older versions keep their images);
 //! * personal notebooks: the notes of the user;
-//! * templates: the data of every translation.
+//! * templates: the data of every translation, and the history of the template.
 //!
 //! Design assets are never removed here (templates and styles name them freely), nor are
 //! uploads that wait for approval through a share link.
 
 use std::collections::HashMap;
 
+use axiom_db::history::{ObjectKey, Timeline};
 use chrono::Utc;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::file_links::Search;
 use crate::files::{self, Owner, OwnerKind, StoredFile};
+use crate::history::HistoryObject;
 use crate::{ApiError, AppContext};
 
 /// Uploads younger than this are never removed.
@@ -70,10 +72,14 @@ impl Reader<'_> {
         for a in axiom_db::comments::answers(pool, &ids).await? {
             self.text(&a.body)?;
         }
-        // The history can be large: a part at a time, and no more than needed.
+        self.history(Timeline::Project(pid)).await
+    }
+
+    /// The history can be large: a part at a time, and no more than needed.
+    async fn history(&mut self, timeline: Timeline<'_>) -> Result<(), ApiError> {
         let mut after = 0;
         while !self.search.is_done() {
-            let part = axiom_db::history::project_snapshots(pool, pid, after, 50).await?;
+            let part = axiom_db::history::snapshots(&self.ctx.db.pool, timeline, after, 50).await?;
             let Some((last, _)) = part.last() else {
                 break;
             };
@@ -97,7 +103,13 @@ impl Reader<'_> {
         for t in axiom_db::templates::translations(&self.ctx.db.pool, &[tid]).await? {
             self.json(&t.data)?;
         }
-        Ok(())
+        // Every change of a translation is a change of its template.
+        self.history(Timeline::Object(ObjectKey {
+            model: HistoryObject::Template.as_str(),
+            object_id: &tid.to_string(),
+            project_id: None,
+        }))
+        .await
     }
 }
 

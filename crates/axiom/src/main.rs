@@ -194,6 +194,7 @@ async fn main() -> anyhow::Result<()> {
             if !ctx.db.migrations_applied().await? {
                 tracing::warn!("database has pending migrations; run `axiom migrate`");
             }
+            prepare(&ctx).await;
             if !ctx.settings.disable_periodic_tasks {
                 axiom_core::tasks::spawn_scheduler(ctx.clone(), std::time::Duration::from_secs(30));
             }
@@ -203,6 +204,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Worker => {
             let ctx = AppContext::init(settings).await?;
+            prepare(&ctx).await;
             axiom_core::tasks::spawn_scheduler(ctx.clone(), std::time::Duration::from_secs(30));
             let consumer = format!(
                 "{}-{}",
@@ -342,6 +344,12 @@ async fn main() -> anyhow::Result<()> {
                 "restored {} rows and {} files (backup from {})",
                 summary["rows"], summary["files"], summary["created"]
             );
+            if summary["missing_files"] != 0 {
+                eprintln!(
+                    "warning: {} files were missing already when the backup was made",
+                    summary["missing_files"]
+                );
+            }
             Ok(())
         }
         Command::ConfigDocs => {
@@ -479,37 +487,43 @@ async fn plugin_command(settings: Settings, cmd: PluginCmd) -> anyhow::Result<()
     }
 }
 
+/// What takes a while after an update is better done before the first request needs it.
+async fn prepare(ctx: &AppContext) {
+    if let Err(e) = axiom_core::lookup::prepare(ctx).await {
+        tracing::warn!("the search is not ready yet: {}", e.message());
+    }
+}
+
 /// `axiom backup --output FILE` (`-` writes to standard output).
 async fn backup_command(ctx: &AppContext, output: &std::path::Path) -> anyhow::Result<()> {
+    let message = |e: axiom_core::ApiError| anyhow::anyhow!("{}", e.message());
     let to_stdout = output.as_os_str() == "-";
+    let folder = axiom_core::backup::WorkDir::new().map_err(message)?;
     let path = if to_stdout {
-        std::env::temp_dir().join(format!(
-            "axiom-backup-{}.axiom-backup",
-            axiom_crypto::hash::random_hex(8)
-        ))
+        folder.path().join("output")
     } else {
         output.to_path_buf()
     };
-    let made = axiom_core::backup::create(ctx, &path, None).await;
-    let (rows, files) = match made {
-        Ok(n) => n,
-        Err(e) => {
-            if to_stdout {
-                let _ = std::fs::remove_file(&path);
-            }
-            bail!("{}", e.message());
-        }
-    };
+    let made = axiom_core::backup::create(ctx, &path, None)
+        .await
+        .map_err(message)?;
+    let (rows, files) = (made.rows, made.files);
     if to_stdout {
-        let copied = std::fs::File::open(&path).and_then(|mut f| {
-            let mut out = std::io::stdout().lock();
-            std::io::copy(&mut f, &mut out)?;
-            std::io::Write::flush(&mut out)
-        });
-        let _ = std::fs::remove_file(&path);
-        copied.context("writing the backup to standard output")?;
+        std::fs::File::open(&path)
+            .and_then(|mut f| {
+                let mut out = std::io::stdout().lock();
+                std::io::copy(&mut f, &mut out)?;
+                std::io::Write::flush(&mut out)
+            })
+            .context("writing the backup to standard output")?;
     }
     tracing::info!("backup written: {rows} rows, {files} files");
+    if made.missing > 0 {
+        eprintln!(
+            "warning: {} files are not in the storage and so not in the backup; the lines above name them",
+            made.missing
+        );
+    }
     if !to_stdout {
         println!(
             "backup written to {} ({rows} rows, {files} files)",

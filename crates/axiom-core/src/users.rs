@@ -698,6 +698,10 @@ impl UserService {
             }
             Err(e) => return Err(e.into()),
         }
+        // What belongs to the personal notes.
+        let notes = crate::files::Owner::user_notes(target.id);
+        crate::files::delete_owner(ctx, notes).await?;
+        crate::collab::forget_stream(ctx, target.id).await?;
         audit::record(
             ctx,
             Event::UserDeleted,

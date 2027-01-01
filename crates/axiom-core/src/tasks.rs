@@ -84,6 +84,15 @@ pub async fn run_task(ctx: &AppContext, id: &str) -> Result<String, ApiError> {
     })
 }
 
+/// The outcome of `work`, also when it panics: whoever runs many tasks goes on with the next.
+async fn guarded<T: Send + 'static>(
+    work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::spawn(work)
+        .await
+        .unwrap_or_else(|e| Err(ApiError::internal(format!("the task ended suddenly: {e}"))))
+}
+
 /// Run every periodic task that is due (claimed atomically). Returns `(id, outcome)` per run.
 pub async fn run_due(ctx: &AppContext) -> Vec<(String, Result<String, String>)> {
     let mut out = Vec::new();
@@ -96,7 +105,10 @@ pub async fn run_due(ctx: &AppContext) -> Vec<(String, Result<String, String>)> 
                 continue;
             }
         }
-        let res = run_task(ctx, id).await.map_err(|e| e.message());
+        let (own, task) = (ctx.clone(), *id);
+        let res = guarded(async move { run_task(&own, task).await })
+            .await
+            .map_err(|e| e.message());
         match &res {
             Ok(summary) => tracing::info!("periodic task {id}: {summary}"),
             Err(e) => tracing::warn!("periodic task {id} failed: {e}"),
@@ -227,7 +239,8 @@ pub async fn run_job(ctx: &AppContext, job: &Value) -> Result<(), ApiError> {
     match job.get("type").and_then(Value::as_str) {
         Some("periodic") => {
             let id = job.get("id").and_then(Value::as_str).unwrap_or_default();
-            let res = run_task(ctx, id).await;
+            let (own, task) = (ctx.clone(), id.to_string());
+            let res = guarded(async move { run_task(&own, &task).await }).await;
             let _ = axiom_db::periodic::finish(
                 &ctx.db.pool,
                 id,
@@ -240,8 +253,9 @@ pub async fn run_job(ctx: &AppContext, job: &Value) -> Result<(), ApiError> {
     }
 }
 
-/// Consume the queue until the process stops (`axiom worker`). Failed jobs are retried by other
-/// consumers after a minute; after several deliveries they move to a dead-letter stream.
+/// Consume the queue until the process stops (`axiom worker`), one job at a time. Jobs that were
+/// not finished within [`STALE_SECS`] are tried again by whoever sees them first; after several
+/// deliveries they move to a dead-letter stream.
 pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()> {
     let (Some(shared), Some(url)) = (ctx.redis.clone(), ctx.settings.redis_url.clone()) else {
         tracing::warn!("worker: no Redis configured, only periodic tasks run");
@@ -268,10 +282,10 @@ pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()>
                 .arg(STREAM)
                 .arg(GROUP)
                 .arg(&consumer)
-                .arg(60_000)
+                .arg(STALE_SECS * 1000)
                 .arg("0")
                 .arg("COUNT")
-                .arg(10),
+                .arg(1),
             &mut cm,
         )
         .await;
@@ -286,7 +300,7 @@ pub async fn run_worker(ctx: AppContext, consumer: String) -> anyhow::Result<()>
                     .arg(GROUP)
                     .arg(&consumer)
                     .arg("COUNT")
-                    .arg(10)
+                    .arg(1)
                     .arg("BLOCK")
                     .arg(5000)
                     .arg("STREAMS")
@@ -398,4 +412,16 @@ async fn delivery_count(cm: &mut redis::aio::ConnectionManager, id: &str) -> i64
     v.ok()
         .and_then(|v| v.get(0).and_then(|e| e.get(3)).and_then(Value::as_i64))
         .unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_panic_is_a_failed_task() {
+        assert!(guarded(async { Ok(1) }).await.is_ok());
+        let broken = async |list: Vec<i32>| Ok(list[0]);
+        assert!(guarded(broken(Vec::new())).await.is_err());
+    }
 }

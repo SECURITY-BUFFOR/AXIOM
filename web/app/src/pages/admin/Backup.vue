@@ -13,7 +13,10 @@
         <v-alert v-if="status && !status.configured" type="warning" variant="tonal" density="compact" class="mb-4">
           Backups are off: set <code>BACKUP_KEY</code> (at least 20 characters) on the server.
         </v-alert>
-        <v-alert v-else-if="stale" type="info" variant="tonal" density="compact" class="mb-4">The last backup is more than a week old.</v-alert>
+        <v-alert v-if="status?.missing_files" type="warning" variant="tonal" density="compact" class="mb-4">
+          {{ status.missing_files === 1 ? 'One stored file was' : `${status.missing_files} stored files were` }} missing in the last backup. The server’s log names {{ status.missing_files === 1 ? 'it' : 'them' }}; an older backup may still have {{ status.missing_files === 1 ? 'it' : 'them' }}.
+        </v-alert>
+        <v-alert v-if="stale && status?.configured" type="info" variant="tonal" density="compact" class="mb-4">The last backup is more than a week old.</v-alert>
         <v-text-field
           v-model="key"
           :type="showKey ? 'text' : 'password'"
@@ -32,7 +35,7 @@
         </div>
         <v-divider class="my-5" />
         <h2 class="ax-section-title mb-2">Restoring</h2>
-        <p class="ax-meta mb-2">Restore on a server with the same AXIOM version and the same <code>ENCRYPTION_KEYS</code>:</p>
+        <p class="ax-meta mb-2">Restore on a server with the same or a newer AXIOM version and the same <code>ENCRYPTION_KEYS</code>, then restart AXIOM:</p>
         <pre class="restore-cmd">axiom restore --input backup.axiom-backup --yes</pre>
       </v-card>
 
@@ -66,7 +69,8 @@ import { useToastStore } from '@/stores/toast';
 import { dateTime, relative } from '@/util/format';
 
 const toast = useToastStore();
-const status = ref<{ configured: boolean; last_backup: string | null } | null>(null);
+interface Status { configured: boolean; last_backup: string | null; missing_files: number }
+const status = ref<Status | null>(null);
 const key = ref('');
 const showKey = ref(false);
 const busy = ref(false);
@@ -74,7 +78,7 @@ const TYPES: Record<string, string> = { backup: 'Backup', backup_finished: 'Back
 const stale = computed(() => !!status.value?.last_backup && Date.now() - new Date(status.value.last_backup).getTime() > 7 * 86_400_000);
 
 async function load() {
-  status.value = await api<{ configured: boolean; last_backup: string | null }>('GET', '/api/v1/utils/backup/').catch(() => null);
+  status.value = await api<Status>('GET', '/api/v1/utils/backup/').catch(() => null);
 }
 async function download() {
   busy.value = true;

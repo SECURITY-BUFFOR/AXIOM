@@ -1,7 +1,7 @@
 //! Fieldwork: a project's working files (scan output, screenshots, evidence) in folders.
 //!
 //! Names are sealed like other content; duplicates within a folder are found through a keyed
-//! digest of the case-folded name ([`fieldwork_name_digest`], shared with project import).
+//! digest of the case-folded name ([`name_digest`], shared with project import).
 //! File contents go to the encrypted "files" storage area. Members read; writing needs the
 //! right to change project content (not finished, guest rules), as for other content.
 
@@ -15,10 +15,16 @@ use uuid::Uuid;
 
 use crate::access::Caller;
 use crate::files::MAX_UPLOAD_BYTES;
-use crate::import_export::projects::fieldwork_name_digest;
+use crate::lookup::{Purpose, digests};
 use crate::projects::{Project, ProjectService};
 use crate::users::User;
 use crate::{ApiError, AppContext};
+
+/// Finds duplicate names without opening the sealed ones.
+pub(crate) async fn name_digest(ctx: &AppContext, name: &str) -> Result<Vec<u8>, ApiError> {
+    let digests = digests(ctx, Purpose::FieldworkName).await?;
+    Ok(digests.of_fieldwork(name))
+}
 
 pub const FOLDER: &str = "folder";
 pub const FILE: &str = "file";
@@ -140,7 +146,7 @@ impl FieldworkService {
             &ctx.db.pool,
             project.id(),
             parent,
-            &fieldwork_name_digest(ctx, name),
+            &name_digest(ctx, name).await?,
             except,
         )
         .await?)
@@ -170,7 +176,7 @@ impl FieldworkService {
                 parent_id: parent,
                 kind: FOLDER,
                 name: &ctx.cipher.enc_str(&name)?,
-                name_hash: &fieldwork_name_digest(ctx, &name),
+                name_hash: &name_digest(ctx, &name).await?,
                 file: None,
                 size: 0,
                 created_by_id: Some(caller.id()),
@@ -250,7 +256,7 @@ impl FieldworkService {
                 parent_id: parent,
                 kind: FILE,
                 name: &ctx.cipher.enc_str(&name)?,
-                name_hash: &fieldwork_name_digest(ctx, &name),
+                name_hash: &name_digest(ctx, &name).await?,
                 file: Some(key),
                 size,
                 created_by_id: Some(caller.id()),
@@ -304,7 +310,7 @@ impl FieldworkService {
             id,
             parent,
             &ctx.cipher.enc_str(&name)?,
-            &fieldwork_name_digest(ctx, &name),
+            &name_digest(ctx, &name).await?,
         )
         .await?
         .ok_or_else(ApiError::not_found)?;

@@ -57,7 +57,6 @@ pub enum HistoryObject {
     Template,
     TemplateTranslation,
     ProjectNote,
-    UserNote,
 }
 
 impl HistoryObject {
@@ -70,7 +69,6 @@ impl HistoryObject {
             HistoryObject::Template => "template",
             HistoryObject::TemplateTranslation => "template_translation",
             HistoryObject::ProjectNote => "project_note",
-            HistoryObject::UserNote => "user_note",
         }
     }
 }
@@ -127,13 +125,10 @@ fn key_of(event: &HistoryEvent) -> ObjectKey<'_> {
 async fn store(ctx: &AppContext, event: &HistoryEvent) -> Result<(), ApiError> {
     let sealed = ctx.cipher.enc_json(&event.snapshot)?;
     let key = key_of(event);
+    let since = Utc::now() - Duration::minutes(MERGE_WINDOW_MINUTES);
     if event.kind == HistoryKind::Changed
-        && let Some(last) = axiom_db::history::latest(&ctx.db.pool, key).await?
-        && last.history_type == "~"
-        && last.user_id == event.user_id
-        && last.window_start > Utc::now() - Duration::minutes(MERGE_WINDOW_MINUTES)
+        && axiom_db::history::merge(&ctx.db.pool, key, event.user_id, since, &sealed).await?
     {
-        axiom_db::history::merge(&ctx.db.pool, last.id, &sealed).await?;
         return Ok(());
     }
     axiom_db::history::insert(
@@ -205,7 +200,7 @@ fn title_of(model: &str, snapshot: &Value) -> String {
     let found = match model {
         "section" => s(snapshot.get("label")).or_else(|| s(snapshot.pointer("/data/title"))),
         "project" | "design" => s(snapshot.get("name")),
-        "project_note" | "user_note" => s(snapshot.get("title")),
+        "project_note" => s(snapshot.get("title")),
         "template" => snapshot
             .get("translations")
             .and_then(Value::as_array)

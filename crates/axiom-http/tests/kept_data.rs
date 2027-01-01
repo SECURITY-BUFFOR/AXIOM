@@ -427,3 +427,141 @@ async fn an_object_field_that_is_new_in_the_design_can_be_filled_in() {
         "its fields can be typed into: {f}"
     );
 }
+
+/// A picture of one pixel.
+fn pixel(color: [u8; 3]) -> Vec<u8> {
+    use std::io::Write;
+    let mut data = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    data.write_all(&[0, color[0], color[1], color[2]]).unwrap();
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let header = [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0];
+    for (kind, content) in [
+        (b"IHDR", header.to_vec()),
+        (b"IDAT", data.finish().unwrap()),
+        (b"IEND", Vec::new()),
+    ] {
+        let mut sum = flate2::Crc::new();
+        sum.update(kind);
+        sum.update(&content);
+        png.extend((content.len() as u32).to_be_bytes());
+        png.extend(kind);
+        png.extend(content);
+        png.extend(sum.sum().to_be_bytes());
+    }
+    png
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_finding_from_a_template_shows_the_picture_of_the_template() {
+    let Some(ctx) = context().await else { return };
+    let mut admin = admin_mode(&ctx).await;
+    let project = new_project(&mut admin, "Two pictures of one name").await;
+    let (_, project_json) = admin
+        .get(&format!("/api/v1/pentestprojects/{project}/"))
+        .await;
+    let link = "![Proof](/images/name/proof.png)";
+    let translation = json!({
+        "is_main": true, "language": project_json["language"],
+        "data": {"title": "From a template", "description": link},
+    });
+    let (s, template) = admin
+        .post(
+            "/api/v1/findingtemplates/",
+            json!({"translations": [translation]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{template}");
+    let template = text(&template["id"]);
+    let of_project = format!("/api/v1/pentestprojects/{project}");
+    let (red, blue) = (pixel([255, 0, 0]), pixel([0, 0, 255]));
+    for (path, picture) in [
+        (format!("/api/v1/findingtemplates/{template}/images/"), &red),
+        (format!("{of_project}/images/"), &blue),
+    ] {
+        let file = Some(("file", "proof.png", &picture[..]));
+        let (s, stored) = admin
+            .post_multipart(&path, &[("name", "proof.png")], file)
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{stored}");
+        assert_eq!(stored["name"], "proof.png");
+    }
+
+    let findings = format!("{of_project}/findings/fromtemplate/");
+    // What the caller adds means the pictures of the project.
+    let given = json!({"template": template, "data": {"recommendation": link}});
+    let (s, finding) = admin.post(&findings, given).await;
+    assert_eq!(s, StatusCode::CREATED, "{finding}");
+    for (field, picture) in [("description", red), ("recommendation", blue)] {
+        let written = text(&finding["data"][field]);
+        let name = written.rsplit('/').next().unwrap().trim_end_matches(')');
+        let path = format!("{of_project}/images/name/{name}");
+        let (s, found, _) = admin.raw(Method::GET, &path, None).await;
+        assert_eq!(s, StatusCode::OK, "{written}");
+        assert!(found == picture, "{field}: {written}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_copy_keeps_its_pictures_when_the_original_loses_them() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut admin = admin_mode(&ctx).await;
+    let project = new_project(&mut admin, "Original").await;
+    upload_picture(&mut admin, &project, "scan.png").await;
+    let images = format!("/api/v1/pentestprojects/{project}/images/");
+    let (_, all) = admin.get(&images).await;
+    let picture = format!("{images}{}/", text(&all[0]["id"]));
+    // Time enough for the other request while the row of the copy is written.
+    sqlx::raw_sql(
+        "CREATE FUNCTION slowly() RETURNS trigger LANGUAGE plpgsql AS \
+         'BEGIN PERFORM pg_sleep(1); RETURN NEW; END'; \
+         CREATE TRIGGER slowly BEFORE INSERT ON stored_files FOR EACH ROW EXECUTE FUNCTION slowly()",
+    )
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    let mut other = admin_mode(&ctx).await;
+    let copy = format!("/api/v1/pentestprojects/{project}/copy/");
+    let ((s, copy), ()) = tokio::join!(admin.post(&copy, json!({})), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(other.delete(&picture).await.0, StatusCode::NO_CONTENT);
+    });
+    assert_eq!(s, StatusCode::CREATED, "{copy}");
+
+    let images = format!("/api/v1/pentestprojects/{}/images/", text(&copy["id"]));
+    let (_, all) = other.get(&images).await;
+    for picture in all.as_array().unwrap() {
+        let path = format!("{images}name/{}", text(&picture["name"]));
+        let (s, _, _) = other.raw(Method::GET, &path, None).await;
+        assert_eq!(s, StatusCode::OK, "{picture}");
+    }
+    assert_eq!(all.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn a_damaged_project_does_not_stop_the_search() {
+    let Some(ctx) = own_context(|_| {}).await else {
+        return;
+    };
+    let mut admin = admin_mode(&ctx).await;
+    let damaged = new_project(&mut admin, "Damaged zanzibar").await;
+    sqlx::query("UPDATE sections SET data = 'x' WHERE project_id = $1")
+        .bind(id_of(&damaged))
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let whole = new_project(&mut admin, "Whole zanzibar").await;
+    let (s, found) = admin.get("/api/v1/pentestprojects/?search=zanzibar").await;
+    assert_eq!(s, StatusCode::OK, "{found}");
+    let ids: Vec<&Value> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| &p["id"])
+        .collect();
+    assert!(ids.contains(&&json!(whole)), "{found}");
+}

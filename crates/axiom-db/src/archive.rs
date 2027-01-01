@@ -3,8 +3,8 @@
 //!
 //! `released` / `released_share` are set while a restore is in progress (the holder decrypted
 //! the part and handed the share to the server); they are cleared again when the restore stalls.
-//! `archived_projects.delete_after` is not used: automatic deletion dates follow the current
-//! setting (`AUTOMATICALLY_DELETE_PROJECTS_AFTER`) from `created`.
+//! Automatic deletion dates follow the current setting (`AUTOMATICALLY_DELETE_PROJECTS_AFTER`)
+//! from `created`.
 
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection, PgExecutor, PgPool};
@@ -25,7 +25,6 @@ pub struct ArchiveRow {
     pub storage_key: String,
     /// First share released for the current restore attempt.
     pub restore_started: Option<DateTime<Utc>>,
-    pub delete_after: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, FromRow)]

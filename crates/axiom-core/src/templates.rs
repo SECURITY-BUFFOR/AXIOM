@@ -658,6 +658,7 @@ impl TemplateService {
         Self::write_translations(ctx, id, &t.translations, list, false).await?;
         axiom_db::templates::touch(&ctx.db.pool, id, None).await?;
         let t = Self::load(ctx, id).await?;
+        Self::record(ctx, caller, &t, HistoryKind::Changed).await;
         let created = t
             .translations
             .iter()
@@ -717,6 +718,8 @@ impl TemplateService {
             .collect();
         Self::write_translations(ctx, id, &t.translations, list, false).await?;
         axiom_db::templates::touch(&ctx.db.pool, id, None).await?;
+        let t = Self::load(ctx, id).await?;
+        Self::record(ctx, caller, &t, HistoryKind::Changed).await;
         Self::translation(ctx, id, tid).await
     }
 
@@ -741,6 +744,20 @@ impl TemplateService {
         }
         axiom_db::templates::delete_translation(&ctx.db.pool, tid).await?;
         axiom_db::templates::touch(&ctx.db.pool, id, None).await?;
+        history::record(
+            ctx,
+            HistoryEvent {
+                kind: HistoryKind::Deleted,
+                object: HistoryObject::TemplateTranslation,
+                object_id: tid.to_string(),
+                project_id: None,
+                user_id: Some(caller.id()),
+                snapshot: t.translation_json(tr),
+            },
+        )
+        .await;
+        let t = Self::load(ctx, id).await?;
+        Self::record(ctx, caller, &t, HistoryKind::Changed).await;
         Ok(())
     }
 
@@ -762,7 +779,7 @@ impl TemplateService {
         };
         let p = ProjectService::get_visible(ctx, caller, pid).await?;
         let finding = crate::reporting::ReportingService::finding(ctx, caller, pid, fid).await?;
-        let data: Map<String, Value> = finding["data"]
+        let mut data: Map<String, Value> = finding["data"]
             .as_object()
             .cloned()
             .unwrap_or_default()
@@ -790,13 +807,9 @@ impl TemplateService {
             None,
         )
         .await?;
-        files::copy_referenced(
-            ctx,
-            Owner::project(pid),
-            Owner::template(t.id()),
-            &Value::Object(data),
-        )
-        .await?;
+        // The template is new, so every file keeps its name.
+        let (from, to) = (Owner::project(pid), Owner::template(t.id()));
+        files::copy_referenced(ctx, from, to, &mut data).await?;
         let from = json!({"from_finding": {"project": pid, "finding": fid}});
         Self::audit(ctx, caller, &t, Event::TemplateCreated, from).await;
         Ok(t)
