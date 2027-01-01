@@ -1,9 +1,12 @@
 /target
 /data
-/deploy/app.env
-/deploy/.env
-/deploy/dev.env
-/deploy/dev.env.tmp
+# Settings with secrets, also their copies, and backups.
+/deploy/app.env*
+!/deploy/app.env.example
+/deploy/.env*
+/deploy/dev.env*
+/deploy/backups/
+*.axiombak
 /deploy/proxy/.env
 /deploy/proxy/authority/
 /web/**/node_modules

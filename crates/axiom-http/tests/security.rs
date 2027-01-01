@@ -554,3 +554,20 @@ async fn old_backup_codes_stay_until_new_ones_are_stored() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(names, ["Phone", "Second"]);
 }
+
+/// Browsers remember it, so it must not come from a server that also answers without TLS.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn browsers_are_told_to_use_https_only_behind_tls() {
+    for tls in [true, false] {
+        let Some(ctx) = own_context(|s| s.secure_cookies = tls).await else {
+            return;
+        };
+        let mut c = Client::new(ctx);
+        let page = "/api/public/utils/healthcheck/";
+        let (_, _, headers) = c.raw(Method::GET, page, None).await;
+        let hsts = headers.get("strict-transport-security");
+        let hsts = hsts.map(|h| h.to_str().unwrap().to_string());
+        assert_eq!(hsts, tls.then(|| "max-age=31536000".to_string()));
+    }
+}

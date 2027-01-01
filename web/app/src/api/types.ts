@@ -65,7 +65,7 @@ export type ApiSettings = {
   ai_agent_disclaimer?: string;
   ai_agent_models?: { id: string; label: string }[];
   /** Only for superusers: the newer version, if there is one. */
-  update?: { version: string; running: string } | null;
+  update?: { version: string; running: string; command: string } | null;
 };
 
 export type FieldDataType = 'string' | 'markdown' | 'cvss' | 'cwe' | 'date' | 'number' | 'boolean' | 'enum' | 'combobox' | 'user' | 'json' | 'object' | 'list';

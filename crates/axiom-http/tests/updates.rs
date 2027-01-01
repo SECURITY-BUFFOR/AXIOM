@@ -78,6 +78,7 @@ async fn superusers_are_told_until_the_server_is_updated() {
     let with = async |update_check_url| {
         let mut settings = (*ctx.settings).clone();
         settings.update_check_url = update_check_url;
+        settings.image = Some(format!("registry.test/axiom:{OWN}"));
         AppContext::init(settings).await.unwrap()
     };
     let ctx = with(Some(url)).await;
@@ -92,7 +93,10 @@ async fn superusers_are_told_until_the_server_is_updated() {
     let summary = run_task(&ctx, "check_updates").await.unwrap();
     assert_eq!(summary, format!("99.10.0 is out, this is {OWN}"));
     // Superuser mode is off here.
-    let update = json!({"version": "99.10.0", "running": OWN});
+    let update = json!({
+        "version": "99.10.0", "running": OWN,
+        "command": "deploy/update.sh --image registry.test/axiom:99.10.0",
+    });
     assert_eq!(told(&mut admin).await, Some(update));
     // Nobody else learns that this server is old.
     let (name, password) = create_user(&ctx, false).await;

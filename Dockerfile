@@ -16,14 +16,15 @@ RUN npm run build
 # ---------- Rust build ----------
 FROM rust:1-bookworm AS builder
 WORKDIR /src
-COPY Cargo.toml Cargo.lock* rust-toolchain.toml ./
+# Without rust-toolchain.toml: it would download a second compiler beside the one of this image.
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY migrations ./migrations
 COPY designs ./designs
-COPY tests/parity ./tests/parity
+# Locked: another build at the same time would put its program here before it is copied.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
-    cargo build --release -p axiom && cp target/release/axiom /usr/local/bin/axiom
+    --mount=type=cache,id=axiom-target,target=/src/target,sharing=locked \
+    cargo build --release --locked -p axiom && cp target/release/axiom /usr/local/bin/axiom
 
 # ---------- Plugins (WebAssembly) ----------
 FROM rust:1-bookworm AS plugins
@@ -42,6 +43,8 @@ LABEL org.opencontainers.image.title="AXIOM" \
       org.opencontainers.image.source="https://github.com/SECURITY-BUFFOR/AXIOM" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 ENV DEBIAN_FRONTEND=noninteractive
+# A new value gets the packages anew, such as Chromium. Otherwise Docker keeps those of the first build.
+ARG SYSTEM_PACKAGES=
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl tini libssl3 \
         chromium fonts-noto fonts-noto-color-emoji fonts-noto-cjk fontconfig \

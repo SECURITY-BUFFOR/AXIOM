@@ -1,0 +1,49 @@
+name: Advisories
+
+# Looks for known holes in the crates and npm packages that are locked here. ci.yml runs it, so nothing is published with one that
+# nobody has reviewed. Once a week it runs by itself, because most of them become known when a version is out already.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    name: Crates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo audit and cargo deny leave out the same reviewed advisories
+        run: |
+          reviewed() { grep -oE 'RUSTSEC-[0-9]+-[0-9]+' "$1" | sort -u; }
+          diff <(reviewed .cargo/audit.toml) <(reviewed deny.toml)
+      - name: Newest stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      # Keeps cargo-deny, which takes minutes to build.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo install cargo-deny --version 0.20.2 --locked
+      - run: cargo deny --locked check
+
+  npm:
+    name: npm packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # Without the tools for building and testing, which are in no image.
+      - run: npm audit --omit=dev
+        working-directory: web

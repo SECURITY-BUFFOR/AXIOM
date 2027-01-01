@@ -4,7 +4,7 @@
 #   scripts/test.sh                              everything
 #   scripts/test.sh -p axiom-http --test notes   arguments are passed to cargo test
 #
-# Builds what the tests need and is missing: the render bundle and the demo plugin. The containers are
+# Builds what the tests need: the render bundle, and the demo plugin when it is missing. The containers are
 # removed at the end, also after a failure. The tests that read PDFs need Chromium and pdftotext.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +16,8 @@ done
 name="axiom-test-$$"
 trap 'docker rm -f "$name-db" "$name-redis" "$name-pdf" >/dev/null 2>&1 || true' EXIT
 [[ -d web/node_modules ]] || (cd web && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund)
-[[ -s web/rendering/dist/bundle.js ]] || (cd web && npm run build -w rendering)
+# Always: an old one would hide what was changed in it.
+(cd web && npm run build -w rendering) > /dev/null
 if [[ ! -s plugins/demoplugin/backend/plugin.wasm ]]; then
   rustup target add wasm32-unknown-unknown
   sh plugins/demoplugin/build.sh
@@ -43,10 +44,10 @@ export PDF_RENDER_SCRIPT_PATH="$PWD/web/rendering/dist/bundle.js" BACKUP_KEY=onl
 
 cargo fmt --all --check
 # Clippy has its own build folder, so it can run beside the tests instead of before them.
-CARGO_TARGET_DIR=target/clippy cargo clippy --workspace --all-targets --quiet -- -D warnings &
+CARGO_TARGET_DIR=target/clippy cargo clippy --locked --workspace --all-targets --quiet -- -D warnings &
 clippy=$!
 tests=0
 [[ $# -gt 0 ]] || set -- --workspace
-cargo test --no-fail-fast "$@" -- --include-ignored || tests=$?
+cargo test --locked --no-fail-fast "$@" -- --include-ignored || tests=$?
 wait "$clippy" || { echo "clippy found problems, see above" >&2; exit 1; }
 exit "$tests"

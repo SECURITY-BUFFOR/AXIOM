@@ -2,15 +2,15 @@ name: Release
 
 # Publishes a version: images for amd64 and arm64 at ghcr.io, and a release with the files for an installation.
 #
-# It begins by itself when main has a higher version in Cargo.toml than the newest tag, and makes the tag at the end. A tag
-# v1.2.3 that somebody pushes publishes that version, too. The version needs a section in CHANGELOG.md, which becomes the text
-# of the release.
+# It begins by itself when main has a higher version in Cargo.toml than the newest release, and makes the tag at the end. A tag
+# v1.2.3 that somebody pushes publishes that version, too. Only the highest version is "latest". The version needs a section in
+# CHANGELOG.md, which becomes the text of the release.
 on:
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
-# One after the other: the next one sees the tag of the one before.
+# One after the other: the next one sees the release of the one before.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -28,34 +28,38 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      latest: ${{ steps.version.outputs.latest }}
       new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Releases and not tags: GitHub drops a run that waits for another one, and then its tag has no release.
+          releases="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')"
+          newest="$(sed 's/^v//' <<< "$releases" | sort -V | tail -1)"
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
               echo "::error::Cargo.toml has the version $version, not the one of the tag $GITHUB_REF_NAME."
               exit 1
             fi
-          else
-            tags="$(git ls-remote --tags --refs origin 'v*')"
-            newest="$(awk -F/ '{ print substr($NF, 2) }' <<< "$tags" | sort -V | tail -1)"
-            if [[ "$(printf '%s\n' "$newest" "$version" | sort -V | tail -1)" == "$newest" ]]; then
-              echo "::notice::Nothing to publish: main has the version $version, and $newest is out."
-              echo "new=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          elif [[ "$(printf '%s\n' "$newest" "$version" | sort -V | tail -1)" == "$newest" ]]; then
+            echo "::notice::Nothing to publish: main has the version $version, and $newest is out."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          latest=true
+          [[ "$(printf '%s\n' "$newest" "$version" | sort -V | tail -1)" == "$version" ]] || latest=false
           awk -v heading="## [$version]" 'index($0, "## [") == 1 { on = index($0, heading) == 1; next } on' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::CHANGELOG.md says nothing about $version."
             exit 1
           fi
-          printf '%s\n' "version=$version" new=true >> "$GITHUB_OUTPUT"
+          printf '%s\n' "version=$version" "latest=$latest" new=true >> "$GITHUB_OUTPUT"
       - if: steps.version.outputs.new == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -122,6 +126,7 @@ jobs:
       packages: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      LATEST: ${{ needs.version.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,8 +144,9 @@ jobs:
       - name: One name for both machines
         run: |
           join() {
-            local image="$REGISTRY/$1"
-            docker buildx imagetools create --tag "$image:$VERSION" --tag "$image:latest" \
+            local image="$REGISTRY/$1" tags=(--tag "$REGISTRY/$1:$VERSION")
+            ! $LATEST || tags+=(--tag "$image:latest")
+            docker buildx imagetools create "${tags[@]}" \
               --annotation "index:org.opencontainers.image.description=$2" \
               --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --annotation "index:org.opencontainers.image.version=$VERSION" \
@@ -158,4 +164,4 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "AXIOM $VERSION" --notes-file notes.md files/*
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "AXIOM $VERSION" --notes-file notes.md --latest="$LATEST" files/*

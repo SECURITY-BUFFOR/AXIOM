@@ -14,7 +14,8 @@
 # For live reload of the interface run `cd web && npm run dev` next to it (port 3000).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-compose=(docker compose -f deploy/docker-compose.dev.yml)
+# With its name: deploy/.env of an installation in this folder has another one, which Compose would take.
+compose=(docker compose -p axiom-dev -f deploy/docker-compose.dev.yml)
 envfile=deploy/dev.env
 
 if [[ "${1:-}" == "--stop" ]]; then
@@ -23,7 +24,7 @@ if [[ "${1:-}" == "--stop" ]]; then
 fi
 
 cargo build -q -p axiom
-axiom=./target/debug/axiom
+axiom="${CARGO_TARGET_DIR:-target}/debug/axiom"
 
 created=false
 if [[ ! -f "$envfile" ]]; then
@@ -57,6 +58,14 @@ set +a
 
 "${compose[@]}" up -d --wait
 
+"$axiom" migrate >&2
+if $created; then
+  # Stored in the database (not in dev.env), so the settings page can still change it.
+  for p in scanimport mdexport numbering branding demoplugin; do
+    "$axiom" plugin enable "$p" > /dev/null
+  done
+fi
+
 if [[ "${1:-}" == "axiom" ]]; then
   shift
   exec "$axiom" "$@"
@@ -64,14 +73,6 @@ fi
 
 if [[ "${1:-}" == "--web" || ! -f web/dist/index.html || ! -f web/rendering/dist/bundle.js ]]; then
   (cd web && { [[ -d node_modules ]] || npm ci; } && npm run build)
-fi
-
-"$axiom" migrate
-if $created; then
-  # Stored in the database (not in dev.env), so the settings page can still change it.
-  for p in scanimport mdexport numbering branding demoplugin; do
-    "$axiom" plugin enable "$p" > /dev/null
-  done
 fi
 
 "$axiom" worker &

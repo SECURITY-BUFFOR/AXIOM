@@ -5,10 +5,10 @@
 #   scripts/install-test.sh
 #   scripts/install-test.sh proxy     only the part with the proxy
 #   scripts/install-test.sh update    only the part without it, with an update
-#   scripts/install-test.sh checks    only what the installer checks before it does anything (seconds)
+#   scripts/install-test.sh checks    only what needs no Docker: what the scripts check, and what they would do (seconds)
 #
 # The two parts can run at the same time.
-# Uses ports 18200 to 18202 and 18243 to 18246, and names of its own that begin with
+# Uses ports 18200 to 18202 and 18243 to 18249, and names of its own that begin with
 # axiom-install-test. Containers, volumes, images and copies are removed at the end, also after a
 # failure. Other installations of AXIOM on this machine are left alone.
 set -euo pipefail
@@ -146,7 +146,7 @@ SH
     local version="$1" without="$2"
     shift 2
     env -u AXIOM_ADMIN -u AXIOM_PASSWORD PATH="$fake:$PATH" FAKE_DIR="$fake" FAKE_VERSION="$version" \
-      FAKE_WITHOUT="$without" "$dir/install.sh" "$@" < /dev/null 2>&1 || true
+      FAKE_WITHOUT="$without" "$dir/install.sh" --port 127.0.0.1:18249 "$@" < /dev/null 2>&1 || true
   }
   # answers <text to type> <arguments>: the same with somebody in front of it, and Docker 20.10.24 without buildx.
   answers() {
@@ -164,7 +164,7 @@ try:
         os.write(1, data)
 except OSError:
     pass
-os.waitpid(pid, 0)' "$typed" "$dir/install.sh" "$@" || true
+os.waitpid(pid, 0)' "$typed" "$dir/install.sh" --port 127.0.0.1:18249 "$@" || true
   }
   # says <text> …: whether all of it is in what the installer said.
   says() { local text; for text; do grep -qF -- "$text" <<< "$said" || fail "it does not say \"$text\": $said"; done; }
@@ -232,6 +232,312 @@ os.waitpid(pid, 0)' "$typed" "$dir/install.sh" "$@" || true
   said="$(answers $'\x04' --host axiom.test --proxy)"
   says 'Username of the first'
   rm -r "$fake"
+}
+
+# ---- What the scripts tell Docker and git ----
+
+scripts_part() {
+  # The copy of this check, its folder deploy, and what the Docker of this check knows.
+  local number=0 copy dir server said programs="$work/programs"
+  # Notes what it is asked. The files in $SERVER say how it answers.
+  mkdir "$programs"
+  cat > "$programs/docker" <<'SH'
+#!/bin/sh
+on() { [ -e "$SERVER/$1" ]; }
+echo "$* image=$AXIOM_IMAGE packages=$SYSTEM_PACKAGES" >> "$SERVER/calls"
+case "$*" in
+  "version "*) echo 29.0.0 ;;
+  "compose version" | "buildx version") echo v9.9.9 ;;
+  "volume inspect "*) on volume ;;
+  "compose run "*keygen) printf '%s\n' '# Secrets' SECRET_KEY=new ENCRYPTION_KEYS=new BACKUP_KEY=new ;;
+  *" axiom user create "*) ! on refuses-berta || case "$*" in *berta*) ;; *) exit 1 ;; esac ;;
+  *" axiom backup "*) echo "a backup"; ! on no-backup ;;
+  *" axiom --version") echo "axiom $(cat "$SERVER/version")" ;;
+  "compose pull "*axiom*) ! on no-image ;;
+  "compose up "*) ! on no-start || exit 1; ! on next || cp "$SERVER/next" "$SERVER/version" ;;
+esac
+SH
+  chmod +x "$programs/docker"
+  asked() { grep -E -- "$1" "$server/calls"; }
+  # begin <version> [installed]: a new copy and a new Docker, which runs this version.
+  begin() {
+    number=$((number + 1))
+    copy="$work/scripts-$number" dir="$work/scripts-$number/deploy" server="$work/server-$number"
+    copy_of_repository "scripts-$number"
+    mkdir "$server"
+    echo "$1" > "$server/version"
+    : > "$server/calls"
+    [[ "${2:-}" == installed ]] || return 0
+    printf '%s\n' COMPOSE_PROJECT_NAME=axiom "AXIOM_IMAGE=registry.test/axiom:$1" \
+      "AXIOM_PDF_IMAGE=registry.test/axiom-pdf:$1" > "$dir/.env"
+    printf '%s\n' ALLOWED_HOSTS=axiom.test USE_X_FORWARDED_FOR=true > "$dir/app.env"
+  }
+  # with_server <command …>: with that Docker, and without the names that the other parts use.
+  with_server() {
+    env -u AXIOM_IMAGE -u AXIOM_PDF_IMAGE -u COMPOSE_PROJECT_NAME PATH="$programs:$PATH" SERVER="$server" timeout 60 "$@"
+  }
+  # run <script> [arguments]: its answer is in $said.
+  run() { said="$(with_server "$copy/$1" "${@:2}" < /dev/null 2>&1)"; }
+  says() { local text; for text; do grep -qF -- "$text" <<< "$said" || fail "it does not say \"$text\": $said"; done; }
+  refused() { if run "$@"; then fail "it did not refuse: $said"; fi; }
+  # as_git <folder> <arguments>
+  as_git() { git -C "$1" -c user.name=Test -c user.email=test@axiom.test "${@:2}"; }
+
+  updates_nothing_after_an_interrupted_installation() {
+    begin 1.1.0
+    : > "$dir/app.env"
+    refused deploy/update.sh
+    says 'install.sh first'
+    [[ ! -s "$dir/app.env" ]] || fail "it wrote into the empty settings"
+  }
+  leaves_no_broken_backup() {
+    begin 1.1.0 installed
+    touch "$server/no-backup"
+    refused deploy/update.sh
+    says 'nothing was updated' '--no-backup'
+    [[ -z "$(ls "$dir/backups")" ]] || fail "it left $(ls "$dir/backups")"
+    if asked '^compose (pull|up)'; then fail "it went on without a backup"; fi
+    begin 1.1.0 installed
+    run deploy/update.sh
+    [[ -s "$(ls "$dir"/backups/*.axiombak)" ]] || fail "no backup"
+    [[ "$(stat -c %a "$dir/backups")" == 700 ]] || fail "others can read the backups"
+  }
+  keeps_the_settings_when_there_is_no_such_image() {
+    begin 1.1.0 installed
+    touch "$server/no-image"
+    refused deploy/update.sh --image registry.test/axiom:1.2.0
+    says 'registry.test/axiom:1.2.0' 'nothing was updated'
+    grep -qx AXIOM_IMAGE=registry.test/axiom:1.1.0 "$dir/.env" || fail "the settings name an image that is not there"
+    begin 1.1.0 installed
+    echo 1.2.0 > "$server/next"
+    run deploy/update.sh --image registry.test/axiom:1.2.0 || fail "$said"
+    says 'Updated: axiom 1.2.0'
+    asked '^compose pull .*image=registry.test/axiom:1.2.0' > /dev/null || fail "it did not get the new image"
+    grep -qx AXIOM_IMAGE=registry.test/axiom:1.2.0 "$dir/.env" || fail "the settings name the old image"
+  }
+  says_when_the_version_is_the_same() {
+    begin 1.1.0 installed
+    run deploy/update.sh || fail "$said"
+    if grep -q Updated <<< "$said"; then fail "nothing was updated: $said"; fi
+    says 'still axiom 1.1.0' 'deploy/update.sh --image registry.test/axiom:'
+  }
+  gets_new_images_of_the_services_too() {
+    begin 1.1.0 installed
+    run deploy/update.sh
+    asked '^compose pull .*db redis' > /dev/null || fail "PostgreSQL and Redis stay as they are"
+    # From source: with new system packages every week.
+    begin 1.1.0 installed
+    sed -i /IMAGE/d "$dir/.env"
+    run deploy/update.sh
+    asked "^compose build --pull .*packages=$(date +%G-%V)" > /dev/null || fail "the packages in the image stay as they are"
+  }
+  says_how_to_go_back() {
+    begin 1.1.0 installed
+    touch "$server/no-start"
+    refused deploy/update.sh --image registry.test/axiom:1.2.0
+    says 'did not answer' 'docker compose down' 'docker volume rm axiom_db-data' '--image registry.test/axiom:1.1.0' \
+      'axiom restore' "$(cd "$dir" && ls backups/*.axiombak)"
+    begin 1.1.0 installed
+    touch "$server/no-start"
+    refused deploy/update.sh --no-backup
+    if grep -q 'axiom restore' <<< "$said"; then fail "there is no backup to go back to: $said"; fi
+  }
+  leaves_the_settings_of_the_proxy_alone() {
+    begin 1.1.0 installed
+    sed -i /USE_X/d "$dir/app.env"
+    run deploy/update.sh
+    says USE_X_FORWARDED_FOR
+    if grep -q USE_X "$dir/app.env"; then fail "without a proxy visitors choose their address now"; fi
+  }
+  # new_version <version>: the origin of this copy has it, with a new docker-compose.yml, and one more commit after it.
+  new_version() {
+    local origin="$work/origin-$number" ahead="$work/ahead-$number" what
+    as_git "$copy" init -q -b main
+    as_git "$copy" add .
+    as_git "$copy" commit -qm installed
+    git clone -q --bare "$copy" "$origin"
+    as_git "$copy" remote add origin "$origin"
+    as_git "$copy" fetch -q
+    as_git "$copy" branch -q --set-upstream-to origin/main
+    git clone -q "$origin" "$ahead"
+    for what in "of $1" "after $1"; do
+      echo "# $what" >> "$ahead/deploy/docker-compose.yml"
+      as_git "$ahead" commit -qam "$what"
+      [[ "$what" != of* ]] || as_git "$ahead" tag "v$1"
+    done
+    as_git "$ahead" push -q --tags origin main
+  }
+  gets_the_files_that_belong_to_the_image() {
+    begin 1.1.0 installed
+    new_version 1.2.0
+    run deploy/update.sh --image registry.test/axiom:1.2.0 || fail "$said"
+    [[ "$(tail -1 "$dir/docker-compose.yml")" == "# of 1.2.0" ]] || fail "docker-compose.yml is not of 1.2.0: $said"
+    # Changes of the administrator go before.
+    begin 1.1.0 installed
+    new_version 1.2.0
+    echo "# own" >> "$dir/docker-compose.yml"
+    run deploy/update.sh --image registry.test/axiom:1.2.0 || fail "it stopped because of changed files: $said"
+    says 'stay as they are'
+    # Without git, as in the archive of a release.
+    begin 1.1.0 installed
+    run deploy/update.sh --image ghcr.io/security-buffor/axiom:1.2.0 || fail "$said"
+    says 'releases/download/v1.2.0/axiom-1.2.0-deploy.tar.gz'
+  }
+  gets_the_source_only_from_its_own_repository() {
+    local around before
+    # AXIOM unpacked inside another repository, which has something new.
+    begin 1.1.0
+    new_version 1.2.0
+    around="$copy" before="$(git -C "$copy" rev-parse HEAD)"
+    begin 1.1.0 installed
+    sed -i /IMAGE/d "$dir/.env"
+    mv "$copy" "$around/inside"
+    copy="$around/inside" run deploy/update.sh || fail "$said"
+    [[ "$(git -C "$around" rev-parse HEAD)" == "$before" ]] || fail "it updated the repository around it"
+    # A branch without a place for new versions.
+    begin 1.1.0 installed
+    sed -i /IMAGE/d "$dir/.env"
+    as_git "$copy" init -q -b main
+    as_git "$copy" add .
+    as_git "$copy" commit -qm installed
+    run deploy/update.sh || fail "$said"
+    says 'as it is here'
+  }
+  asks_for_the_value_of_an_option() {
+    local option
+    begin 1.1.0
+    for option in --host --port --image --pdf-image --keys; do
+      refused deploy/install.sh "$option"
+      says 'needs a'
+    done
+    refused deploy/update.sh --image
+    says 'needs a'
+  }
+  # Installs without asking.
+  installs() { AXIOM_ADMIN=anna AXIOM_PASSWORD=long-enough-for-this run deploy/install.sh --host axiom.test --port 127.0.0.1:18249 "$@"; }
+  refuses_a_database_of_somebody_else() {
+    begin 1.1.0
+    touch "$server/volume"
+    if installs; then fail "it took the database of another installation"; fi
+    says axiom_db-data COMPOSE_PROJECT_NAME
+    [[ ! -e "$dir/.env" ]] || fail "it wrote settings"
+    # What an interrupted installation left here is no database yet.
+    echo COMPOSE_PROJECT_NAME=axiom > "$dir/.env"
+    : > "$dir/app.env"
+    installs || fail "$said"
+  }
+  takes_only_a_name() {
+    local host
+    begin 1.1.0
+    for host in axiom.test:8000 'axiom test' 'axiom.test"' 'a$b'; do
+      refused deploy/install.sh --no-tls --host "$host"
+      says 'Pass only the name'
+    done
+    # The port is checked before the images are built.
+    python3 -I -c "import socket, time; s = socket.create_server(('127.0.0.1', 18249)); time.sleep(60)" &
+    listener=$!
+    until_true "the port is taken" bash -c ": <> /dev/tcp/127.0.0.1/18249" 2> /dev/null
+    if installs --port 127.0.0.1:18249; then fail "it installed on a port that is taken"; fi
+    says 'uses port 18249' '--port'
+    kill "$listener"
+    listener=""
+    [[ ! -e "$dir/.env" ]] || fail "it wrote settings"
+  }
+  trusts_a_proxy_only_when_there_is_one() {
+    begin 1.1.0
+    installs --no-tls || fail "$said"
+    grep -qx USE_X_FORWARDED_FOR=false "$dir/app.env" || fail "visitors choose their address"
+    begin 1.1.0
+    installs || fail "$said"
+    grep -qx USE_X_FORWARDED_FOR=true "$dir/app.env" || fail "all visitors have the address of the proxy"
+  }
+  explains_the_settings_that_people_change() {
+    begin 1.1.0
+    installs || fail "$said"
+    grep -q UPDATE_CHECK "$dir/app.env" || fail "nothing says how to switch off the question about new versions"
+    grep -q EMAIL_USE_SSL "$dir/app.env" || fail "EMAIL_USE_SSL is missing"
+    grep -qF "single quotes" "$dir/app.env" || fail "nothing says how to write a password with a dollar sign"
+  }
+  takes_the_keys_of_the_old_server() {
+    local old="$work/old-app.env" line
+    begin 1.1.0
+    printf '%s\n' SECRET_KEY=s "ENCRYPTION_KEYS='[{\"id\": \"a\"}]'" DEFAULT_ENCRYPTION_KEY_ID=a \
+      ENCRYPTION_PLAINTEXT_FALLBACK=true DATABASE_URL=postgres://old > "$old"
+    if installs --keys "$old"; then fail "it went on without BACKUP_KEY"; fi
+    says BACKUP_KEY
+    [[ ! -e "$dir/.env" ]] || fail "it wrote settings"
+    echo BACKUP_KEY=b >> "$old"
+    installs --keys "$old" || fail "$said"
+    for line in SECRET_KEY=new "ENCRYPTION_KEYS='[{\"id\": \"a\"}]'" DEFAULT_ENCRYPTION_KEY_ID=a ENCRYPTION_PLAINTEXT_FALLBACK=true BACKUP_KEY=b; do
+      grep -qxF "$line" "$dir/app.env" || fail "not in app.env: $line"
+    done
+    for line in SECRET_KEY ENCRYPTION_KEYS BACKUP_KEY DATABASE_URL; do
+      [[ "$(grep -c "^$line=" "$dir/app.env")" == 1 ]] || fail "app.env does not have one $line"
+    done
+    says 'ENCRYPTION_KEYS and BACKUP_KEY' '--keys'
+  }
+  installs_the_images_of_its_archive() {
+    local version
+    version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+    begin 1.1.0
+    # What release.yml puts into it.
+    mkdir "$work/archive"
+    mv "$copy"/{deploy,plugins,README.md,CHANGELOG.md,LICENSE} "$work/archive/"
+    copy="$work/archive" dir="$work/archive/deploy"
+    installs || fail "$said"
+    grep -qx "AXIOM_IMAGE=ghcr.io/security-buffor/axiom:$version" "$dir/.env" || fail "it does not install the images of $version: $said"
+    if asked '^compose build'; then fail "there is nothing to build from"; fi
+  }
+  asks_twice_for_every_password() {
+    begin 1.1.0
+    touch "$server/refuses-berta"
+    said="$(printf '%s\n' anna one-password-12 one-password-12 berta two-password-12 another-one-12 two-password-12 two-password-12 \
+      | (unset AXIOM_ADMIN AXIOM_PASSWORD; with_server "$dir/install.sh" --host axiom.test --port 127.0.0.1:18249) 2>&1)" || fail "$said"
+    says 'The passwords differ'
+    asked 'user create --username berta' > /dev/null || fail "it did not create berta"
+  }
+  says_that_an_expired_certificate_is_an_example() {
+    begin 1.1.0
+    printf '%s\n' AXIOM_HOST=axiom.test HTTP_PORT=18247 HTTPS_PORT=18248 > "$dir/proxy/.env"
+    "$dir/proxy/example-certs.sh" > /dev/null
+    # The same key and authority, but with a certificate of 2020.
+    (
+      cd "$server"
+      : > index
+      echo 07 > serial
+      printf '%s\n' [ca] default_ca=d [d] database=index new_certs_dir=. serial=serial default_md=sha256 policy=p [p] commonName=supplied > settings
+      openssl req -new -key "$dir/proxy/certs/axiom.key" -subj /CN=axiom.test > request
+      openssl ca -batch -notext -config settings -cert "$dir/proxy/authority/authority.pem" -keyfile "$dir/proxy/authority/authority.key" \
+        -in request -startdate 20200101000000Z -enddate 20210101000000Z -extfile <(echo subjectAltName=DNS:axiom.test) \
+        -out "$dir/proxy/certs/axiom.pem"
+    ) > /dev/null 2>&1 || fail "no certificate of 2020"
+    if installs --proxy; then fail "it installed with a certificate that has expired"; fi
+    says 'has expired' 'It is an example'
+  }
+  keeps_secrets_out_of_git() {
+    local file
+    for file in deploy/backups/axiom-1.axiombak deploy/app.env deploy/app.env.new deploy/app.env.bak deploy/.env deploy/.env.old x.axiombak; do
+      in_git check-ignore -q "$file" || fail "git would take $file"
+    done
+    if in_git check-ignore -q deploy/app.env.example; then fail "git leaves out the example"; fi
+  }
+  leaves_an_installation_alone_during_development() {
+    begin 1.1.0 installed
+    run scripts/dev.sh --stop || fail "$said"
+    asked '^compose -p axiom-dev ' > /dev/null || fail "it stops the database of the installation: $(cat "$server/calls")"
+    if grep 'docker compose' "$copy/justfile" | grep -v -e '-p axiom-dev'; then fail "just takes the database of the installation"; fi
+  }
+
+  local check
+  for check in updates_nothing_after_an_interrupted_installation leaves_no_broken_backup keeps_the_settings_when_there_is_no_such_image \
+    says_when_the_version_is_the_same gets_new_images_of_the_services_too says_how_to_go_back leaves_the_settings_of_the_proxy_alone \
+    gets_the_files_that_belong_to_the_image gets_the_source_only_from_its_own_repository asks_for_the_value_of_an_option \
+    refuses_a_database_of_somebody_else takes_only_a_name trusts_a_proxy_only_when_there_is_one explains_the_settings_that_people_change \
+    takes_the_keys_of_the_old_server installs_the_images_of_its_archive asks_twice_for_every_password \
+    says_that_an_expired_certificate_is_an_example keeps_secrets_out_of_git leaves_an_installation_alone_during_development; do
+    step "It ${check//_/ }"
+    $check
+  done
 }
 
 # ---- The proxy ----
@@ -597,7 +903,7 @@ END
 }
 
 cp /dev/null "$work/authority.pem"
-[[ "${1:-}" == proxy || "${1:-}" == update ]] || checks_part
+[[ "${1:-}" == proxy || "${1:-}" == update ]] || { checks_part; scripts_part; }
 [[ "${1:-}" != checks ]] || exit 0
 [[ "${1:-}" == update ]] || proxy_part
 [[ "${1:-}" != proxy ]] || exit 0
@@ -614,7 +920,7 @@ printf '%s\n' "$admin" "$password" "another-$password" "$password" "$password" \
   | install three 18202 --host localhost --no-tls | tee "$work/said"
 export AXIOM_ADMIN="$admin" AXIOM_PASSWORD="$password"
 grep -q 'AXIOM is running on 127.0.0.1:18202' "$work/said" || fail "it does not say where AXIOM runs"
-for line in ALLOWED_HOSTS=localhost SECURE_SSL_REDIRECT=false USE_X_FORWARDED_FOR=true; do
+for line in ALLOWED_HOSTS=localhost SECURE_SSL_REDIRECT=false USE_X_FORWARDED_FOR=false; do
   grep -qx "$line" "$work/three/deploy/app.env" || fail "not in app.env: $line"
 done
 [[ ! -e "$work/three/deploy/proxy/.env" && ! -e "$work/three/deploy/proxy/authority" ]] || fail "it set up the proxy, too"
@@ -635,6 +941,39 @@ step "Update"
 [[ -s "$(ls "$work"/three/deploy/backups/*.axiombak)" ]] || fail "the update made no backup"
 request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is lost"
 
+step "Reports are made in containers without extra rights"
+for service in axiom axiom-worker axiom-pdf; do
+  [[ "$(compose three exec -T $service sh -c 'sed -n "s/^CapBnd:\t//p; s/^NoNewPrivs:\t//p" /proc/self/status' < /dev/null | tr '\n' ' ')" == "0000000000000000 1 " ]] \
+    || fail "$service has more rights than it needs"
+done
+# The answer is a file, which the shell cannot hold.
+post $base "/api/v1/pentestprojects/$project/generate/" '{}' > "$work/report.pdf"
+[[ "$(head -c 5 "$work/report.pdf")" == %PDF- ]] || fail "no PDF: $(head -c 500 "$work/report.pdf")"
+
+step "An update that fails says how to go back, and that works"
+settings="$work/three/deploy/app.env"
+# A password with special characters, as the file says to write it.
+echo "EMAIL_HOST_PASSWORD='pa\$word #1'" >> "$settings"
+cp -p "$settings" "$work/good.env"
+# With this AXIOM ends as soon as it starts.
+sed -i 's|^DATABASE_URL=.*|DATABASE_URL=postgres://axiom:wrong@db:5432/axiom|' "$settings"
+# Also when an administrator lets nobody else read their files.
+if (umask 077 && "$work/three/deploy/update.sh") > "$work/said" 2>&1; then cat "$work/said"; fail "the update did not notice that AXIOM does not start"; fi
+cp -p "$work/good.env" "$settings"
+compose three up -d --wait
+[[ "$(compose three exec -T axiom printenv EMAIL_HOST_PASSWORD < /dev/null)" == 'pa$word #1' ]] || fail "AXIOM got another password"
+post $base "/api/v1/pentestprojects/$project/notes/" '{"title": "After the backup"}' > /dev/null
+# Here is no git that could bring the version before.
+sed -n '/this goes back to/,$p' "$work/said" | sed -n 's/^  //p' | sed 's/^git checkout .* && //' > "$work/way-back"
+grep -q 'axiom restore' "$work/way-back" || { cat "$work/said"; fail "it does not say how to go back"; }
+cat "$work/way-back"
+(cd "$work/three" && bash -e "$work/way-back" < /dev/null)
+until_true "AXIOM answers again" curl -fsS -o /dev/null $base/api/public/utils/healthcheck/
+rm "$work/cookies-18202"
+sign_in $base
+request $base GET "/api/v1/pentestprojects/$project/" | grep -q '"Install test"' || fail "the project is not in the backup"
+if request $base GET "/api/v1/pentestprojects/$project/notes/" | grep -q 'After the backup'; then fail "it is not the state of the backup"; fi
+
 step "It asks GitHub for the newest version"
 asked() { compose three logs axiom-worker 2>&1 | grep -qE 'periodic task check_updates: .*(is the newest version|is out)'; }
 until_true "an answer about the newest version" asked
@@ -646,7 +985,8 @@ sed -e 's/^AXIOM_HOST=.*/AXIOM_HOST=axiom.test/' -e "s/^AXIOM_NETWORK=.*/AXIOM_N
   -e "s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=$name-three-proxy/" "$proxy/.env.example" > "$proxy/.env"
 printf 'HTTPS_PORT=18245\nHTTP_PORT=18246\n' >> "$proxy/.env"
 "$proxy/example-certs.sh"
-sed -i -e 's/^ALLOWED_HOSTS=.*/ALLOWED_HOSTS=axiom.test/' -e 's/^SECURE_SSL_REDIRECT=.*/SECURE_SSL_REDIRECT=true/' "$work/three/deploy/app.env"
+sed -i -e 's/^ALLOWED_HOSTS=.*/ALLOWED_HOSTS=axiom.test/' -e 's/^SECURE_SSL_REDIRECT=.*/SECURE_SSL_REDIRECT=true/' \
+  -e 's/^USE_X_FORWARDED_FOR=.*/USE_X_FORWARDED_FOR=true/' "$work/three/deploy/app.env"
 compose three up -d --wait
 (unset COMPOSE_PROJECT_NAME && cd "$proxy" && docker compose up -d --wait)
 cp "$proxy/authority/authority.pem" "$work/authority.pem"

@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { login, newProject, password } from './helpers';
 
+const command = (version: string) => `deploy/update.sh --image ghcr.io/security-buffor/axiom:${version}`;
+
 /** From now on the server says that this version is out; without one it says that there is none. */
 async function newest(page: Page, version: () => string | null) {
   await page.route('**/api/public/utils/settings/', async (route) => {
     const response = await route.fetch();
-    const update = version() && { version: version(), running: '1.0.0' };
+    const update = version() && { version: version(), running: '1.0.0', command: command(version()!) };
     await route.fulfill({ response, json: { ...(await response.json()), update } });
   });
 }
@@ -33,7 +35,7 @@ test('a superuser is told what to run when a new version is out', async ({ page 
 
   version = '99.0.0';
   await page.reload();
-  await expect(alert(page)).toContainText('Version 99.0.0 is available. This server runs 1.0.0. To update, run deploy/update.sh on the server.');
+  await expect(alert(page)).toContainText('Version 99.0.0 is available. This server runs 1.0.0. To update, run deploy/update.sh --image ghcr.io/security-buffor/axiom:99.0.0 on the server.');
   const how = alert(page).getByRole('link', { name: 'How to update' });
   await allOfItShows(page);
   await expect(how).toHaveAttribute('href', 'https://axiom.securitybuffor.com/docs/setup/updates/');

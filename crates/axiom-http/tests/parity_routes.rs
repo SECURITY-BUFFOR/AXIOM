@@ -1,5 +1,5 @@
-//! Every REST route of the reference platform (tests/parity/reference-routes.txt, derived with
-//! scripts/reference-routes.py) has a route with the same method and path shape in AXIOM.
+//! Every REST route of the reference platform (tests/parity/reference-routes.txt) has a route with
+//! the same method and path shape in AXIOM.
 
 use std::collections::BTreeSet;
 
