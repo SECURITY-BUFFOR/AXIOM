@@ -4,6 +4,8 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-01
+
 ### Security
 - Sign-in: links to reset a password go only to the address that is stored for the account, and
   end when it changes. Single sign-on ignores an email address that the provider itself calls

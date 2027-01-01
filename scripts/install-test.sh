@@ -378,10 +378,10 @@ SH
     echo "# own" >> "$dir/docker-compose.yml"
     run deploy/update.sh --image registry.test/axiom:1.2.0 || fail "it stopped because of changed files: $said"
     says 'stay as they are'
-    # Without git, as in the archive of a release.
+    # Without git, as in the archive of a release. With a version that the files here never have.
     begin 1.1.0 installed
-    run deploy/update.sh --image ghcr.io/security-buffor/axiom:1.2.0 || fail "$said"
-    says 'releases/download/v1.2.0/axiom-1.2.0-deploy.tar.gz'
+    run deploy/update.sh --image ghcr.io/security-buffor/axiom:99.0.0 || fail "$said"
+    says 'releases/download/v99.0.0/axiom-99.0.0-deploy.tar.gz'
   }
   gets_the_source_only_from_its_own_repository() {
     local around before
