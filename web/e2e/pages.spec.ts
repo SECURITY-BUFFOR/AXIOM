@@ -308,6 +308,36 @@ test('a question that was refused is not lost, and an answer that breaks off is 
   await expect(page.getByText('Working…')).toHaveCount(0);
 });
 
+test('steps of later answers are their own, whatever the model calls them', async ({ page }) => {
+  await login(page);
+  const pid = await newProject(page, unique('Steps'));
+  const sent: string[] = [];
+  await page.route('**/api/v1/utils/chat/', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
+    sent.push(route.request().postDataJSON().messages[0]);
+    return route.fulfill({ status: 201, json: { thread_id: 't1', run_id: 'r1' } });
+  });
+  const frame = (type: string, content: unknown) => `data: ${JSON.stringify({ type, content })}\n\n`;
+  const step = (query: string, timestamp: string) =>
+    frame('tool_call', { id: 'call_0', timestamp, name: 'search_project', status: 'pending', args: { query } }) + frame('tool_call_status', { id: 'call_0', status: 'success', output: {} });
+  await page.route('**/api/v1/utils/chat/t1/stream/', (route) =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: frame('snapshot', { thread_id: 't1', messages: [], interrupts: [], run_status: 'running', run_error: null }) + step('passwords', '2027-01-01T10:00:00Z') + step('certificates', '2027-01-01T10:00:05Z') + frame('run_status', { status: 'completed' }),
+    }),
+  );
+  await page.goto(`/projects/${pid}`);
+  await page.getByRole('button', { name: 'Assistant' }).click();
+  const input = page.getByPlaceholder('Ask about this project…');
+  await input.fill('パス');
+  // Enter that only takes what an input method suggests.
+  await input.evaluate((el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })));
+  await page.waitForTimeout(300);
+  expect(sent).toEqual([]);
+  await input.press('Enter');
+  await expect(page.getByText('Searched the project for')).toHaveCount(2);
+});
+
 test('a list shows the newest search, says when it could not be read, and is open to the keyboard', async ({ page }) => {
   await login(page);
   const name = unique('Listed');

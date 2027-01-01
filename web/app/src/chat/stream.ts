@@ -58,7 +58,6 @@ export const startRun = (body: StartBody) => api<{ thread_id: string; run_id: st
 /** Apply one stream event to the chat state. */
 function applyEvent(s: ChatState, ev: any) {
   const c = ev.content;
-  if (ev.subagent) return; // helper output arrives with the task's result
   switch (ev.type) {
     case 'snapshot':
       s.threadId = c.thread_id;
@@ -82,10 +81,11 @@ function applyEvent(s: ChatState, ev: any) {
       break;
     }
     case 'tool_call':
-      if (!s.messages.some((x) => x.role === 'tool' && x.id === c.id)) s.messages.push({ id: c.id, role: 'tool', timestamp: c.timestamp, tool_call: c });
+      // Some model servers count from zero again in every answer: the time belongs to the id.
+      if (!s.messages.some((x) => x.role === 'tool' && x.id === c.id && x.timestamp === c.timestamp)) s.messages.push({ id: c.id, role: 'tool', timestamp: c.timestamp, tool_call: c });
       break;
     case 'tool_call_status': {
-      const m = s.messages.find((x) => x.role === 'tool' && x.id === c.id);
+      const m = s.messages.filter((x) => x.role === 'tool' && x.id === c.id).pop();
       if (m?.tool_call) Object.assign(m.tool_call, c);
       break;
     }

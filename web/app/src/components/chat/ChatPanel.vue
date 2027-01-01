@@ -30,7 +30,7 @@
         <p class="mb-2"><b>Ask</b> answers questions about the project and changes nothing.</p>
         <p><b>Agent</b> can also create findings and notes and edit fields, as you.</p>
       </div>
-      <template v-for="m in state.messages" :key="m.role + m.id">
+      <template v-for="m in state.messages" :key="`${m.role} ${m.id} ${m.timestamp}`">
         <ToolCallItem v-if="m.role === 'tool' && m.tool_call && m.tool_call.name !== QUESTION_TOOL" :call="m.tool_call" :project-id="projectId" />
         <div v-else-if="m.role === 'tool' && m.tool_call" class="text-body-2 my-2">
           <v-icon icon="mdi-help-circle-outline" size="16" /> {{ m.tool_call.args.question }}
@@ -54,7 +54,7 @@
         <div class="d-flex flex-wrap ga-1 mb-2">
           <v-btn v-for="o in i.value.options" :key="o" size="small" variant="outlined" :disabled="busy" @click="answer(i.id, o)">{{ o }}</v-btn>
         </div>
-        <v-text-field v-model="otherAnswer" density="compact" hide-details placeholder="Other answer…" :disabled="busy" @keydown.enter.prevent="otherAnswer.trim() && answer(i.id, otherAnswer.trim())" />
+        <v-text-field v-model="otherAnswer" density="compact" hide-details placeholder="Other answer…" :disabled="busy" @keydown.enter="onEnter($event, () => otherAnswer.trim() && answer(i.id, otherAnswer.trim()))" />
       </v-card>
     </div>
 
@@ -71,7 +71,7 @@
           hide-details
           variant="outlined"
           :disabled="running || busy"
-          @keydown.enter.exact.prevent="send"
+          @keydown.enter.exact="onEnter($event, send)"
         />
         <div class="d-flex align-center ga-1 mt-1">
           <v-btn-toggle v-model="mode" density="compact" mandatory divided variant="outlined" :disabled="running">
@@ -238,6 +238,13 @@ async function run(body: Parameters<typeof startRun>[0]): Promise<boolean> {
   } finally {
     busy.value = false;
   }
+}
+
+/** Enter sends, unless it only takes what an input method suggests. */
+function onEnter(e: KeyboardEvent, then: () => unknown) {
+  if (e.isComposing) return;
+  e.preventDefault();
+  then();
 }
 
 async function send() {
