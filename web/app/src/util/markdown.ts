@@ -1,7 +1,7 @@
 // Markdown preview for the web app: converts with the shared AXIOM dialect (preview mode) and
 // sanitises the result before it is shown with v-html.
 import DOMPurify from 'dompurify';
-import { markdownToHtml, projectUrlResolver } from '@axiom/markdown';
+import { markdownToHtml } from '@axiom/markdown';
 
 // A private instance, so the hooks below do not affect other users of DOMPurify.
 const purifier = DOMPurify(window);
@@ -11,9 +11,18 @@ function isLocalImage(src: string): boolean {
   return (src.startsWith('/') && !src.startsWith('//')) || /^data:image\/(png|jpe?g|gif|webp|bmp);/i.test(src);
 }
 
+/** API base of the object whose text is being sanitised. */
+let base = '';
+
+/** Addresses of pictures and files in texts are relative to the object, also those in HTML. */
+function resolved(url: string | null): string {
+  return base && url && /^\/(images|files)\//.test(url) ? base + url : url || '';
+}
+
 purifier.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'IMG') {
-    const src = node.getAttribute('src') || '';
+    const src = resolved(node.getAttribute('src'));
+    if (src) node.setAttribute('src', src);
     if (src && !isLocalImage(src)) {
       // External images do not render in the report either (no network while rendering), and
       // loading them here would leak who is viewing the project.
@@ -24,7 +33,8 @@ purifier.addHook('afterSanitizeAttributes', (node) => {
     }
   }
   if (node.tagName === 'A') {
-    const href = node.getAttribute('href') || '';
+    const href = resolved(node.getAttribute('href'));
+    if (href) node.setAttribute('href', href);
     if (/^(https?:|mailto:)/i.test(href)) {
       node.setAttribute('target', '_blank');
       node.setAttribute('rel', 'noopener noreferrer');
@@ -44,6 +54,7 @@ const SANITIZE_OPTIONS = {
  */
 export function renderMarkdown(text: string, imageBase?: string): string {
   if (!text) return '';
-  const html = markdownToHtml(text, { mode: 'preview', resolveUrl: imageBase ? projectUrlResolver(imageBase) : undefined });
+  const html = markdownToHtml(text, { mode: 'preview' });
+  base = (imageBase ?? '').replace(/\/+$/, '');
   return purifier.sanitize(html, SANITIZE_OPTIONS);
 }

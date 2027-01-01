@@ -12,18 +12,16 @@ import { applyBlockAttrs, applyInlineAttrs, hideEscapedBraces, restoreEscapedBra
 import { codePlugin } from './code';
 import { collectFootnotes, footnotePlugin } from './footnotes';
 import { mathPlugin } from './math';
-import { attrsHtml, conversion, escapeHtml, forEachInlineList, newEnv, type MarkdownMode, type UrlResolver } from './shared';
+import { attrsHtml, conversion, escapeHtml, forEachInlineList, newEnv, type MarkdownMode } from './shared';
 import { makeFigures, makeTableCaptions, markReferences, markTaskItems, markTodos, TODO_PATTERN } from './structure';
 import { templatePlugin } from './template';
 
-export type { MarkdownMode, UrlResolver } from './shared';
+export type { MarkdownMode } from './shared';
 export { TODO_PATTERN } from './structure';
 export { parseAttrBlock } from './attributes';
 
 export interface MarkdownOptions {
   mode: MarkdownMode;
-  /** Preview mode: rewrites image and link URLs (for example to the project's image endpoint). */
-  resolveUrl?: UrlResolver;
 }
 
 /** Source of the to-do pattern, for consumers that build their own RegExp. */
@@ -32,15 +30,6 @@ export const TODO_PATTERN_SOURCE = TODO_PATTERN.source;
 /** Character ranges of the to-do markers in plain text. */
 export function findTodoMarkers(text: string): { from: number; to: number }[] {
   return Array.from(text.matchAll(TODO_PATTERN), (m) => ({ from: m.index ?? 0, to: (m.index ?? 0) + m[0].length }));
-}
-
-/**
- * Resolver for preview mode: project-relative image and file URLs (`/images/…`, `/files/…`) are
- * prefixed with `base` (for example `/api/v1/pentestprojects/<id>`).
- */
-export function projectUrlResolver(base: string): UrlResolver {
-  const prefix = base.replace(/\/+$/, '');
-  return (url) => (/^\/(images|files)\//.test(url) ? `${prefix}${url}` : url);
 }
 
 // GitHub-style autolinks: URLs with a scheme, `www.` hosts and e-mail addresses. Bare host names
@@ -101,24 +90,12 @@ function createParser(): MarkdownIt {
   rules.axiom_task_checkbox = (tokens, idx) =>
     `<input type="checkbox" class="task-list-item-checkbox" disabled${tokens[idx].meta?.checked ? ' checked' : ''}> `;
 
-  const defaultImage = rules.image!;
-  rules.image = (tokens, idx, options, env, self) => {
-    const { mode, resolveUrl } = conversion(env);
-    const token = tokens[idx];
-    if (mode === 'preview' && resolveUrl) token.attrSet('src', resolveUrl(String(token.attrGet('src') ?? ''), 'image'));
-    return defaultImage(tokens, idx, options, env, self);
-  };
-
   rules.link_open = (tokens, idx, options, env, self) => {
-    const { mode, resolveUrl } = conversion(env);
     const token = tokens[idx];
     const target = token.meta?.refTarget as string | undefined;
-    if (mode === 'render' && target !== undefined) {
+    if (conversion(env).mode === 'render' && target !== undefined) {
       const attrs = (token.attrs ?? []).filter(([name]) => name !== 'href');
       return `<ref to="${escapeHtml(target)}"${attrsHtml({ attrs })}>`;
-    }
-    if (mode === 'preview' && resolveUrl && target === undefined) {
-      token.attrSet('href', resolveUrl(String(token.attrGet('href') ?? ''), 'link'));
     }
     return self.renderToken(tokens, idx, options);
   };
@@ -134,5 +111,5 @@ let parser: MarkdownIt | null = null;
 /** Converts markdown to HTML in the given mode. */
 export function markdownToHtml(markdownText: string, options: MarkdownOptions): string {
   parser ??= createParser();
-  return parser.render(markdownText ?? '', newEnv(options.mode, options.resolveUrl));
+  return parser.render(markdownText ?? '', newEnv(options.mode));
 }

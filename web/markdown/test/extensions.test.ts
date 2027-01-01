@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findTodoMarkers, parseAttrBlock, projectUrlResolver, TODO_PATTERN } from '../src/index';
+import { findTodoMarkers, parseAttrBlock, TODO_PATTERN } from '../src/index';
 import { both, preview, render } from './helpers';
 
 describe('1. attributes', () => {
@@ -361,20 +361,3 @@ describe('long texts', () => {
     expect(performance.now() - started).toBeLessThan(3000);
   }, 120_000);
 });
-
-describe('preview URLs', () => {
-  it('resolves project images and files through the resolver', () => {
-    const resolveUrl = projectUrlResolver('/api/v1/pentestprojects/p1/');
-    expect(preview('![a](/images/name/a.png) [f](/files/name/f.pdf) [w](https://x.org)', { resolveUrl })).toBe(
-      '<p><img src="/api/v1/pentestprojects/p1/images/name/a.png" alt="a"> <a href="/api/v1/pentestprojects/p1/files/name/f.pdf">f</a> <a href="https://x.org">w</a></p>\n',
-    );
-  });
-
-  it('render mode keeps URLs as written', () => {
-    expect(markdownToHtmlRender('![a](/images/name/a.png)')).toContain('src="/images/name/a.png"');
-  });
-});
-
-function markdownToHtmlRender(text: string) {
-  return render(text);
-}

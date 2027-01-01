@@ -3,9 +3,6 @@ import type { Env, StateInline, Token } from 'markdown-it';
 
 export type MarkdownMode = 'render' | 'preview';
 
-/** Rewrites a URL found in the text (preview mode); `kind` tells where it came from. */
-export type UrlResolver = (url: string, kind: 'image' | 'link') => string;
-
 /** A footnote as collected while converting one text. */
 export interface FootnoteBody {
   /** Block tokens of a `[^label]: …` definition. */
@@ -17,7 +14,6 @@ export interface FootnoteBody {
 /** Per-conversion state, kept in markdown-it's `env` object. */
 export interface ConversionState {
   mode: MarkdownMode;
-  resolveUrl?: UrlResolver;
   /** Labels of footnote definitions seen by the block parser. */
   footnoteLabels: Set<string>;
   /** Footnote definitions by label (first definition wins). */
@@ -33,10 +29,9 @@ export interface ConversionState {
 
 const STATE_KEY = 'axiomMarkdown';
 
-export function newEnv(mode: MarkdownMode, resolveUrl?: UrlResolver): Env {
+export function newEnv(mode: MarkdownMode): Env {
   const state: ConversionState = {
     mode,
-    resolveUrl,
     footnoteLabels: new Set(),
     footnoteDefs: new Map(),
     previewNotes: [],
