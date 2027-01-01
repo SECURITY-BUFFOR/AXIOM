@@ -45,7 +45,7 @@ function headingNumbers(): Map<Element, string> {
   const appendix = [0, 0, 0, 0, 0, 0];
   for (const el of Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))) {
     const level = Number(el.tagName[1]);
-    const inAppendix = !!el.closest('.appendix');
+    const inAppendix = !!el.parentElement?.closest('.appendix');
     if (el.classList.contains('numbered')) {
       const set = inAppendix ? appendix : counters;
       set[level - 1]++;

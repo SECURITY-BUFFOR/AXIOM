@@ -100,16 +100,49 @@ export function vPre(state: ConversionState): string {
   return state.mode === 'render' ? ' v-pre' : '';
 }
 
+/** Something worked out once for the text of an inline parser, however often it is asked for. */
+export function perText<T>(work: (src: string) => T): (state: StateInline) => T {
+  const done = new WeakMap<StateInline, { value: T }>();
+  return (state) => {
+    let result = done.get(state);
+    if (!result) done.set(state, (result = { value: work(state.src) }));
+    return result.value;
+  };
+}
+
+/** Where the code spans end that begin with a run of backticks, by the position of the run. */
+const codeSpanEnds = perText((src) => {
+  const ends = new Map<number, number>();
+  const next = new Map<number, number>(); // the next run by its length
+  for (const run of Array.from(src.matchAll(/`+/g)).reverse()) {
+    const length = run[0].length;
+    const close = next.get(length);
+    if (close !== undefined) ends.set(run.index, close + length);
+    next.set(length, run.index);
+  }
+  return ends;
+});
+
 /**
- * A search for a closing mark that remembers what it found. A text can have any number of opening
- * marks without a closing one, and each of them would search the rest of the text again.
+ * A search for the next closing mark (`closes` says whether one begins at a position) outside of
+ * code spans, or -1. It remembers what it found: a text can have any number of opening marks
+ * without a closing one, and each of them would search the rest of the text again.
  */
-export function rememberedSearch(find: (src: string, from: number) => number): (state: StateInline, from: number) => number {
+export function closingMark(mark: string, closes: (src: string, at: number) => boolean): (state: StateInline, from: number) => number {
+  const candidates = new RegExp(`\\${mark}|\`+`, 'g');
+  const search = (state: StateInline, from: number): number => {
+    candidates.lastIndex = from;
+    for (let m = candidates.exec(state.src); m; m = candidates.exec(state.src)) {
+      if (m[0] === mark && closes(state.src, m.index)) return m.index;
+      if (m[0] !== mark) candidates.lastIndex = codeSpanEnds(state).get(m.index) ?? candidates.lastIndex;
+    }
+    return -1;
+  };
   const last = new WeakMap<StateInline, { from: number; found: number }>();
   return (state, from) => {
     let result = last.get(state);
     if (!result || from < result.from || (result.found >= 0 && from > result.found)) {
-      result = { from, found: find(state.src, from) };
+      result = { from, found: search(state, from) };
       last.set(state, result);
     }
     return result.found;

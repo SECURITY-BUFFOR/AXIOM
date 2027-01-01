@@ -2,7 +2,7 @@
 // look like an expression to the report template compiler is protected in render mode.
 import type { MarkdownIt } from 'markdown-it';
 import type { StateInline } from 'markdown-it';
-import { conversion, escapeHtml } from './shared';
+import { conversion, escapeHtml, perText } from './shared';
 
 const OPEN_BRACE = 0x7b;
 const CLOSE_BRACE = 0x7d;
@@ -12,7 +12,7 @@ const CLOSE_BRACE = 0x7d;
  * that `{{ {a: {}} }}` ends at the last two. All ends come from one pass over the text from its
  * end: a text can have any number of `{{` without an end.
  */
-function expressionEnds(src: string): Map<number, number> {
+const expressionEnds = perText((src) => {
   const at: number[] = [];
   const depth: number[] = [];
   let open = 0;
@@ -38,15 +38,11 @@ function expressionEnds(src: string): Map<number, number> {
     if (starts && endFrom[k + 2] > 0) ends.set(i, endFrom[k + 2]);
   }
   return ends;
-}
-
-const known = new WeakMap<StateInline, Map<number, number>>();
+});
 
 function templateExpression(state: StateInline, silent: boolean): boolean {
   if (state.src.charCodeAt(state.pos) !== OPEN_BRACE || state.src.charCodeAt(state.pos + 1) !== OPEN_BRACE) return false;
-  let ends = known.get(state);
-  if (!ends) known.set(state, (ends = expressionEnds(state.src)));
-  const end = ends.get(state.pos);
+  const end = expressionEnds(state).get(state.pos);
   if (end === undefined || end > state.posMax) return false;
   if (!silent) {
     const token = state.push('axiom_template', '', 0);

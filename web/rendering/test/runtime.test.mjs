@@ -542,6 +542,33 @@ describe('components', () => {
     }
   });
 
+  test('a heading that is an appendix itself counts as the base styles count it', async () => {
+    const r = await renderLive(`<table-of-contents v-slot="items"><p id="n">{{ items.map(i => i.number).join(' ') }}</p></table-of-contents>
+<h1 class="in-toc numbered">One</h1>
+<h1 id="own" class="in-toc numbered appendix">Two</h1>
+<div class="appendix"><h1 class="in-toc numbered">Tools</h1></div>
+<ref to="own" />`);
+    try {
+      assert.equal(await dom(r, () => document.getElementById('n').textContent), '1 2 A');
+      assert.equal(await dom(r, () => document.querySelector('a.ref').className), 'ref ref-heading ref-heading-level1');
+    } finally {
+      await r.context.close();
+    }
+  });
+
+  test('a reference to a larger element prints its heading or the id, not all of its text', async () => {
+    const long = 'Many words of a finding. '.repeat(20);
+    const r = await renderLive(`<section id="finding"><div><h2>SQL injection</h2></div><p>${long}</p></section><div id="block">${long}</div>
+<p id="refs"><ref to="finding" /><ref to="block" /></p>`);
+    try {
+      const refs = await dom(r, () => Array.from(document.querySelectorAll('#refs a'), (a) => a.textContent));
+      assert.deepEqual(refs, ['SQL injection', 'block']);
+      assert.equal(warnings(r).length, 2);
+    } finally {
+      await r.context.close();
+    }
+  });
+
   test('list of figures and list of tables', async () => {
     const r = await renderLive(`<list-of-figures v-slot="figs"><ul id="lof"><li v-for="f in figs">{{ f.number }}:{{ f.title }}:{{ f.href }}:{{ f.level }}</li></ul></list-of-figures>
 <list-of-tables v-slot="{ items }"><ul id="lot"><li v-for="t in items">{{ t.number }}:{{ t.title }}:{{ t.href }}</li></ul>
@@ -649,6 +676,20 @@ describe('components', () => {
     } finally {
       await r.context.close();
     }
+  });
+
+  test('a chart that is too large is named with its size', async () => {
+    const r = await render(browser, {
+      template: `<chart :chart-width="8000" :chart-height="6000" :config="{ type: 'bar', data: { labels: ['a'], datasets: [{ data: [1] }] } }" />`,
+      data: DATA,
+    });
+    assert.ok(!r.html.includes('data:,'));
+    const w = warnings(r);
+    assert.deepEqual(
+      w.map((m) => m.message),
+      ['Chart could not be rendered'],
+    );
+    assert.match(w[0].details, /8000 x 6000/);
   });
 
   test('mermaid: inline SVG with SVG text labels, no foreignObject, for many diagram types', async () => {

@@ -6,7 +6,7 @@
 // Preview mode: each call becomes a superscript number and the footnotes are listed at the end.
 import type { MarkdownIt } from 'markdown-it';
 import type { Env, Options, Renderer, StateBlock, StateCore, StateInline, Token } from './md-types';
-import { conversion, INLINE_FOOTNOTE, rememberedSearch, type ConversionState } from './shared';
+import { conversion, INLINE_FOOTNOTE, perText, type ConversionState } from './shared';
 
 const DEF_OPEN = 'axiom_footnote_def_open';
 const DEF_CLOSE = 'axiom_footnote_def_close';
@@ -62,9 +62,18 @@ function footnoteDefinition(state: StateBlock, startLine: number, endLine: numbe
   return true;
 }
 
-const labelEnd = rememberedSearch((src, from) => {
-  const end = src.slice(from).search(/[\]\s]/);
-  return end < 0 ? -1 : from + end;
+/** For each `[^` the end of its label: the next bracket or blank. */
+const labelEnds = perText((src) => {
+  const ends = new Map<number, number>();
+  let open: number[] = [];
+  for (const m of src.matchAll(/\[\^|[\]\s]/g)) {
+    if (m[0] === '[^') open.push(m.index);
+    else {
+      for (const start of open) ends.set(start, m.index);
+      open = [];
+    }
+  }
+  return ends;
 });
 
 /** Inline rule for `[^label]` calls of defined footnotes. */
@@ -72,8 +81,8 @@ function footnoteCall(state: StateInline, silent: boolean): boolean {
   const { src, posMax: max } = state;
   const start = state.pos;
   if (src.charCodeAt(start) !== OPEN_BRACKET || src.charCodeAt(start + 1) !== CARET) return false;
-  const pos = labelEnd(state, start + 2);
-  if (pos === start + 2 || pos < 0 || pos >= max || src[pos] !== ']') return false;
+  const pos = labelEnds(state).get(start) ?? max;
+  if (pos === start + 2 || pos >= max || src[pos] !== ']') return false;
   const label = src.slice(start + 2, pos);
   if (!conversion(state.env).footnoteLabels.has(label)) return false;
   if (!silent) {

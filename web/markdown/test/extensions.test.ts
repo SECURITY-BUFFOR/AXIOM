@@ -199,6 +199,13 @@ describe('6. math', () => {
     expect(render('escaped \\$x$')).toBe('<p>escaped $x$</p>\n');
   });
 
+  it('does not end a formula in a code span', () => {
+    expect(render('call $(id) and `$x`')).toBe('<p>call $(id) and <code v-pre>$x</code></p>\n');
+    expect(render('pid $$ and ``$$ ` $$`` end')).toBe('<p>pid $$ and <code v-pre>$$ ` $$</code> end</p>\n');
+    expect(render('$a ` b$')).toMatch(/^<p><span class="math-inline"/);
+    expect(render('$a$ and `b$`')).toMatch(/^<p><span class="math-inline".*and <code v-pre>b\$<\/code><\/p>/);
+  });
+
   it('renders $$ blocks and ```math fences as display math', () => {
     for (const src of ['$$\nx^2\n$$', '```math\nx^2\n```']) {
       expect(render(src)).toMatch(/^<div class="math-display" v-pre><span class="katex-display">/);
@@ -285,6 +292,14 @@ describe('10. to-do markers', () => {
     expect(render('todo Todo today')).toBe('<p>todo Todo today</p>\n');
   });
 
+  it('does not match inside of words', () => {
+    const words = 'AUTODOWNLOAD AUTO-DOMAIN MASTODON TODOS TODO_list zażółćTODO TODO1';
+    expect(render(words)).toBe(`<p>${words}</p>\n`);
+    expect(render('(TODO) TODO: TO-DO.')).toBe(
+      '<p>(<span class="todo">TODO</span>) <span class="todo">TODO</span>: <span class="todo">TO-DO</span>.</p>\n',
+    );
+  });
+
   it('exports the pattern for editor highlighting', () => {
     expect('x TODO y To-Do'.match(TODO_PATTERN)).toEqual(['TODO', 'To-Do']);
     expect(findTodoMarkers('a ToDo')).toEqual([{ from: 2, to: 6 }]);
@@ -353,6 +368,7 @@ describe('long texts', () => {
     ['attribute blocks with an open quote', '{a="b '],
     ['links to files without an end', '[x](/files/name/a b'],
     ['backticks', '`$a '],
+    ['runs of backticks', '$a$ `` $b ``` '],
   ];
   it.each(texts)('with many %s are converted quickly', (_name, part) => {
     const text = `x ${part.repeat(300_000 / part.length)} x}}$`;

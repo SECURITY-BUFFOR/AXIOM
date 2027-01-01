@@ -2,7 +2,7 @@
 import katex from 'katex';
 import type { MarkdownIt } from 'markdown-it';
 import type { StateBlock, StateInline, Token } from 'markdown-it';
-import { attrsHtml, conversion, escapeHtml, rememberedSearch, vPre, type ConversionState } from './shared';
+import { attrsHtml, closingMark, conversion, escapeHtml, vPre, type ConversionState } from './shared';
 
 const DOLLAR = 0x24;
 const BACKSLASH = 0x5c;
@@ -28,15 +28,12 @@ export function displayMathHtml(tex: string, state: ConversionState, token: Toke
   return `<div${attrsHtml(token, 'math-display')}${vPre(state)}>${renderTex(tex, true)}</div>\n`;
 }
 
-const nextDoubleDollar = rememberedSearch((src, from) => src.indexOf('$$', from));
+const nextDoubleDollar = closingMark('$', (src, at) => src.charCodeAt(at + 1) === DOLLAR);
 
 /** The next `$` that can end a formula: no space before it, no digit after it. */
-const nextClosingDollar = rememberedSearch((src, from) => {
-  for (let i = src.indexOf('$', from); i >= 0; i = src.indexOf('$', i + 1)) {
-    const before = src.charCodeAt(i - 1);
-    if (before !== BACKSLASH && !isSpace(before) && !isDigit(src.charCodeAt(i + 1))) return i;
-  }
-  return -1;
+const nextClosingDollar = closingMark('$', (src, at) => {
+  const before = src.charCodeAt(at - 1);
+  return before !== BACKSLASH && !isSpace(before) && !isDigit(src.charCodeAt(at + 1));
 });
 
 function mathInline(state: StateInline, silent: boolean): boolean {

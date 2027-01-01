@@ -5,8 +5,11 @@ import { findOpening, forEachInlineList, type MarkdownMode } from './shared';
 
 type TokenClass = StateCore['Token'];
 
-/** Pattern of the to-do markers (TODO, ToDo, TO-DO, To-Do, …). Global: use with matchAll/replace. */
-export const TODO_PATTERN = /T[Oo]-?D[Oo]/g;
+/**
+ * Pattern of the to-do markers (TODO, ToDo, TO-DO, To-Do, …) that are words of their own, as in
+ * the check before publishing. Global: use with matchAll/replace.
+ */
+export const TODO_PATTERN = /(?<![\p{L}\p{M}\p{N}_])T[Oo]-?D[Oo](?![\p{L}\p{M}\p{N}_])/gu;
 
 const TASK_MARKER = /^\[([ xX])\](?:[ \t]+|$)/;
 

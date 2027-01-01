@@ -20,6 +20,9 @@ interface RefInstance {
 
 const instances = new Set<RefInstance>();
 
+/** Longer text of an element is no title of it. */
+const MAX_TITLE = 100;
+
 function headingTitle(el: Element): string {
   return el.getAttribute('data-toc-title') ?? elementTitle(el);
 }
@@ -32,7 +35,7 @@ export function resolveTarget(id: string): Resolution {
     const level = Number(tag[1]);
     const numbered = el.classList.contains('numbered');
     const classes = ['ref-heading'];
-    if (el.closest('.appendix')) {
+    if (el.parentElement?.closest('.appendix')) {
       classes.push('ref-appendix');
       if (numbered) classes.push(`ref-appendix-level${level}`);
     } else if (numbered) {
@@ -57,7 +60,11 @@ export function resolveTarget(id: string): Resolution {
     const caption = Array.from(outerFigure.children).find((c) => c.tagName === 'FIGCAPTION');
     return { classes: ['ref-figure'], title: caption ? elementTitle(caption) : '', problem: null };
   }
-  return { classes: [], title: elementTitle(el), problem: `the element is a <${tag}>, not a heading, figure or table` };
+  // A larger element, for example the section of a finding, is named by its heading.
+  const inside = el.querySelector('h1, h2, h3, h4, h5, h6');
+  let title = inside ? headingTitle(inside) : elementTitle(el);
+  if (!inside && title.length > MAX_TITLE) title = id;
+  return { classes: [], title, problem: `the element is a <${tag}>, not a heading, figure or table` };
 }
 
 /** Resolves every reference; returns true when any rendering changed. */

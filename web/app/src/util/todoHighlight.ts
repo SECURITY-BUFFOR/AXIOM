@@ -36,7 +36,7 @@ function escapeHtml(text: string): string {
 function markedHtml(text: string): string {
   let html = '';
   let last = 0;
-  for (const m of text.matchAll(new RegExp(TODO_PATTERN_SOURCE, 'g'))) {
+  for (const m of text.matchAll(new RegExp(TODO_PATTERN_SOURCE, 'gu'))) {
     const at = m.index ?? 0;
     html += `${escapeHtml(text.slice(last, at))}<mark>${escapeHtml(m[0])}</mark>`;
     last = at + m[0].length;
@@ -65,7 +65,7 @@ function layoutMirror(s: MirrorState): void {
 
 function syncMirror(s: MirrorState): void {
   const value = s.field.value;
-  const hasMarkers = new RegExp(TODO_PATTERN_SOURCE).test(value);
+  const hasMarkers = new RegExp(TODO_PATTERN_SOURCE, 'u').test(value);
   s.mirror.hidden = !hasMarkers;
   if (!hasMarkers) return;
   layoutMirror(s);
@@ -143,7 +143,7 @@ function todoDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   for (const { from, to } of view.visibleRanges) {
     const text = view.state.doc.sliceString(from, to);
-    for (const m of text.matchAll(new RegExp(TODO_PATTERN_SOURCE, 'g'))) {
+    for (const m of text.matchAll(new RegExp(TODO_PATTERN_SOURCE, 'gu'))) {
       const at = from + (m.index ?? 0);
       builder.add(at, at + m[0].length, todoMark);
     }
