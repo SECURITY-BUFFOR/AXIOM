@@ -51,15 +51,23 @@ async fn a_slow_plugin_leaves_threads_for_others() {
         calls.spawn(async move { c.get(&format!("/api/plugins/{ID}/api/x")).await.0 });
     }
     let mut next = async || calls.join_next().await.unwrap().unwrap();
-    while next().await != StatusCode::OK {}
+    let mut refused = false;
+    loop {
+        match next().await {
+            StatusCode::OK => break,
+            status => refused |= status == StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
     let start = Instant::now();
     tokio::task::spawn_blocking(|| ()).await.unwrap();
     assert!(
         start.elapsed() < Duration::from_secs(1),
         "waited for the plugin"
     );
-    // Not all of them may wait.
-    while next().await != StatusCode::SERVICE_UNAVAILABLE {}
+    // Not all of them may wait. The ones that may not are told at once, often before the first answer.
+    while !refused {
+        refused = next().await == StatusCode::SERVICE_UNAVAILABLE;
+    }
     calls.abort_all();
 }
 

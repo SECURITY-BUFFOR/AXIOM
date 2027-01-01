@@ -244,7 +244,7 @@ test('the notes can be reached and changed with the keyboard', async ({ page }) 
   await expect(page.locator('.note-row[tabindex="0"]')).toHaveCount(1);
   await row('Parent').focus();
   await page.keyboard.press('Shift+F10');
-  await expect(page.getByText('New sub-note')).toBeVisible();
+  await expect(page.locator('.v-list-item').filter({ hasText: 'New sub-note' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await api(page, 'GET', `${project(pid)}/notes/`)).filter((n: { parent: string | null }) => n.parent === parent.id).length).toBe(2);
 });
