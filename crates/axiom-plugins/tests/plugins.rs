@@ -2,7 +2,7 @@
 //! mdexport, branding; two of them enabled by their former names) and a sidecar, against a
 //! real database.
 //!
-//! Needs `plugins/demoplugin/backend/plugin.wasm` (run `plugins/demoplugin/build.sh`).
+//! Needs `tests/plugins/demoplugin/backend/plugin.wasm` (run `tests/plugins/demoplugin/build.sh`).
 //! Run with `DATABASE_URL=… cargo test -p axiom-plugins --test plugins -- --include-ignored`.
 
 #![allow(clippy::result_large_err)]
@@ -152,7 +152,8 @@ async fn plugins_end_to_end() {
         .canonicalize()
         .unwrap();
     assert!(
-        repo.join("plugins/demoplugin/backend/plugin.wasm").exists(),
+        repo.join("tests/plugins/demoplugin/backend/plugin.wasm")
+            .exists(),
         "build the demo plugin first"
     );
 
@@ -170,7 +171,7 @@ async fn plugins_end_to_end() {
     )
     .unwrap();
     let mut settings = (*ctx.settings).clone();
-    settings.plugin_dirs = vec![repo.join("plugins"), side_dir.clone()];
+    settings.plugin_dirs = vec![repo.join("tests/plugins"), side_dir.clone()];
     ctx.settings = Arc::new(settings);
     let mut db = std::collections::HashMap::new();
     db.insert(

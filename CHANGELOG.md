@@ -4,6 +4,13 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [1.2.1] - 2027-01-01
+
+### Changed
+- The demo plugin is no longer part of an installation or of the release. Whoever writes plugins
+  finds it, with its source, at
+  [axiom.securitybuffor.com](https://axiom.securitybuffor.com/docs/plugins/demo/).
+
 ## [1.2.0] - 2027-01-01
 
 ### Security

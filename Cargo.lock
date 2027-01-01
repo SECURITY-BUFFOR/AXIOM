@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "axiom"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "axiom-config",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-ai"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axiom-core",
  "axiom-db",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-config"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axiom-fields",
  "dotenvy",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-crypto"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-cvss"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-db"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axiom-crypto",
  "chrono",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-fields"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axiom-cvss",
  "chrono",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-http"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "axiom-ai",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-ot"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "proptest",
  "serde",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-plugins"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "axiom-config",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-render"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axiom-cvss",
  "axiom-fields",
@@ -569,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "axiom-storage"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "axiom-crypto",
  "bytes",

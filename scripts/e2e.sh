@@ -34,9 +34,9 @@ docker run -d --name "$name-redis" -p 127.0.0.1::6379 redis:7-alpine >/dev/null
 cargo build -q -p axiom &
 build=$!
 [[ -d web/node_modules ]] || (cd web && npm ci --no-audit --no-fund)
-if [[ ! -s plugins/demoplugin/backend/plugin.wasm ]]; then
+if [[ ! -s tests/plugins/demoplugin/backend/plugin.wasm ]]; then
   rustup target add wasm32-unknown-unknown
-  sh plugins/demoplugin/build.sh
+  sh tests/plugins/demoplugin/build.sh
 fi
 # The types of the web app come from the rendering bundle, too, so that is built first.
 (cd web && npm run build && npm run typecheck) >"$work/web.log" 2>&1 \
@@ -61,7 +61,7 @@ source "$work/env"
 DATABASE_URL="postgres://postgres:test@127.0.0.1:$(port_of db 5432)/postgres"
 REDIS_URL="redis://127.0.0.1:$(port_of redis 6379)/0"
 BIND_ADDRESS="127.0.0.1:$port" ALLOWED_HOSTS=127.0.0.1 MEDIA_ROOT="$work/files" FRONTEND_DIR="$PWD/web/dist"
-UPDATE_CHECK=false RUST_LOG=info PLUGIN_DIRS=./plugins ENABLED_PLUGINS=demoplugin
+UPDATE_CHECK=false RUST_LOG=info PLUGIN_DIRS=./tests/plugins ENABLED_PLUGINS=demoplugin
 AI_AGENT_MODELS='[{"id":"mock","model":"mock-1","base_url":"http://127.0.0.1:'"$model"'/v1"}]'
 AXIOM_E2E_URL="http://127.0.0.1:$port"
 E2E_USERNAME=admin E2E_PASSWORD="Browser-Test-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"

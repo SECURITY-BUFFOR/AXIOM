@@ -26,14 +26,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,id=axiom-target,target=/src/target,sharing=locked \
     cargo build --release --locked -p axiom && cp target/release/axiom /usr/local/bin/axiom
 
-# ---------- Plugins (WebAssembly) ----------
-FROM rust:1-bookworm AS plugins
-WORKDIR /plugins
-COPY plugins ./
-RUN rustup target add wasm32-unknown-unknown \
-    && for p in */build.sh; do sh "$p"; done \
-    && rm -rf */backend/target
-
 # ---------- Runtime ----------
 FROM debian:bookworm-slim AS runtime
 ARG AXIOM_VERSION=dev
@@ -55,7 +47,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /usr/local/bin/axiom /usr/local/bin/axiom
 COPY --from=web /web/dist /app/web
 COPY --from=web /web/rendering/dist/bundle.js /app/rendering/bundle.js
-COPY --from=plugins /plugins /app/plugins
+# Only plugins that .dockerignore lets through. AXIOM itself brings none as files.
+COPY plugins /app/plugins
 
 ENV MEDIA_ROOT=/data \
     FRONTEND_DIR=/app/web \

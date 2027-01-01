@@ -18,8 +18,8 @@ web/app/node_modules/
 web/dist/
 # Plugins of this machine stay here.
 /plugins/*
-!/plugins/demoplugin/
-plugins/*/backend/target/
+!/plugins/README.md
+/tests/plugins/*/backend/target/
 /web/test-results
 /web/playwright-report
 __pycache__/

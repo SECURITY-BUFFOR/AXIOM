@@ -21,7 +21,7 @@ E2E_USERNAME=… E2E_PASSWORD=… CHROMIUM_PATH=/usr/bin/chromium npx playwright
 * The user must exist and be able to create projects; a global design must exist.
 * The E2E user must be a superuser (some tests create a second user), and the starter design
   (`axiom seed`) must be there.
-* `extensions.spec.ts` needs `PLUGIN_DIRS=./plugins ENABLED_PLUGINS=…,demoplugin` and
+* `extensions.spec.ts` needs `PLUGIN_DIRS=./tests/plugins ENABLED_PLUGINS=…,demoplugin` and
   `AI_AGENT_MODELS` pointing to a model. For a deterministic model, run the scripted model
   `scripts/mock-llm.py` (`--port 8099`) and set
   `AI_AGENT_MODELS='[{"id":"mock","model":"mock-1","base_url":"http://127.0.0.1:8099/v1"}]'`.

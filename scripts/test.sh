@@ -18,9 +18,9 @@ trap 'docker rm -f "$name-db" "$name-redis" "$name-pdf" >/dev/null 2>&1 || true'
 [[ -d web/node_modules ]] || (cd web && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund)
 # Always: an old one would hide what was changed in it.
 (cd web && npm run build -w rendering) > /dev/null
-if [[ ! -s plugins/demoplugin/backend/plugin.wasm ]]; then
+if [[ ! -s tests/plugins/demoplugin/backend/plugin.wasm ]]; then
   rustup target add wasm32-unknown-unknown
-  sh plugins/demoplugin/build.sh
+  sh tests/plugins/demoplugin/build.sh
 fi
 docker build -q -t axiom-pdf:test -f pdf-sidecar/Dockerfile . >/dev/null
 docker run --rm --name "$name-pdf-tests" --network none --read-only --tmpfs /tmp --cap-drop ALL --init \

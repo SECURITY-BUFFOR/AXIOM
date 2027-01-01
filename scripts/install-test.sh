@@ -707,7 +707,8 @@ proxy_part() {
   printf '%s\n' "id = \"$id\"" 'name = "install_test"' 'version = "1.0.0"' '[backend]' 'kind = "sidecar"' \
     "url = \"$base/api/public/utils\"" "secret = \"$key\"" > "$plugin/plugin.toml"
   in_git check-ignore -q plugins/install_test/plugin.toml || fail "plugins of this machine could be committed"
-  if in_git check-ignore -q plugins/demoplugin/plugin.toml; then fail "the plugin of the repository is left out"; fi
+  said="$(in_git ls-files --others --exclude-standard plugins)"
+  [[ "$said" == plugins/README.md ]] || fail "AXIOM comes with plugins as files: $said"
   grep -qx '# ENABLED_PLUGINS=scanimport,mdexport' "$work/one/deploy/app.env" || fail "app.env does not say how to switch plugins on"
   echo ENABLED_PLUGINS=scanimport,mdexport,install_test,not_there >> "$work/one/deploy/app.env"
   compose one up -d --wait > /dev/null 2>&1
@@ -716,9 +717,7 @@ proxy_part() {
     grep -qE '^scanimport +builtin +yes' <<< "$said" || fail "$service lost a plugin that it brings: $said"
     grep -qE '^install_test +sidecar +yes' <<< "$said" || fail "$service does not run the plugin: $said"
     grep -q 'ENABLED_PLUGINS names "not_there"' <<< "$said" || fail "$service does not say that a plugin is missing: $said"
-    # The image has a copy of the ones in the repository. That is nothing to report.
-    [[ "$(grep -c '^demoplugin ' <<< "$said")" == 1 ]] || fail "$service does not show every plugin once: $said"
-    if grep -q 'defined twice' <<< "$said"; then fail "$service takes the copy for another plugin: $said"; fi
+    if grep -E '^[a-z_]+ +(wasm|static|sidecar|none) ' <<< "$said" | grep -v '^install_test '; then fail "$service brings a plugin that nobody put there: $said"; fi
   done
   compose one logs axiom 2>&1 | grep -q 'ENABLED_PLUGINS names "not_there"' || fail "the log does not say that a plugin is missing"
   [[ "$(compose one exec -T axiom axiom plugin secret install_test < /dev/null 2> /dev/null)" == "$key" ]] || fail "it does not use the key of the plugin"

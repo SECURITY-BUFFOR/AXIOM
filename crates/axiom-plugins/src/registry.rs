@@ -132,8 +132,8 @@ fn discover_dir(dir: &Path, out: &mut Vec<(Manifest, PathBuf)>) {
     }
 }
 
-/// The plugins in all of these folders. One that is in several, as the image of AXIOM has a copy of
-/// those in the repository, counts in the first.
+/// The plugins in all of these folders. One that is in several, as an image can have a copy of those
+/// in the folder of the server, counts in the first.
 fn discover(dirs: &[PathBuf]) -> Vec<(Manifest, PathBuf)> {
     let mut found: Vec<(Manifest, PathBuf)> = Vec::new();
     for dir in dirs {

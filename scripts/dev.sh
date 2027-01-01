@@ -61,7 +61,7 @@ set +a
 "$axiom" migrate >&2
 if $created; then
   # Stored in the database (not in dev.env), so the settings page can still change it.
-  for p in scanimport mdexport numbering branding demoplugin; do
+  for p in scanimport mdexport numbering branding; do
     "$axiom" plugin enable "$p" > /dev/null
   done
 fi
