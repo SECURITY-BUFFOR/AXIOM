@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findTodoMarkers, parseAttrBlock, TODO_PATTERN } from '../src/index';
+import { parseAttrBlock } from '../src/attributes';
+import { TODO_PATTERN } from '../src/index';
 import { both, preview, render } from './helpers';
 
 describe('1. attributes', () => {
@@ -302,7 +303,6 @@ describe('10. to-do markers', () => {
 
   it('exports the pattern for editor highlighting', () => {
     expect('x TODO y To-Do'.match(TODO_PATTERN)).toEqual(['TODO', 'To-Do']);
-    expect(findTodoMarkers('a ToDo')).toEqual([{ from: 2, to: 6 }]);
   });
 });
 

@@ -9,6 +9,8 @@
  * h6-appendix-counter, figure-counter, table-counter; custom properties --prefix-figure and
  * --prefix-table; classes numbered, appendix, ref, ref-*, footnote-call-separator, markdown,
  * markdown-inline, pagebreak, page-break, avoid-break, text-center, link-none, debug.
+ *
+ * test/render.py makes a PDF of the pages next to it, to look at after a change.
  */
 
 /* ------------------------------------------------------------------------------------------

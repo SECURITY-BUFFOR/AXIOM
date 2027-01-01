@@ -224,8 +224,6 @@ export async function render(job: RenderJob): Promise<RenderResult> {
 
   state.scope = buildScope(job.data);
   const compiled = compileTemplate(typeof job.template === 'string' ? job.template : '');
-  // Compiler warnings (HTML nesting hints such as <tr> directly in <table>) are not reported: the
-  // browser builds the DOM as written and the paged-media engine re-parses the serialised HTML.
   if (!compiled.render) {
     for (const e of compiled.errors) {
       log.error('Template compilation error', [e.message, e.frame].filter(Boolean).join('\n\n'), {

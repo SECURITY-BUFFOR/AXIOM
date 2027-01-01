@@ -18,7 +18,6 @@ import { templatePlugin } from './template';
 
 export type { MarkdownMode } from './shared';
 export { TODO_PATTERN } from './structure';
-export { parseAttrBlock } from './attributes';
 
 export interface MarkdownOptions {
   mode: MarkdownMode;
@@ -26,11 +25,6 @@ export interface MarkdownOptions {
 
 /** Source of the to-do pattern, for consumers that build their own RegExp. */
 export const TODO_PATTERN_SOURCE = TODO_PATTERN.source;
-
-/** Character ranges of the to-do markers in plain text. */
-export function findTodoMarkers(text: string): { from: number; to: number }[] {
-  return Array.from(text.matchAll(TODO_PATTERN), (m) => ({ from: m.index ?? 0, to: (m.index ?? 0) + m[0].length }));
-}
 
 // GitHub-style autolinks: URLs with a scheme, `www.` hosts and e-mail addresses. Bare host names
 // such as `example.com` stay text.
