@@ -5,26 +5,123 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 ## [Unreleased]
 
 ### Security
-- Links to reset a password go only to the address that is stored for the account, never to the
-  one that was typed.
-- Single sign-on ignores an email address that the provider itself calls unverified.
-- Backup codes no longer count as a second factor of their own, and the old ones stay valid until
-  the new ones are stored.
-- Changed settings and their entry in the audit log are stored together, and every process learns
-  of a change.
+- Sign-in: links to reset a password go only to the address that is stored for the account, and
+  end when it changes. Single sign-on ignores an email address that the provider itself calls
+  unverified, tells identities apart that differ only in upper and lower case, and confirms who
+  somebody is only when the provider asked. Backup codes no longer count as a second factor of
+  their own, and the code that registered an authenticator app does not sign in once more.
+- Sessions that ended stay ended, and rights that were taken away do not come back with a request
+  that was still on its way. Live connections end with the session, token, link or administrator
+  mode they were opened with.
+- Archiving keys and links to sign-in providers need a confirmed identity, and are deleted only
+  after a question. Withdrawn and expired OpenPGP keys are not used.
+- The browser that makes reports no longer gets the settings and keys of the server, and where its
+  own sandbox cannot run (the normal case in Docker) it has no network. Messages about reports name
+  a reference instead of addresses and paths of the server.
+- A scan file, an archive, a live message, a search or a text in a report can no longer stop the
+  server or the reports of everybody.
+- Assistant: it stops when the account, the model or the assistant itself is switched off, and
+  works with the rights the user has at that moment. Text of a project reaches the model as data,
+  not as words of the user, and the assistant cannot write its own instructions. Chats about a
+  project are not shown to users who may not see it any more. Calls to a model server do not
+  follow redirects.
+- Shared notes: passwords are counted before they are compared, files come only from notes that are
+  shared, only who may share releases files, and visitors do not learn the ids of members or see
+  notes that were moved out.
+- Pixelate leaves nothing of the picture under it. Uploaded photos lose what they tell about the
+  place and the camera. HTML in a text cannot lay a link over the application any more.
+- The path of webhook addresses, often a password, is no longer in the log of the server or the
+  list of deliveries; older entries are cleaned. Plugins may set only settings of their own.
+- Updates also renew Chromium, the system libraries, PostgreSQL 16, Redis 7 and the proxy. Until
+  now they stayed as on the day of the installation. Every release is checked for libraries with
+  known holes.
+- Behind TLS AXIOM sends HSTS. Without a proxy, visitors can no longer choose the address that the
+  limit of sign-ins counts (new installations; in an old one without a proxy set
+  `USE_X_FORWARDED_FOR=false`). The containers run without extra rights, and git ignores backups
+  and copies of `app.env`.
+- The audit log has the old and the new values of changed accounts, and entries for changed keys,
+  second factors, notices and settings, refused single sign-on and Markdown exports.
 
 ### Fixed
-- The first and the last change on a page are saved, also when somebody leaves it at once or takes
-  a change back while it is being saved. A new user can be changed right after they were made.
-- Whoever is signed out meanwhile is told so, and is back on the same page after signing in.
-- A new API token is shown once only, and AXIOM says when it could not be copied.
-- Ways to sign in that could not be read are not shown as none.
-- Questions that ask for a name ask for it each time, and say what went wrong.
-- The audit log shows what was chosen last, whichever answer comes first.
-- The field for a code opens the keyboard with letters for backup codes.
+- Saving: text that was typed while the connection was away, next to a refused change, or right
+  before a page was left is saved, or you are asked. Two people who change different things on the
+  overview of a project, a group or a user no longer undo each other. Undo and uploads stay in the
+  note or finding where they began, and drawings are sent again after a lost connection.
+- A finished project takes no change that was still waiting. Locks of designs and templates are
+  given back and taken over, and who may only read sees so.
+- A project follows the fields of its own design. Values that do not fit are kept and come back
+  with a field they fit.
+- Archives have everything the project had, are read back before the project goes, and can be
+  restored whatever the limits for imports are.
+- Backups can be restored on a server with another `SECRET_KEY`, made by an older version, and
+  after a failed update. A file that is missing is counted and reported. Encryption keys are
+  compared before a restore changes anything.
+- Copies of projects, templates and findings keep their pictures when the original loses them, and
+  a copy that failed leaves nothing behind.
+- History: each person has their own entries, translations have theirs, and it stays known who
+  created something. Comments stay with their text, also when the field moves to another section.
+- Reports: when `{{ … }}` in a text fails, as in a payload, the text stays as it was written, and
+  the check before publishing opens the finding or section instead of blaming the design. Footnotes
+  with several paragraphs, lists or code are complete. Pictures whose names have blanks, brackets
+  or special letters are in the PDF and in the preview; photos stand upright, and TIFF pictures are
+  shown. A chart that is too large is named.
+- The list of findings, the report and the checks sort, group and score alike. CVSS 2.0 scores are
+  never below 0. Words such as MASTODON are not marked as to-do.
+- Texts from imports and other programs with the line breaks of Windows can be edited and are
+  saved.
+- Scan import: different issues of Burp extensions and own ZAP rules with the same number stay
+  separate findings; passed and failed Nessus compliance checks are kept apart; files in other
+  encodings are read; what does not fit the design goes into another field or is named before the
+  import; an import creates all findings of an entry or none.
+- Assistant: a chat with a current Claude model goes on after switching between Ask and Agent and
+  after changes to the project; chats with DeepSeek and Mistral go on after tool calls. Stop is
+  reliable. Answers that break off are recognised, long notes are read to the end, and a chat that
+  is too long for the model says so.
+- Plugins: webhooks arrive in order, also after a failed attempt, and survive a restart. Events of
+  the background worker reach plugins. Project numbers have no gaps after errors. A Markdown
+  export does not fail when a picture is missing.
+- Signing in leads back to the page you came from, also with single sign-on. A server that does
+  not answer no longer looks like being signed out; lists say when they could not be loaded.
+  Working in AXIOM keeps the session, and right passwords do not use up the attempts of an account.
+- "Ready to publish" appears only when the checks have run. A link to shared notes can be closed
+  after the project was finished.
+- Questions that ask for a name ask for it each time, and say what went wrong. A new API token is
+  shown once only. The field for a code opens the keyboard with letters for backup codes. The bell
+  shows the newest 100 notifications.
+- Users, designs and templates are found completely: designs by a part of a tag, pages of the audit
+  log without repeated entries, and a damaged project does not stop the search.
+- Stopping AXIOM takes a few seconds: open editors are told, the worker finishes its task, and a
+  task that had to be cut runs again at once.
+- Updates: the alert about a new version and `deploy/update.sh` name the command that installs it,
+  also for installations from images. Before, the script said "Updated" and changed nothing. An
+  update also brings the files in `deploy` of the new version, leaves the settings alone when an
+  image does not exist, and says how to go back when it fails.
+- The installer refuses a database of another installation, a port that is taken and a name with a
+  port, and installs from the archive of a release. `ALLOWED_HOSTS` with a port no longer stops
+  uploads and live editing, and the password of the database may have any character.
+
+### Changed
+- A setting that cannot be used, and encryption keys without one that new data can be encrypted
+  with, stop the start with a message. Until now they were ignored. `axiom check` shows it before.
+- Reports are made side by side. When more than 32 reports wait, or one waits for more than two
+  minutes, AXIOM says that the server is busy.
+- Large archives, lists of templates, searches and uploads no longer hold up others, and a few
+  connections to the database are enough; AXIOM opens at least three.
+- Projects, designs, templates and users open with the keyboard, and notes have their menu on
+  Shift+F10.
+- The order of groups in a design can be chosen; groups by CVSS begin with "Critical".
+- New fields of a design cannot have ids that AXIOM uses itself: `id`, `created`, `language`,
+  `tags`, `findings` in the report; `id`, `created`, `order`, `data` in findings.
+- The assistant asks one question at a time.
+- The format of project numbers must contain `{n}`.
+- `deploy/install.sh --keys <old app.env>` installs on a new server with the keys that the backup
+  needs.
+- Updating needs Docker 25 or newer, as installing does. Building from source needs Rust 1.97.
 
 ### Development
 - `scripts/e2e.sh` runs the browser tests with a server and a database of their own.
+- Development commands leave an installation in the same folder alone.
+- The pipeline runs `cargo deny` and `npm audit`, and a release waits for them.
 
 ## [1.1.0] - 2026-12-30
 

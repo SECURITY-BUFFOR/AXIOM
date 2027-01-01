@@ -61,6 +61,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm run check -w app
       - run: npm run build
 
   scripts:
