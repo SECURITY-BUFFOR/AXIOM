@@ -325,6 +325,12 @@ fn version_of(msg: &Value) -> Result<i64, ApiError> {
     }
 }
 
+fn value_of(msg: &Value) -> Value {
+    let mut value = msg.get("value").cloned().unwrap_or(Value::Null);
+    crate::domain::normalize_line_breaks(&mut value);
+    value
+}
+
 fn str_field<'a>(msg: &'a Value, key: &str) -> Result<&'a str, ApiError> {
     msg.get(key)
         .and_then(Value::as_str)
@@ -951,7 +957,7 @@ impl Session {
 
     async fn update_key(&mut self, ctx: &AppContext, msg: &Value) -> Result<(), ApiError> {
         let path = str_field(msg, "path")?;
-        let value = msg.get("value").cloned().unwrap_or(Value::Null);
+        let value = value_of(msg);
         let loc = self.locate(path)?;
         let mut batch = begin(ctx, self.related).await?;
         let current = self.load(ctx, &loc.target).await?;
@@ -1032,7 +1038,7 @@ impl Session {
     ) -> Result<(), ApiError> {
         let path = str_field(msg, "path")?;
         let segs = paths::split(path).ok_or_else(|| invalid_path(path))?;
-        let value = msg.get("value").cloned().unwrap_or(Value::Null);
+        let value = value_of(msg);
         let object = |v: &Value| -> Result<Map<String, Value>, ApiError> {
             v.as_object()
                 .cloned()

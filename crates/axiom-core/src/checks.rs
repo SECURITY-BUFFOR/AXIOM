@@ -62,6 +62,8 @@ pub const MSG_TODO: &str = "To-do marker left in the text";
 pub const MSG_STATUS: &str = "Not marked as finished";
 pub const MSG_COMMENT: &str = "Open comment";
 
+/// How many to-do markers of one field are shown.
+const MAX_TODOS: usize = 20;
 static TODO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bT[Oo]-?D[Oo]\b").expect("to-do pattern"));
 static FENCE: LazyLock<Regex> =
@@ -147,7 +149,7 @@ fn blank(line: &str) -> String {
         .collect()
 }
 
-/// Text around each to-do marker outside code.
+/// Text around the first to-do markers outside code.
 pub fn todo_snippets(text: &str, markdown: bool) -> Vec<String> {
     let scan = if markdown {
         without_code(text)
@@ -155,11 +157,10 @@ pub fn todo_snippets(text: &str, markdown: bool) -> Vec<String> {
         text.to_string()
     };
     let chars: Vec<char> = text.chars().collect();
-    let scan_chars: Vec<char> = scan.chars().collect();
-    let scan_str: String = scan_chars.iter().collect();
-    TODO.find_iter(&scan_str)
+    TODO.find_iter(&scan)
+        .take(MAX_TODOS)
         .map(|m| {
-            let start = scan_str[..m.start()].chars().count();
+            let start = scan[..m.start()].chars().count();
             let end = start + m.as_str().chars().count();
             let from = start.saturating_sub(40);
             let to = (end + 60).min(chars.len());
@@ -397,6 +398,8 @@ mod tests {
         assert!(todo_snippets("    TODO indented code", true).is_empty());
         assert!(todo_snippets("TODOS and mastodon", true).is_empty());
         assert_eq!(todo_snippets("a `TODO` in code", false).len(), 1);
+        // A pasted list of them does not fill the page.
+        assert_eq!(todo_snippets(&"TODO ".repeat(1000), true).len(), 20);
     }
 
     #[test]

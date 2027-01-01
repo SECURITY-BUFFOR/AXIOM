@@ -75,6 +75,13 @@ pub struct Archive {
 }
 
 impl Archive {
+    /// For content that somebody will edit.
+    pub fn normalize_line_breaks(&mut self) {
+        for (_, object) in &mut self.objects {
+            crate::domain::normalize_line_breaks(object);
+        }
+    }
+
     /// The files of `<id>-<dir>/`, by name.
     pub fn files_of(&self, id: &str, dir: &str) -> HashMap<String, &[u8]> {
         let prefix = format!("{id}-{dir}/");

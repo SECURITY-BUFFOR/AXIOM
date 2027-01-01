@@ -163,7 +163,8 @@ pub async fn import(
         None => "private".into(),
     };
     DesignService::check_scope(ctx, caller, &scope)?;
-    let archive = tarball::open(data, Limits::of(ctx)).await?;
+    let mut archive = tarball::open(data, Limits::of(ctx)).await?;
+    archive.normalize_line_breaks();
     let entries: Vec<Entry> = objects(&archive, "projecttypes")?;
     let mut parsed = Vec::with_capacity(entries.len());
     for e in &entries {

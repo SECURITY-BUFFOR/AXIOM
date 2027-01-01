@@ -34,13 +34,14 @@ use std::collections::{HashMap, HashSet};
 
 use axiom_core::access::Caller;
 use axiom_core::designs::DesignService;
+use axiom_core::domain::normalize_line_breaks;
 use axiom_core::projects::{Project, ProjectService};
 use axiom_core::reporting::ReportingService;
 use axiom_core::templates::{TemplateService, risk_of};
 use axiom_core::{ApiError, AppContext, fielddata};
 use axiom_cvss::Level;
 use axiom_http::error::ApiResult;
-use axiom_http::extract::{AuthUser, normalize_line_breaks};
+use axiom_http::extract::AuthUser;
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State};
 use axum::http::{StatusCode, header};
 use axum::routing::{get, post};

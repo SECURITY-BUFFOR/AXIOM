@@ -104,7 +104,8 @@ async fn parse(
     ctx: &AppContext,
     data: impl AsRef<[u8]> + Send + 'static,
 ) -> Result<Parsed, ApiError> {
-    let archive = tarball::open(data, Limits::of(ctx)).await?;
+    let mut archive = tarball::open(data, Limits::of(ctx)).await?;
+    archive.normalize_line_breaks();
     let mut out = Parsed {
         notes: Vec::new(),
         images: Vec::new(),

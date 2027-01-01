@@ -16,6 +16,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axiom_core::access::Caller;
+use axiom_core::domain::normalize_line_breaks;
 use axiom_core::files::{self, FileKind, Owner};
 use axiom_core::notes::{Actor, NoteService};
 use axiom_core::pagination::PageRequest;
@@ -360,7 +361,9 @@ fn page(content: String, offset: usize) -> String {
 }
 
 async fn run(env: &Env<'_>, call: &ToolCall) -> ToolResultT {
-    let args = &call.args;
+    let mut args = call.args.clone();
+    normalize_line_breaks(&mut args);
+    let args = &args;
     if let Some(raw) = args.get(UNPARSED_ARGUMENTS) {
         return Err(format!(
             "The arguments were not valid JSON, nothing was done: {}",
@@ -436,12 +439,9 @@ async fn run(env: &Env<'_>, call: &ToolCall) -> ToolResultT {
         "set_field" => {
             let item = ItemRef::parse(required(args, "ref")?)?;
             let field = required(args, "field")?;
-            let value = plain_breaks(
-                args.get("value")
-                    .cloned()
-                    .ok_or("The argument \"value\" is required.")?,
-            );
-            write_locked(env, &item, field, Edit::Set(value)).await
+            let value = args.get("value");
+            let value = value.ok_or("The argument \"value\" is required.")?;
+            write_locked(env, &item, field, Edit::Set(value.clone())).await
         }
         "edit_text" => {
             let item = ItemRef::parse(required(args, "ref")?)?;
@@ -458,8 +458,8 @@ async fn run(env: &Env<'_>, call: &ToolCall) -> ToolResultT {
                 &item,
                 field,
                 Edit::Replace {
-                    find: find.replace("\r\n", "\n"),
-                    replace: replace.replace("\r\n", "\n"),
+                    find: find.to_string(),
+                    replace: replace.to_string(),
                     all: args["all"].as_bool().unwrap_or(false),
                 },
             )
@@ -712,19 +712,6 @@ async fn inspect_image(env: &Env<'_>, args: &Value) -> ToolResultT {
 
 // ---- writing ----
 
-/// Text written into the report uses `\n` line breaks only (the live editor counts `\r\n`
-/// differently from the server).
-fn plain_breaks(v: Value) -> Value {
-    match v {
-        Value::String(s) if s.contains('\r') => Value::String(s.replace("\r\n", "\n")),
-        Value::Array(a) => Value::Array(a.into_iter().map(plain_breaks).collect()),
-        Value::Object(m) => {
-            Value::Object(m.into_iter().map(|(k, v)| (k, plain_breaks(v))).collect())
-        }
-        other => other,
-    }
-}
-
 /// Field ids of `values` that the definition does not have.
 fn unknown_fields(fields: &[Field], values: &Map<String, Value>) -> Vec<String> {
     values
@@ -748,10 +735,7 @@ async fn add_finding(env: &Env<'_>, args: &Value) -> ToolResultT {
     let fields = view.fields(&p).await.map_err(explain)?;
     let values = match args.get("values") {
         None | Some(Value::Null) => Map::new(),
-        Some(Value::Object(m)) => match plain_breaks(Value::Object(m.clone())) {
-            Value::Object(m) => m,
-            _ => Map::new(),
-        },
+        Some(Value::Object(m)) => m.clone(),
         Some(_) => return Err("values must be an object (field id → value).".into()),
     };
     let unknown = unknown_fields(&fields.finding_fields, &values);
@@ -812,10 +796,8 @@ async fn add_note(env: &Env<'_>, args: &Value) -> ToolResultT {
     let view = env.view();
     let mut input = Map::new();
     input.insert("title".into(), json!(title));
-    input.insert(
-        "text".into(),
-        plain_breaks(json!(args["text"].as_str().unwrap_or(""))),
-    );
+    let text = args["text"].as_str().unwrap_or("");
+    input.insert("text".into(), json!(text));
     if arg_str(args, "parent").is_none() && is_instructions_title(title) {
         return Err(reserved_title());
     }

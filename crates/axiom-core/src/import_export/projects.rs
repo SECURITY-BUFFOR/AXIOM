@@ -462,7 +462,10 @@ pub async fn import(
     } else {
         Limits::of(ctx)
     };
-    let archive = tarball::open(data, limits).await?;
+    let mut archive = tarball::open(data, limits).await?;
+    if !opts.restore {
+        archive.normalize_line_breaks();
+    }
     let entries = objects(&archive, "projects")?;
     let mut parsed = Vec::with_capacity(entries.len());
     for e in &entries {

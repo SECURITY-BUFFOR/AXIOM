@@ -830,3 +830,31 @@ async fn utilities_without_servers() {
     assert_eq!(s, StatusCode::OK);
     assert!(logs["results"].is_array());
 }
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn imported_texts_get_the_line_breaks_of_the_editor() {
+    let Some(ctx) = context().await else { return };
+    let mut c = admin_mode(&ctx).await;
+    let id = Uuid::new_v4();
+    let design = minimal_design(Uuid::new_v4(), "D");
+    let mut project = project_object(id, "Breaks", design, Uuid::new_v4());
+    project["findings"][0]["data"]["description"] = json!("a\r\nb");
+    project["notes"] = json!([{"id": Uuid::new_v4(), "title": "N", "text": "c\r\nd"}]);
+    let mut w = axiom_core::import_export::ArchiveWriter::start();
+    w.add_json(id, project).await;
+    let archive = w.finish().await.unwrap();
+    let file = Some(("file", "p.tar.gz", archive.as_slice()));
+    let (s, body) = c
+        .post_multipart("/api/v1/pentestprojects/import/", &[], file)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let base = format!(
+        "/api/v1/pentestprojects/{}",
+        body[0]["id"].as_str().unwrap()
+    );
+    let (_, findings) = c.get(&format!("{base}/findings/")).await;
+    assert_eq!(findings[0]["data"]["description"], "a\nb");
+    let (_, notes) = c.get(&format!("{base}/notes/")).await;
+    assert_eq!(notes[0]["text"], "c\nd");
+}

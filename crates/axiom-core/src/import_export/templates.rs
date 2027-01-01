@@ -159,7 +159,8 @@ pub async fn import(
     if !caller.is_template_editor() {
         return Err(ApiError::denied());
     }
-    let archive = tarball::open(data, Limits::of(ctx)).await?;
+    let mut archive = tarball::open(data, Limits::of(ctx)).await?;
+    archive.normalize_line_breaks();
     let entries = objects(&archive, "templates")?;
     let mut parsed = Vec::with_capacity(entries.len());
     for (i, e) in entries.iter().enumerate() {

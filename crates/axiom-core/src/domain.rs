@@ -141,3 +141,36 @@ impl Links {
         format!("{}{}", self.base, path)
     }
 }
+
+/// Gives all texts in `v` the line breaks of the editor. It counts `\r\n` as one character and the
+/// server counts two, so the positions of a change would not fit.
+pub fn normalize_line_breaks(v: &mut Value) {
+    match v {
+        Value::String(s) if s.contains("\r\n") => *s = s.replace("\r\n", "\n"),
+        Value::Array(items) => items.iter_mut().for_each(normalize_line_breaks),
+        Value::Object(map) => map.values_mut().for_each(normalize_line_breaks),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_line_breaks;
+    use serde_json::json;
+
+    #[test]
+    fn nested_strings_are_normalised() {
+        let mut v = json!({
+            "title": "a\r\nb",
+            "data": {"list": ["x\r\ny\r\n", {"md": "\r\n\r\n"}], "n": 1, "lone": "a\rb"},
+        });
+        normalize_line_breaks(&mut v);
+        assert_eq!(
+            v,
+            json!({
+                "title": "a\nb",
+                "data": {"list": ["x\ny\n", {"md": "\n\n"}], "n": 1, "lone": "a\rb"},
+            })
+        );
+    }
+}

@@ -465,3 +465,29 @@ async fn many_can_write_and_connect_with_few_connections_to_the_database() {
     let done = tokio::time::timeout(std::time::Duration::from_secs(20), work).await;
     assert!(done.is_ok(), "they wait for each other");
 }
+
+/// The editor counts a line break as one character. With two, positions would not fit.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn texts_from_any_client_get_the_line_breaks_of_the_editor() {
+    let Some(ctx) = context().await else { return };
+    let addr = spawn_server(ctx.clone()).await;
+    let mut a = admin_mode(&ctx).await;
+    let project = new_project(&mut a, "Breaks").await;
+    let findings = format!("/api/v1/pentestprojects/{project}/findings/");
+    let (_, finding) = a.post(&findings, json!({"data": {"title": "F"}})).await;
+    let path = format!("findings.{}.data.title", finding["id"].as_str().unwrap());
+    let origin = format!("http://{addr}");
+    let mut ws = ws_connect(addr, &project, &a.cookies, &origin)
+        .await
+        .unwrap();
+    recv_until(&mut ws, "init", |v| is_type(v, "collab.init")).await;
+    let update = json!({"type": "collab.update_key", "path": path, "value": "a\r\nb"});
+    send(&mut ws, update).await;
+    let change = recv_until(&mut ws, "change", |v| is_type(v, "collab.update_key")).await;
+    assert_eq!(change["value"], "a\nb");
+    let new = json!({"type": "collab.create", "path": "findings", "value": {"data": {"title": "c\r\nd"}}});
+    send(&mut ws, new).await;
+    let change = recv_until(&mut ws, "finding", |v| is_type(v, "collab.create")).await;
+    assert_eq!(change["value"]["data"]["title"], "c\nd");
+}

@@ -3,6 +3,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Once;
 
+use axiom_core::domain::normalize_line_breaks;
 use axiom_core::users::{User, UserService};
 use axiom_core::{ApiError, AppContext};
 use axiom_db::api_tokens::ApiTokenRow;
@@ -213,9 +214,7 @@ where
 }
 
 /// JSON body extractor for content that is also edited live (section and finding fields,
-/// notes, finding templates): line breaks are stored as `\n` only. The browser editor counts a
-/// `\r\n` pair as one character while the server counts two, so text saved with `\r\n` through
-/// the REST API would make live edits of the same field fall out of step.
+/// notes, finding templates), with the line breaks of the editor ([`normalize_line_breaks`]).
 pub struct TextJson(pub Value);
 
 impl<S> FromRequest<S> for TextJson
@@ -228,38 +227,6 @@ where
         let ApiJson(mut v) = ApiJson::<Value>::from_request(req, state).await?;
         normalize_line_breaks(&mut v);
         Ok(TextJson(v))
-    }
-}
-
-/// Replace every `\r\n` in the strings of `v` (recursively) with `\n`.
-pub fn normalize_line_breaks(v: &mut Value) {
-    match v {
-        Value::String(s) if s.contains("\r\n") => *s = s.replace("\r\n", "\n"),
-        Value::Array(items) => items.iter_mut().for_each(normalize_line_breaks),
-        Value::Object(map) => map.values_mut().for_each(normalize_line_breaks),
-        _ => {}
-    }
-}
-
-#[cfg(test)]
-mod line_break_tests {
-    use super::normalize_line_breaks;
-    use serde_json::json;
-
-    #[test]
-    fn nested_strings_are_normalised() {
-        let mut v = json!({
-            "title": "a\r\nb",
-            "data": {"list": ["x\r\ny\r\n", {"md": "\r\n\r\n"}], "n": 1, "lone": "a\rb"},
-        });
-        normalize_line_breaks(&mut v);
-        assert_eq!(
-            v,
-            json!({
-                "title": "a\nb",
-                "data": {"list": ["x\ny\n", {"md": "\n\n"}], "n": 1, "lone": "a\rb"},
-            })
-        );
     }
 }
 
