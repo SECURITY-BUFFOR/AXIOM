@@ -46,13 +46,14 @@ export async function launchBrowser() {
 
 /**
  * Renders a job in a fresh page. `resources` maps URL paths (`/assets/name/x.png`) to Buffers.
- * `hang` lists paths that are never answered. Returns the bundle's result plus the requests the
+ * `hang` lists paths that are never answered, `before` is a function that the page runs first. Returns the bundle's result plus the requests the
  * host could not answer.
  */
-export async function renderJob(browser, job, { resources = {}, timeoutMs = 60_000, hang = [] } = {}) {
+export async function renderJob(browser, job, { resources = {}, timeoutMs = 60_000, hang = [], before = null } = {}) {
   if (!existsSync(bundlePath)) throw new Error(`Bundle not built: ${bundlePath} (run npm run build)`);
   const bundle = readFileSync(bundlePath);
   const context = await browser.newContext({ deviceScaleFactor: 1, javaScriptEnabled: true });
+  if (before) await context.addInitScript(before);
   const page = await context.newPage();
   const unanswered = [];
   await page.route('**/*', async (route) => {

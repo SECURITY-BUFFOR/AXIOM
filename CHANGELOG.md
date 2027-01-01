@@ -11,6 +11,10 @@ All notable changes are listed here. Versions follow [semantic versioning](https
   finds it, with its source, at
   [axiom.securitybuffor.com](https://axiom.securitybuffor.com/docs/plugins/demo/).
 
+### Fixed
+- A picture that cannot be loaded is always named when a report is made. On a busy server the
+  warning could be missing.
+
 ## [1.2.0] - 2027-01-01
 
 ### Security

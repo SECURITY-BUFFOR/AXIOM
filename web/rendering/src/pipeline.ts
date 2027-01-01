@@ -108,7 +108,11 @@ function watchImages(): Set<string> {
   return failed;
 }
 
-async function waitForImages(deadline: number): Promise<HTMLImageElement[]> {
+/**
+ * Waits for the images and adds the ones that fail to `failed`. An image can be complete a moment before the browser
+ * sends its error event, so a complete one without a size is asked whether there is a picture.
+ */
+async function waitForImages(deadline: number, failed: Set<string>): Promise<HTMLImageElement[]> {
   const images = Array.from(document.images);
   for (const img of images) if (img.loading === 'lazy') img.loading = 'eager';
   const pending = images.filter((img) => !img.complete);
@@ -124,6 +128,9 @@ async function waitForImages(deadline: number): Promise<HTMLImageElement[]> {
     ),
     deadline - Date.now(),
   );
+  const empty = images.filter((img) => img.complete && !img.naturalWidth && img.getAttribute('src'));
+  const broken = empty.map((img) => img.decode().catch(() => failed.add(img.getAttribute('src')!)));
+  await withDeadline(Promise.all(broken), deadline - Date.now());
   return pending.filter((img) => !img.complete);
 }
 
@@ -289,7 +296,7 @@ export async function render(job: RenderJob): Promise<RenderResult> {
   }
   t = mark('components', t);
 
-  const stuckImages = pendingWork.length ? [] : await waitForImages(deadline);
+  const stuckImages = pendingWork.length ? [] : await waitForImages(deadline, failedImages);
   t = mark('images', t);
 
   if (pendingWork.length || stuckImages.length || Date.now() > deadline) {

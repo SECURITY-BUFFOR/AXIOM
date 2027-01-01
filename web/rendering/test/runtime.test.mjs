@@ -241,6 +241,34 @@ describe('template language', () => {
     assert.deepEqual(errors(r), []);
   });
 
+  test('an image that failed is a warning, also when the browser says so late', async () => {
+    const r = await renderJob(
+      browser,
+      {
+        // The image has failed long before the diagram is drawn.
+        template: `<img src="/images/name/missing.png"><img><mermaid-diagram>graph TD; A-->B</mermaid-diagram>`,
+        data: DATA,
+        styles: BASE,
+      },
+      {
+        before: () => {
+          const late = new WeakSet();
+          window.addEventListener('error', (event) => {
+            const image = event.target;
+            if (!(image instanceof HTMLImageElement) || late.has(event)) return;
+            event.stopImmediatePropagation();
+            const again = new Event('error');
+            late.add(again);
+            setTimeout(() => image.dispatchEvent(again), 10_000);
+          }, true);
+        },
+      },
+    );
+    await r.context.close();
+    const w = warnings(r).filter((m) => m.message === 'Image could not be loaded');
+    assert.deepEqual(w.map((m) => m.details), ['/images/name/missing.png']);
+  });
+
   test('time limit: the render finishes with a timeout error naming what it waited for', async () => {
     const started = Date.now();
     const r = await renderJob(
