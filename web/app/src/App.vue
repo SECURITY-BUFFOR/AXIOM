@@ -64,6 +64,11 @@
             <nav-item v-for="item in adminItems" :key="item.title" v-bind="item" />
           </v-list>
         </template>
+        <template #append>
+          <v-list nav>
+            <nav-item title="About" icon="mdi-information-outline" :to="{ name: 'about' }" match="/about" />
+          </v-list>
+        </template>
       </v-navigation-drawer>
 
       <v-main class="main">
@@ -191,6 +196,7 @@ const ROUTE_TITLES: Record<string, Crumb[]> = {
   notices: [{ title: 'Notices' }],
   tasks: [{ title: 'Tasks' }],
   backup: [{ title: 'Backup' }],
+  about: [{ title: 'About' }],
 };
 const crumbs = computed<Crumb[]>(() => appBar.crumbs ?? ROUTE_TITLES[String(route.name)] ?? []);
 </script>

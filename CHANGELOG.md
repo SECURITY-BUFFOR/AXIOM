@@ -44,6 +44,9 @@ All notable changes are listed here. Versions follow [semantic versioning](https
 - The audit log has the old and the new values of changed accounts, and entries for changed keys,
   second factors, notices and settings, refused single sign-on and Markdown exports.
 
+### Added
+- **About**, at the bottom of the navigation, leads to the documentation and to who made AXIOM.
+
 ### Fixed
 - Saving: text that was typed while the connection was away, next to a refused change, or right
   before a page was left is saved, or you are asked. Two people who change different things on the

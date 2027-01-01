@@ -61,6 +61,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/users/self/publickeys', name: 'publickeys', component: () => import('@/pages/PublicKeys.vue') },
   { path: '/groups', name: 'groups', component: () => import('@/pages/admin/Groups.vue') },
   { path: '/admin/tasks', name: 'tasks', component: () => import('@/pages/admin/Tasks.vue') },
+  { path: '/about', name: 'about', component: () => import('@/pages/About.vue') },
   { path: '/:pathMatch(.*)*', name: 'notfound', component: () => import('@/pages/NotFound.vue'), meta: { public: true } },
 ];
 

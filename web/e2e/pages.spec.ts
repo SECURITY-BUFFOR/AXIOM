@@ -7,6 +7,16 @@ const project = (id: string) => `/api/v1/pentestprojects/${id}`;
 const refuse = (route: Route, status: number, detail = 'Not now.', code?: string) => route.fulfill({ status, json: { detail, code } });
 const editor = (page: Page) => page.locator('.markdown-field .cm-content').first();
 
+test('everybody finds the documentation and who made AXIOM', async ({ page }) => {
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'About', exact: true }).click();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.getByRole('heading', { name: 'About AXIOM' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Documentation' })).toHaveAttribute('href', 'https://axiom.securitybuffor.com/docs/');
+  await expect(page.getByRole('link', { name: 'SECURITY-BUFFOR' })).toHaveAttribute('href', 'https://securitybuffor.com/');
+  await expect(page.getByRole('link', { name: 'About the creator' })).toHaveAttribute('href', 'https://securitybuffor.com/about/');
+});
+
 test('a drawing keeps what is drawn without a connection, and stops with the project', async ({ page }) => {
   await login(page);
   const pid = await newProject(page, unique('Drawing'));
