@@ -43,12 +43,10 @@ totp-rs = { version = "5", features = ["otpauth", "qr"] }
 zeroize = { version = "1", features = ["derive"] }
 cookie = { version = "0.18", features = ["percent-encode"] }
 regex = "1"
-indexmap = { version = "2", features = ["serde"] }
 mime_guess = "2"
 urlencoding = "2"
 form_urlencoded = "1"
 futures-util = "0.3"
-unicode-normalization = "0.1"
 
 axiom-config = { path = "crates/axiom-config" }
 axiom-crypto = { path = "crates/axiom-crypto" }

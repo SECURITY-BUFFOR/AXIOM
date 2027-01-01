@@ -51,7 +51,6 @@ pub struct Settings {
     pub chromium_executable: String,
     pub pdf_rendering_time_limit: Duration,
     pub email: EmailSettings,
-    pub version: String,
     pub instance_tags: Vec<String>,
     pub load_configurations_from_db: bool,
     pub upload_randomize_name: bool,
@@ -385,7 +384,6 @@ impl Settings {
                 timeout: env_secs("EMAIL_TIMEOUT", 10)?,
                 from: env("DEFAULT_FROM_EMAIL").unwrap_or_default(),
             },
-            version: env("VERSION").unwrap_or_else(|| "dev".into()),
             instance_tags: env("INSTANCE_TAGS")
                 .map(|v| {
                     v.split(';')

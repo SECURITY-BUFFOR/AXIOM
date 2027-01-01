@@ -29,10 +29,7 @@ cookie.workspace = true
 base64.workspace = true
 form_urlencoded.workspace = true
 axiom-fields.workspace = true
-axiom-storage.workspace = true
-axiom-render.workspace = true
 urlencoding.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
 
 [dev-dependencies]
 hmac.workspace = true
