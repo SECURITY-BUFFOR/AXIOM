@@ -29,7 +29,11 @@ pub trait BuiltinPlugin: Send + Sync + 'static {
     fn router(&self) -> Router<AppContext> {
         Router::new()
     }
-    /// Called for subscribed events (`manifest().hooks.events`).
+    /// Called once when AXIOM starts, before the first event.
+    fn on_start(&self, _ctx: AppContext) -> BoxFuture {
+        Box::pin(async {})
+    }
+    /// Called for subscribed events (`manifest().hooks.events`), one after the other.
     fn on_event(&self, _ctx: AppContext, _event: Event) -> BoxFuture {
         Box::pin(async {})
     }
@@ -175,12 +179,15 @@ impl PluginRegistry {
                     warnings.push(w);
                 }
             }
+            let error = enabled
+                .then(|| register_settings(ctx, &manifest).err())
+                .flatten();
             plugins.push(LoadedPlugin {
-                enabled,
+                enabled: enabled && error.is_none(),
                 manifest,
                 dir: None,
                 backend: PluginBackend::Builtin(b),
-                error: None,
+                error,
                 warnings,
             });
         }
@@ -200,8 +207,11 @@ impl PluginRegistry {
                 continue;
             }
             let enabled = is_enabled(&manifest);
-            let mut error = None;
-            let backend = if !enabled {
+            // Before any code of the plugin runs, which may read the settings that it names.
+            let mut error = enabled
+                .then(|| register_settings(ctx, &manifest).err())
+                .flatten();
+            let backend = if !enabled || error.is_some() {
                 PluginBackend::None
             } else {
                 match manifest.backend.kind {
@@ -233,6 +243,12 @@ impl PluginRegistry {
                     BackendKind::None => PluginBackend::None,
                 }
             };
+            if error.is_some() {
+                let id = manifest.id.to_string();
+                let _ = ctx
+                    .config
+                    .register_plugin_settings(&id, &manifest.name, Vec::new());
+            }
             plugins.push(LoadedPlugin {
                 enabled: enabled && error.is_none(),
                 manifest,
@@ -243,21 +259,7 @@ impl PluginRegistry {
             });
         }
 
-        // Settings of enabled plugins appear under "plugins" in the settings page.
-        for p in plugins
-            .iter_mut()
-            .filter(|p| p.enabled && !p.manifest.configuration.is_empty())
-        {
-            let fields = p.manifest.configuration.clone();
-            if let Err(e) = ctx.config.register_plugin_settings(
-                &p.manifest.id.to_string(),
-                &p.manifest.name,
-                fields,
-            ) {
-                let w = format!("invalid configuration: {e}");
-                tracing::error!("plugin {}: {w}", p.manifest.name);
-                p.warnings.push(w);
-            }
+        for p in plugins.iter_mut().filter(|p| p.enabled) {
             let deprecated = deprecated_settings(ctx, &p.manifest);
             p.warnings.extend(deprecated);
         }
@@ -341,56 +343,20 @@ impl PluginRegistry {
             })
             .collect()
     }
+}
 
-    /// Deliver domain events to subscribed plugins.
-    pub fn spawn_event_dispatcher(self: &Arc<Self>, ctx: &AppContext) {
-        let mut rx = ctx.events.subscribe();
-        let registry = self.clone();
-        let ctx = ctx.clone();
-        tokio::spawn(async move {
-            loop {
-                let event = match rx.recv().await {
-                    Ok(e) => e,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        tracing::warn!("plugin dispatcher lagged, {n} events dropped");
-                        continue;
-                    }
-                    Err(_) => return,
-                };
-                for p in registry
-                    .plugins
-                    .iter()
-                    .filter(|p| p.enabled && p.manifest.wants(&event.kind))
-                {
-                    let ctx = ctx.clone();
-                    let event = event.clone();
-                    match &p.backend {
-                        PluginBackend::Builtin(b) => {
-                            tokio::spawn(b.on_event(ctx, event));
-                        }
-                        PluginBackend::Wasm(w) if w.has_on_event => {
-                            let w = w.clone();
-                            let name = p.manifest.name.clone();
-                            tokio::task::spawn_blocking(move || {
-                                let value = serde_json::to_value(&event).unwrap_or(Value::Null);
-                                if let Err(e) = w.call("on_event", &value, None) {
-                                    tracing::warn!(plugin = %name, "on_event failed: {e}");
-                                }
-                            });
-                        }
-                        PluginBackend::Sidecar(s) => {
-                            let s = s.clone();
-                            tokio::spawn(async move {
-                                let value = serde_json::to_value(&event).unwrap_or(Value::Null);
-                                s.send_event(&ctx, &value).await;
-                            });
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        });
-    }
+/// Adds the settings of a plugin to the settings page, below "plugins". One that names a setting of
+/// AXIOM or of another plugin must not run: it would get the value of that setting.
+fn register_settings(ctx: &AppContext, manifest: &Manifest) -> Result<(), String> {
+    let fields = manifest.configuration.clone();
+    let id = manifest.id.to_string();
+    ctx.config
+        .register_plugin_settings(&id, &manifest.name, fields)
+        .map_err(|e| {
+            let error = format!("invalid configuration: {e}");
+            tracing::error!("plugin {}: {error}", manifest.name);
+            error
+        })
 }
 
 /// Extra-info key of a setting kept for a former plugin name: the id of the setting that
@@ -422,11 +388,13 @@ fn deprecated_settings(ctx: &AppContext, manifest: &Manifest) -> Vec<String> {
 }
 
 /// Value of a plugin setting, falling back to the former setting `legacy` while the current
-/// one is not set (environment or database).
+/// one is not set (environment or database). A blank text is not set: pages send all their fields,
+/// also those that they show empty.
 pub fn setting_with_legacy(ctx: &AppContext, id: &str, legacy: &str) -> Value {
     let current = ctx.config.get_with_source(id);
     if let Some((v, s)) = &current
         && *s != Source::Default
+        && v.as_str().is_none_or(|v| !v.trim().is_empty())
     {
         return v.clone();
     }

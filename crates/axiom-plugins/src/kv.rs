@@ -1,11 +1,11 @@
 //! Per-plugin key-value storage (`plugin_kv`).
 
 use axiom_core::{ApiError, AppContext};
-use axiom_db::sqlx;
+use axiom_db::sqlx::{self, PgConnection};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-fn db(e: sqlx::Error) -> ApiError {
+fn failed(e: sqlx::Error) -> ApiError {
     ApiError::from(axiom_db::DbError::from(e))
 }
 
@@ -15,7 +15,7 @@ pub async fn get(ctx: &AppContext, plugin: Uuid, key: &str) -> Result<Option<Val
         .bind(key)
         .fetch_optional(&ctx.db.pool)
         .await
-        .map_err(db)
+        .map_err(failed)
 }
 
 pub async fn set(ctx: &AppContext, plugin: Uuid, key: &str, value: &Value) -> Result<(), ApiError> {
@@ -25,7 +25,7 @@ pub async fn set(ctx: &AppContext, plugin: Uuid, key: &str, value: &Value) -> Re
         .bind(value)
         .execute(&ctx.db.pool)
         .await
-        .map_err(db)?;
+        .map_err(failed)?;
     Ok(())
 }
 
@@ -35,7 +35,7 @@ pub async fn delete(ctx: &AppContext, plugin: Uuid, key: &str) -> Result<(), Api
         .bind(key)
         .execute(&ctx.db.pool)
         .await
-        .map_err(db)?;
+        .map_err(failed)?;
     Ok(())
 }
 
@@ -46,37 +46,17 @@ pub async fn list(ctx: &AppContext, plugin: Uuid, prefix: &str) -> Result<Vec<Va
         .bind(prefix)
         .fetch_all(&ctx.db.pool)
         .await
-        .map_err(db)?;
+        .map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|(k, v)| json!({"key": k, "value": v}))
         .collect())
 }
 
-/// Atomically add `by` to a numeric value (starting at 0) and return the new value.
-pub async fn increment(
-    ctx: &AppContext,
-    plugin: Uuid,
-    key: &str,
-    by: i64,
-) -> Result<i64, ApiError> {
-    sqlx::query_scalar::<_, i64>(
-        "INSERT INTO plugin_kv (plugin_id, key, value) VALUES ($1, $2, to_jsonb($3::bigint))
-         ON CONFLICT (plugin_id, key) DO UPDATE SET value = to_jsonb(COALESCE((plugin_kv.value #>> '{}')::bigint, 0) + $3), updated = now()
-         RETURNING (value #>> '{}')::bigint",
-    )
-    .bind(plugin)
-    .bind(key)
-    .bind(by)
-    .fetch_one(&ctx.db.pool)
-    .await
-    .map_err(db)
-}
-
 /// Next number of a sequence that never goes below `start`: stores and returns
-/// `max(last + 1, start)` (the first call returns `start`).
+/// `max(last + 1, start)` (the first call returns `start`). Others wait for the transaction.
 pub async fn next_number(
-    ctx: &AppContext,
+    db: &mut PgConnection,
     plugin: Uuid,
     key: &str,
     start: i64,
@@ -89,14 +69,14 @@ pub async fn next_number(
     .bind(plugin)
     .bind(key)
     .bind(start)
-    .fetch_one(&ctx.db.pool)
+    .fetch_one(db)
     .await
-    .map_err(db)
+    .map_err(failed)
 }
 
 /// Stores `value` under `key` unless the key exists; true when it was stored.
 pub async fn insert_new(
-    ctx: &AppContext,
+    db: &mut PgConnection,
     plugin: Uuid,
     key: &str,
     value: &Value,
@@ -107,9 +87,9 @@ pub async fn insert_new(
     .bind(plugin)
     .bind(key)
     .bind(value)
-    .execute(&ctx.db.pool)
+    .execute(db)
     .await
-    .map_err(db)?;
+    .map_err(failed)?;
     Ok(r.rows_affected() == 1)
 }
 
@@ -125,6 +105,6 @@ pub async fn trim(ctx: &AppContext, plugin: Uuid, prefix: &str, keep: i64) -> Re
     .bind(keep)
     .execute(&ctx.db.pool)
     .await
-    .map_err(db)?;
+    .map_err(failed)?;
     Ok(())
 }

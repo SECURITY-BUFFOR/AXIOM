@@ -11,12 +11,15 @@ use axiom_cvss::Level;
 use roxmltree::Node;
 use serde_json::Value;
 
-use super::{child, child_html, child_text, children};
-use crate::builtin::scans::model::{Observation, Tool, cwe_link};
+use super::{MAX_PLACES, ReadError, Results, child, child_html, child_text, children, short_name};
+use crate::builtin::scans::model::{Observation, Place, Tool, cwe_link};
 use crate::builtin::scans::text;
 
 /// Longest attack/evidence text kept per instance.
 const MAX_SNIPPET: usize = 1000;
+
+/// Plugin ids of alerts that people add by hand, and of the results of all scripts.
+const SHARED_IDS: [&str; 3] = ["-1", "50000", "50001"];
 
 /// One alert, read from either format.
 #[derive(Default)]
@@ -45,10 +48,10 @@ struct Instance {
     other: String,
 }
 
-pub fn read_xml(root: Node) -> Vec<Observation> {
-    let mut alerts = Vec::new();
+pub fn read_xml(root: Node) -> Result<Vec<Observation>, ReadError> {
+    let mut out = Results::default();
     for site in children(root, "site") {
-        let site_name = site.attribute("name").unwrap_or_default().to_string();
+        let site_name = short_name(site.attribute("name").unwrap_or_default());
         for item in child(site, "alerts")
             .into_iter()
             .flat_map(|a| children(a, "alertitem"))
@@ -56,6 +59,7 @@ pub fn read_xml(root: Node) -> Vec<Observation> {
             let mut instances: Vec<Instance> = child(item, "instances")
                 .into_iter()
                 .flat_map(|i| children(i, "instance"))
+                .take(MAX_PLACES + 1)
                 .map(|i| Instance {
                     uri: child_text(i, "uri"),
                     method: child_text(i, "method"),
@@ -73,7 +77,7 @@ pub fn read_xml(root: Node) -> Vec<Observation> {
                 });
             }
             let name = child_text(item, "name");
-            alerts.push(Alert {
+            let alert = Alert {
                 site: site_name.clone(),
                 plugin_id: child_text(item, "pluginid"),
                 alert_ref: child_text(item, "alertRef"),
@@ -90,14 +94,13 @@ pub fn read_xml(root: Node) -> Vec<Observation> {
                 reference: child_html(item, "reference"),
                 cwe: child_text(item, "cweid"),
                 instances,
-            });
+            };
+            if let Some(o) = observation(alert) {
+                out.add(o)?;
+            }
         }
     }
-    alerts
-        .into_iter()
-        .filter_map(observations)
-        .flatten()
-        .collect()
+    Ok(out.observations)
 }
 
 /// Whether a JSON document looks like a ZAP report.
@@ -125,13 +128,14 @@ fn list(v: Option<&Value>) -> Vec<&Value> {
     }
 }
 
-pub fn read_json(v: &Value) -> Vec<Observation> {
-    let mut alerts = Vec::new();
+pub fn read_json(v: &Value) -> Result<Vec<Observation>, ReadError> {
+    let mut out = Results::default();
     for site in list(v.get("site")) {
-        let site_name = s(site, "@name");
+        let site_name = short_name(&s(site, "@name"));
         for a in list(site.get("alerts")) {
             let mut instances: Vec<Instance> = list(a.get("instances"))
                 .into_iter()
+                .take(MAX_PLACES + 1)
                 .map(|i| Instance {
                     uri: s(i, "uri"),
                     method: s(i, "method"),
@@ -149,7 +153,7 @@ pub fn read_json(v: &Value) -> Vec<Observation> {
                 });
             }
             let name = s(a, "name");
-            alerts.push(Alert {
+            let alert = Alert {
                 site: site_name.clone(),
                 plugin_id: s(a, "pluginid"),
                 alert_ref: s(a, "alertRef"),
@@ -162,14 +166,13 @@ pub fn read_json(v: &Value) -> Vec<Observation> {
                 reference: s(a, "reference"),
                 cwe: s(a, "cweid"),
                 instances,
-            });
+            };
+            if let Some(o) = observation(alert) {
+                out.add(o)?;
+            }
         }
     }
-    alerts
-        .into_iter()
-        .filter_map(observations)
-        .flatten()
-        .collect()
+    Ok(out.observations)
 }
 
 fn level(riskcode: &str) -> Level {
@@ -183,19 +186,18 @@ fn level(riskcode: &str) -> Level {
 
 /// URLs in a reference text (one per line or paragraph, or as links).
 fn references(html: &str, cwe: &str) -> Vec<String> {
-    let mut out = text::links(html);
-    for word in text::html_text(html).split_whitespace() {
-        let w = word.trim_end_matches(['.', ',', ';']);
-        if (w.starts_with("http://") || w.starts_with("https://")) && !out.iter().any(|o| o == w) {
-            out.push(w.to_string());
-        }
-    }
-    if let Some(l) = cwe_link(cwe)
-        && !out.contains(&l)
-    {
-        out.push(l);
-    }
-    out
+    let text = text::html_text(html);
+    let words = text
+        .split_whitespace()
+        .map(|w| w.trim_end_matches(['.', ',', ';']))
+        .filter(|w| w.starts_with("http://") || w.starts_with("https://"))
+        .map(str::to_string);
+    text::unique(
+        text::links(html)
+            .into_iter()
+            .chain(words)
+            .chain(cwe_link(cwe)),
+    )
 }
 
 fn instance_evidence(i: &Instance) -> Option<String> {
@@ -222,17 +224,17 @@ fn instance_evidence(i: &Instance) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-fn observations(a: Alert) -> Option<Vec<Observation>> {
+fn observation(a: Alert) -> Option<Observation> {
     // Alerts the tester marked as false positives are not offered.
     if a.confidence == "0" {
         return None;
     }
-    let mut ids: Vec<String> = Vec::new();
-    for id in [&a.alert_ref, &a.plugin_id, &a.name] {
-        if !id.is_empty() && !ids.contains(id) {
-            ids.push(id.clone());
-        }
+    let shared = SHARED_IDS.contains(&a.plugin_id.as_str());
+    let mut ids = [a.alert_ref, a.plugin_id, a.name.clone()];
+    if shared {
+        ids.rotate_right(1);
     }
+    let ids = text::unique(ids.into_iter().filter(|id| !id.is_empty()));
     if ids.is_empty() {
         return None;
     }
@@ -241,34 +243,29 @@ fn observations(a: Alert) -> Option<Vec<Observation>> {
     if !other.is_empty() {
         description = format!("{description}\n\n{other}").trim().to_string();
     }
-    let references = references(&a.reference, &a.cwe);
-    let remediation = text::html(&a.solution);
-    Some(
-        a.instances
-            .iter()
-            .map(|i| {
-                let uri = if i.uri.is_empty() { &a.site } else { &i.uri };
-                let location = if i.param.is_empty() {
-                    uri.clone()
-                } else {
-                    format!("{uri} [{} parameter]", i.param)
-                };
-                Observation {
-                    tool: Tool::Zap,
-                    check_ids: ids.clone(),
-                    title: a.name.clone(),
-                    level: level(&a.risk),
-                    cvss: None,
-                    location,
-                    summary: String::new(),
-                    description: description.clone(),
-                    remediation: remediation.clone(),
-                    references: references.clone(),
-                    evidence: instance_evidence(i),
-                }
-            })
-            .collect(),
-    )
+    let place = |i: &Instance| {
+        let uri = if i.uri.is_empty() { &a.site } else { &i.uri };
+        Place {
+            location: if i.param.is_empty() {
+                uri.clone()
+            } else {
+                format!("{uri} [{} parameter]", i.param)
+            },
+            evidence: instance_evidence(i),
+        }
+    };
+    Some(Observation {
+        tool: Tool::Zap,
+        check_ids: ids,
+        title: a.name,
+        level: level(&a.risk),
+        cvss: None,
+        places: a.instances.iter().map(place).collect(),
+        summary: String::new(),
+        description,
+        remediation: text::html(&a.solution),
+        references: references(&a.reference, &a.cwe),
+    })
 }
 
 #[cfg(test)]
@@ -347,6 +344,23 @@ mod tests {
         assert_eq!(info.level, Level::Info);
         assert_eq!(info.key, "zap:10027");
         assert_eq!(info.locations, vec!["https://api.example.test"]);
+    }
+
+    #[test]
+    fn alerts_of_people_and_scripts_keep_their_own_titles() {
+        let file = br#"{"@version": "1", "site": {"@name": "https://a.test", "alerts": [
+            {"pluginid": "-1", "alertRef": "-1", "name": "Weak password", "riskcode": "3"},
+            {"pluginid": "-1", "alertRef": "-1", "name": "Open redirect", "riskcode": "1"},
+            {"pluginid": "50000", "name": "Script A"},
+            {"pluginid": "50000", "name": "Script B"}]}}"#;
+        let issues = group(read(file).unwrap().observations);
+        let titles: Vec<_> = issues.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["Weak password", "Open redirect", "Script A", "Script B"]
+        );
+        assert_eq!(issues[1].level, Level::Low);
+        assert_eq!(issues[1].check_ids, ["Open redirect", "-1"]);
     }
 
     #[test]

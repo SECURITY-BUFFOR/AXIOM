@@ -13,16 +13,22 @@
 //! headers, body}`) and optionally `on_event` (event JSON).
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axiom_core::AppContext;
-use extism::{Manifest as XManifest, PTR, Plugin, PluginBuilder, UserData, Wasm, host_fn};
+use extism::{
+    CompiledPlugin, Manifest as XManifest, PTR, Plugin, PluginBuilder, UserData, Wasm, host_fn,
+};
 use serde_json::{Value, json};
+use tokio::sync::{Mutex, Semaphore};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::manifest::Manifest;
+
+/// Most requests of users that wait for a plugin, which does one after the other.
+const MAX_WAITING: usize = 64;
 
 /// Credentials of the HTTP request a call serves (forwarded by `axiom_api_call`).
 #[derive(Clone, Default)]
@@ -38,6 +44,8 @@ pub struct HostState {
     config_ids: Vec<String>,
     router: Arc<OnceLock<axum::Router>>,
     call: Option<CallContext>,
+    /// Longest time for a call, also while AXIOM works for the plugin.
+    timeout: Duration,
 }
 
 fn block<F: std::future::Future>(f: F) -> F::Output {
@@ -98,10 +106,10 @@ host_fn!(axiom_kv_list(user_data: HostState; prefix: String) -> String {
 });
 
 host_fn!(axiom_api_call(user_data: HostState; request: String) -> String {
-    let (router, call) = {
+    let (router, call, timeout) = {
         let s = user_data.get()?;
         let s = s.lock().map_err(|_| extism::Error::msg("host state poisoned"))?;
-        (s.router.clone(), s.call.clone())
+        (s.router.clone(), s.call.clone(), s.timeout)
     };
     let Some(call) = call else {
         return Ok(json!({"status": 403, "body": {"detail": "API calls are only available while handling a request"}}).to_string());
@@ -132,19 +140,25 @@ host_fn!(axiom_api_call(user_data: HostState; request: String) -> String {
         }
     };
     let request = b.body(body).map_err(|e| extism::Error::msg(e.to_string()))?;
-    let out = block(async move {
+    let answer = async move {
         // The router always answers.
         let Ok(res) = router.oneshot(request).await;
         let status = res.status().as_u16();
         let bytes = http_body_util::BodyExt::collect(res.into_body()).await.map_err(|e| e.to_string())?.to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
         Ok::<_, String>(json!({"status": status, "body": body}))
-    }).map_err(extism::Error::msg)?;
-    Ok(out.to_string())
+    };
+    // The time limit of the sandbox does not count while the plugin waits for AXIOM.
+    let out = block(async { tokio::time::timeout(timeout, answer).await });
+    let out = out.unwrap_or_else(|_| Ok(json!({"status": 504, "body": {"detail": "The API did not answer in time"}})));
+    Ok(out.map_err(extism::Error::msg)?.to_string())
 });
 
 pub struct WasmPlugin {
-    plugin: Mutex<Plugin>,
+    /// Waited for without a thread: those are for all of AXIOM.
+    plugin: Arc<Mutex<Plugin>>,
+    compiled: Arc<CompiledPlugin>,
+    waiting: Semaphore,
     state: UserData<HostState>,
     pub has_on_event: bool,
 }
@@ -157,10 +171,9 @@ impl WasmPlugin {
         router: Arc<OnceLock<axum::Router>>,
     ) -> anyhow::Result<Self> {
         let module = dir.join(manifest.backend.module.as_deref().unwrap_or("plugin.wasm"));
+        let timeout = Duration::from_millis(manifest.backend.timeout_ms.unwrap_or(10_000));
         let mut xm = XManifest::new([Wasm::file(&module)])
-            .with_timeout(Duration::from_millis(
-                manifest.backend.timeout_ms.unwrap_or(10_000),
-            ))
+            .with_timeout(timeout)
             .with_memory_max(manifest.backend.memory_max_pages.unwrap_or(1024));
         xm.allowed_hosts = Some(manifest.backend.allowed_hosts.clone());
         let state = UserData::new(HostState {
@@ -173,9 +186,10 @@ impl WasmPlugin {
                 .collect(),
             router,
             call: None,
+            timeout,
         });
         let s = || state.clone();
-        let plugin = PluginBuilder::new(xm)
+        let builder = PluginBuilder::new(xm)
             .with_wasi(false)
             .with_function("axiom_log", [PTR, PTR], [], s(), axiom_log)
             .with_function("axiom_config_get", [PTR], [PTR], s(), axiom_config_get)
@@ -183,8 +197,10 @@ impl WasmPlugin {
             .with_function("axiom_kv_set", [PTR, PTR], [PTR], s(), axiom_kv_set)
             .with_function("axiom_kv_delete", [PTR], [PTR], s(), axiom_kv_delete)
             .with_function("axiom_kv_list", [PTR], [PTR], s(), axiom_kv_list)
-            .with_function("axiom_api_call", [PTR], [PTR], s(), axiom_api_call)
-            .build()
+            .with_function("axiom_api_call", [PTR], [PTR], s(), axiom_api_call);
+        let compiled = CompiledPlugin::new(builder)
+            .map_err(|e| anyhow::anyhow!("cannot load {}: {e}", module.display()))?;
+        let plugin = Plugin::new_from_compiled(&compiled)
             .map_err(|e| anyhow::anyhow!("cannot load {}: {e}", module.display()))?;
         if !plugin.function_exists("handle_http") && !plugin.function_exists("on_event") {
             anyhow::bail!(
@@ -194,41 +210,54 @@ impl WasmPlugin {
         }
         let has_on_event = plugin.function_exists("on_event");
         Ok(Self {
-            plugin: Mutex::new(plugin),
+            plugin: Arc::new(Mutex::new(plugin)),
+            compiled: Arc::new(compiled),
+            waiting: Semaphore::new(MAX_WAITING),
             state,
             has_on_event,
         })
     }
 
-    /// Call an export with JSON in and out. Blocking: run on a blocking thread.
-    pub fn call(
+    /// Answers the request of a user; `None` when too many wait already.
+    pub async fn request(&self, input: Value, call: CallContext) -> Option<anyhow::Result<Value>> {
+        let _place = self.waiting.try_acquire().ok()?;
+        Some(self.call("handle_http", input, Some(call)).await)
+    }
+
+    /// Calls an export with JSON in and out, one call after the other.
+    pub async fn call(
         &self,
-        function: &str,
-        input: &Value,
+        function: &'static str,
+        input: Value,
         call: Option<CallContext>,
     ) -> anyhow::Result<Value> {
-        let mut plugin = self
-            .plugin
-            .lock()
-            .map_err(|_| anyhow::anyhow!("plugin poisoned"))?;
-        if !plugin.function_exists(function) {
-            anyhow::bail!("plugin does not export {function}");
-        }
-        if let Ok(s) = self.state.get()
-            && let Ok(mut s) = s.lock()
-        {
-            s.call = call;
-        }
-        let res = plugin.call::<String, String>(function, input.to_string());
-        if let Ok(s) = self.state.get()
-            && let Ok(mut s) = s.lock()
-        {
-            s.call = None;
-        }
-        let out = res?;
-        if out.trim().is_empty() {
-            return Ok(Value::Null);
-        }
-        Ok(serde_json::from_str(&out).unwrap_or(Value::String(out)))
+        let mut plugin = self.plugin.clone().lock_owned().await;
+        let (state, compiled) = (self.state.clone(), self.compiled.clone());
+        tokio::task::spawn_blocking(move || {
+            if !plugin.function_exists(function) {
+                anyhow::bail!("plugin does not export {function}");
+            }
+            set_call(&state, call);
+            let res = plugin.call::<String, String>(function, input.to_string());
+            set_call(&state, None);
+            if res.is_err() {
+                // What a call that was cut off left in the memory would break the next ones.
+                *plugin = Plugin::new_from_compiled(&compiled)?;
+            }
+            let out = res?;
+            if out.trim().is_empty() {
+                return Ok(Value::Null);
+            }
+            Ok(serde_json::from_str(&out).unwrap_or(Value::String(out)))
+        })
+        .await?
+    }
+}
+
+fn set_call(state: &UserData<HostState>, call: Option<CallContext>) {
+    if let Ok(s) = state.get()
+        && let Ok(mut s) = s.lock()
+    {
+        s.call = call;
     }
 }

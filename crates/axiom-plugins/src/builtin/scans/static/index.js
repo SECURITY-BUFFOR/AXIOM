@@ -40,9 +40,8 @@ function plural(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Error text from an API answer. */
-async function errorText(res) {
-  const body = await res.json().catch(() => null);
+/** Error text from the body of an API answer. */
+function errorText(res, body) {
   if (body?.detail) return body.detail;
   const first = body && Object.values(body).flat().find((v) => typeof v === 'string');
   return first || `The request failed (${res.status}).`;
@@ -230,11 +229,15 @@ async function importSelected() {
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
       body: JSON.stringify({ findings: selected.map((f) => ({ template: f.template?.id ?? null, data: f.data })) }),
     });
-    if (!res.ok) throw new Error(await errorText(res));
-    const body = await res.json();
+    const body = await res.json().catch(() => null);
     // The imported findings are no longer offered, so a second click cannot duplicate them.
-    findings = findings.filter((f) => !f.selected);
-    renderReview([]);
+    // They were created in the order of the list, also when one of them failed.
+    const done = new Set(selected.slice(0, body?.created ?? 0));
+    if (done.size) {
+      findings = findings.filter((f) => !done.has(f));
+      renderReview([]);
+    }
+    if (!res.ok) throw new Error(errorText(res, body));
     const link = el('a', { href: `/projects/${encodeURIComponent(projectId)}/reporting`, target: '_top', text: 'Open the findings' });
     $('result').className = 'ax-status is-ok';
     $('result').replaceChildren(`Created ${plural(body.created, 'finding')}. `, link);

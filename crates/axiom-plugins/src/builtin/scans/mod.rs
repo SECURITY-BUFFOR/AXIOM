@@ -28,17 +28,19 @@ pub mod model;
 pub mod read;
 pub mod text;
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use axiom_core::access::Caller;
 use axiom_core::designs::DesignService;
 use axiom_core::projects::{Project, ProjectService};
 use axiom_core::reporting::ReportingService;
 use axiom_core::templates::{TemplateService, risk_of};
-use axiom_core::{ApiError, AppContext};
+use axiom_core::{ApiError, AppContext, fielddata};
 use axiom_cvss::Level;
 use axiom_http::error::ApiResult;
-use axiom_http::extract::AuthUser;
+use axiom_http::extract::{AuthUser, normalize_line_breaks};
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State};
 use axum::http::{StatusCode, header};
 use axum::routing::{get, post};
@@ -49,6 +51,7 @@ use uuid::Uuid;
 use super::common;
 use crate::manifest::Manifest;
 use crate::registry::BuiltinPlugin;
+use compose::Fields;
 use matching::{Library, MatchedBy};
 use model::{Issue, Tool};
 
@@ -147,35 +150,34 @@ async fn analyse(
     project: &Project,
     files: Vec<(String, Vec<u8>)>,
 ) -> Result<Analysis, ApiError> {
-    // Parsing large exports is CPU work: keep it off the async workers.
-    let parsed = tokio::task::spawn_blocking(move || {
-        files
-            .into_iter()
-            .map(|(name, data)| {
-                let r = read::read(&data);
-                (name, r)
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .map_err(ApiError::internal)?;
+    let design = DesignService::load(ctx, project.row.design_id).await?;
+    let fields = Fields::new(&design.fields().finding_fields);
+    let library = Library::load(ctx, caller).await?;
+    let language = project.row.language.clone();
+    // Large exports are work for the processor: keep all of it off the async workers.
+    tokio::task::spawn_blocking(move || analysis(files, &fields, &library, &language))
+        .await
+        .map_err(ApiError::internal)
+}
 
+/// Reads the files and prepares a finding for each issue.
+fn analysis(
+    files: Vec<(String, Vec<u8>)>,
+    fields: &Fields,
+    library: &Library,
+    language: &str,
+) -> Analysis {
     let mut file_info = Vec::new();
     let mut observations = Vec::new();
     let mut failed = 0;
-    for (name, result) in parsed {
-        match result {
+    for (name, data) in files {
+        match read::read(&data) {
             Ok(f) => {
-                let issues = {
-                    let mut keys: Vec<String> =
-                        f.observations.iter().map(|o| o.group_key()).collect();
-                    keys.sort();
-                    keys.dedup();
-                    keys.len()
-                };
+                let issues: HashSet<String> =
+                    f.observations.iter().map(|o| o.group_key()).collect();
                 file_info.push(json!({
                     "name": name, "tool": f.tool.key(), "tool_label": f.tool.label(),
-                    "results": f.observations.len(), "issues": issues, "error": null,
+                    "results": f.results(), "issues": issues.len(), "error": null,
                 }));
                 observations.extend(f.observations);
             }
@@ -188,59 +190,12 @@ async fn analyse(
             }
         }
     }
-    let issues = model::group(observations);
 
-    let design = DesignService::load(ctx, project.row.design_id).await?;
-    let fields: Vec<String> = design
-        .fields()
-        .finding_fields
-        .iter()
-        .map(|f| f.id.clone())
-        .collect();
-    let has_field = |id: &str| fields.iter().any(|f| f == id);
-    let library = if issues.is_empty() {
-        Library::new(Vec::new())
-    } else {
-        Library::load(ctx, caller).await?
-    };
-
-    let mut candidates: Vec<Candidate> = issues
+    let mut candidates: Vec<Candidate> = model::group(observations)
         .into_iter()
-        .map(|issue| {
-            let (data, template) = match library.find(&issue) {
-                Some((t, by)) => {
-                    let tdata = t.data_for(Some(&project.row.language));
-                    let title = tdata
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    (
-                        compose::from_template(&issue, tdata, &has_field),
-                        Some((t.id(), title, by)),
-                    )
-                }
-                None => (compose::from_issue(&issue, &has_field), None),
-            };
-            let level = Level::parse(&risk_of(&data).1).unwrap_or(Level::Info);
-            let selected = issue.level > Level::Info || issue.tool == Tool::Nmap;
-            Candidate {
-                issue,
-                template,
-                data,
-                level,
-                selected,
-            }
-        })
+        .map(|issue| candidate(issue, fields, library, language))
         .collect();
-    candidates.sort_by(|a, b| {
-        b.level.cmp(&a.level).then_with(|| {
-            a.issue
-                .title
-                .to_lowercase()
-                .cmp(&b.issue.title.to_lowercase())
-        })
-    });
+    candidates.sort_by_cached_key(|c| (Reverse(c.level), c.issue.title.to_lowercase()));
 
     let mut warnings = Vec::new();
     let unrated = candidates
@@ -254,23 +209,44 @@ async fn analyse(
                     .is_some_and(model::valid_vector)
         })
         .count();
-    if !has_field("severity") && unrated > 0 {
+    if !fields.has("severity") && unrated > 0 {
         warnings.push(format!(
             "The project's design has no severity field and {unrated} {} no CVSS vector from the scanner or template. They are rated informational until a CVSS vector is added.",
             if unrated == 1 { "finding has" } else { "findings have" }
         ));
     }
-    if !has_field("affected_components") && !candidates.is_empty() {
-        warnings.push(
-            "The project's design has no affected components field: affected hosts and URLs are listed in the description instead.".into(),
-        );
+    if !candidates.is_empty() {
+        warnings.extend(fields.warning());
     }
-    Ok(Analysis {
+    Analysis {
         files: file_info,
         candidates,
         warnings,
         failed,
-    })
+    }
+}
+
+/// The finding for an issue, from a template when one fits.
+fn candidate(issue: Issue, fields: &Fields, library: &Library, language: &str) -> Candidate {
+    let (data, template) = match library.find(&issue) {
+        Some((t, by)) => {
+            let tdata = t.data_for(Some(language));
+            let title = tdata.get("title").and_then(Value::as_str);
+            let title = title.unwrap_or_default().to_string();
+            let data = compose::from_template(&issue, tdata, fields);
+            (data, Some((t.id(), title, by)))
+        }
+        None => (compose::from_issue(&issue, fields), None),
+    };
+    let level = Level::parse(&risk_of(&data).1).unwrap_or(Level::Info);
+    let selected = issue.level > Level::Info || issue.tool == Tool::Nmap;
+    Candidate {
+        issue,
+        template,
+        data,
+        level,
+        selected,
+    }
 }
 
 fn unreadable(analysis: &Analysis) -> ApiError {
@@ -364,45 +340,83 @@ fn planned_from_json(body: &Value) -> Result<Vec<Planned>, ApiError> {
         .collect()
 }
 
-/// Creates the findings through the reporting service; returns `{id, title}` of each.
-async fn create(
+/// Checks all findings before the first one is created, so that a refused one leaves nothing
+/// behind. Line breaks become those that the live editor counts.
+async fn check(
     ctx: &AppContext,
-    caller: &Caller,
+    project: &Project,
+    planned: &mut [Planned],
+) -> Result<(), ApiError> {
+    let design = DesignService::load(ctx, project.row.design_id).await?;
+    let fields = design.fields().finding_fields;
+    let mut templates: HashMap<Uuid, Map<String, Value>> = HashMap::new();
+    for (i, p) in planned.iter_mut().enumerate() {
+        p.data.values_mut().for_each(normalize_line_breaks);
+        let mut data = Map::new();
+        if let Some(id) = p.template {
+            if let Entry::Vacant(e) = templates.entry(id) {
+                let template = match TemplateService::load(ctx, id).await {
+                    Err(e) if e.status == 404 => {
+                        return Err(ApiError::field(
+                            "findings",
+                            "A selected template no longer exists. Analyse the files again.",
+                        ));
+                    }
+                    other => other?,
+                };
+                e.insert(template.data_for(Some(&project.row.language)));
+            }
+            data = templates[&id].clone();
+        }
+        data.extend(p.data.clone());
+        let data = fielddata::overlay(&fields, &Map::new(), &data);
+        let data = Value::Object(fielddata::shape(&fields, &data));
+        if let Some(issue) = fielddata::save_issues(&fields, &data).first() {
+            let title = p.data.get("title").and_then(Value::as_str).unwrap_or("");
+            return Err(ApiError::field(
+                "findings",
+                format!("Entry {} ({title}): {issue}", i + 1),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Creates the findings through the reporting service; returns `{id, title}` of each. When one
+/// fails although all were checked, the answer lists those that exist already.
+async fn create(
+    ctx: AppContext,
+    caller: Caller,
     project_id: Uuid,
     planned: Vec<Planned>,
 ) -> Result<Vec<Value>, ApiError> {
-    // Check every template first, so a bad entry does not leave a half-done import.
-    let mut known: Vec<Uuid> = Vec::new();
-    for t in planned.iter().filter_map(|p| p.template) {
-        if !known.contains(&t) {
-            match TemplateService::load(ctx, t).await {
-                Ok(_) => known.push(t),
-                Err(e) if e.status == 404 => {
-                    return Err(ApiError::field(
-                        "findings",
-                        "A selected template no longer exists. Analyse the files again.",
-                    ));
-                }
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    let mut created = Vec::with_capacity(planned.len());
+    let count = planned.len();
+    let mut created = Vec::with_capacity(count);
     for p in planned {
         let mut input = Map::new();
         input.insert("data".into(), Value::Object(p.data));
         let finding = match p.template {
             Some(t) => {
                 input.insert("template".into(), json!(t));
-                ReportingService::finding_from_template(ctx, caller, project_id, &input).await?
+                ReportingService::finding_from_template(&ctx, &caller, project_id, &input).await
             }
-            None => ReportingService::create_finding(ctx, caller, project_id, &input).await?,
+            None => ReportingService::create_finding(&ctx, &caller, project_id, &input).await,
         };
-        created.push(json!({
-            "id": finding["id"],
-            "title": finding["data"]["title"],
-            "template": p.template,
-        }));
+        match finding {
+            Ok(finding) => created.push(json!({
+                "id": finding["id"],
+                "title": finding["data"]["title"],
+                "template": p.template,
+            })),
+            Err(e) => {
+                let n = created.len();
+                let detail = format!("Created {n} of {count} findings, then: {}", e.message());
+                return Err(ApiError::with_body(
+                    e.status,
+                    json!({"detail": detail, "code": "error", "created": n, "findings": created}),
+                ));
+            }
+        }
     }
     Ok(created)
 }
@@ -421,7 +435,7 @@ async fn import(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|ct| ct.starts_with("multipart/form-data"));
-    let (planned, extra) = if multipart {
+    let (mut planned, extra) = if multipart {
         let mp = Multipart::from_request(req, &ctx)
             .await
             .map_err(|e| ApiError::bad_request(e.body_text()))?;
@@ -452,7 +466,11 @@ async fn import(
             .map_err(|e| ApiError::bad_request(e.body_text()))?;
         (planned_from_json(&body)?, json!({}))
     };
-    let created = create(&ctx, &caller, project.id(), planned).await?;
+    check(&ctx, &project, &mut planned).await?;
+    // In a task of its own: it goes on when the browser no longer waits for the answer.
+    let created = tokio::spawn(create(ctx, caller, project.id(), planned))
+        .await
+        .map_err(ApiError::internal)??;
     let mut out = json!({"created": created.len(), "findings": created});
     if let (Some(o), Value::Object(extra)) = (out.as_object_mut(), extra) {
         o.extend(extra);

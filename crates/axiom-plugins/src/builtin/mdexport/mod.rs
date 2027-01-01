@@ -18,6 +18,7 @@ pub mod zip;
 
 use std::collections::{BTreeSet, HashMap};
 
+use axiom_core::audit::{self, Event};
 use axiom_core::designs::DesignService;
 use axiom_core::files::{self, FileKind, Owner};
 use axiom_core::projects::{Project, ProjectService};
@@ -467,27 +468,65 @@ fn safe_name(name: &str) -> String {
 
 async fn archive(ctx: &AppContext, report: &Report) -> Result<Vec<u8>, ApiError> {
     let root = common::slug(&report.project.name, "project");
-    let mut z = zip::ZipWriter::new(chrono::Utc::now());
+    let mut zip = zip::ZipWriter::new(chrono::Utc::now());
     for (path, text) in report.documents() {
-        z.add(&format!("{root}/{path}"), text.as_bytes())
-            .map_err(ApiError::internal)?;
+        zip = pack(zip, format!("{root}/{path}"), text.into_bytes()).await?;
     }
     let owner = Owner::project(report.project.id());
+    let mut missing = Vec::new();
     for (kind, name) in report.references() {
-        // A reference to a file that no longer exists stays a dangling link.
-        let Ok(file) = files::get_by_name(ctx, owner, kind, &name).await else {
-            continue;
-        };
-        let data = files::content(ctx, &file).await?;
         let folder = if kind == FileKind::Image {
             "images"
         } else {
             "files"
         };
-        z.add(&format!("{root}/{folder}/{}", safe_name(&name)), &data)
-            .map_err(ApiError::internal)?;
+        let path = format!("{folder}/{}", safe_name(&name));
+        // The link to a file that no longer exists stays, and a list names it.
+        match content(ctx, owner, kind, &name).await {
+            Ok(data) => zip = pack(zip, format!("{root}/{path}"), data).await?,
+            Err(e) => {
+                tracing::warn!(plugin = NAME, "{path} is left out: {}", e.message());
+                missing.push(path);
+            }
+        }
     }
-    Ok(z.finish())
+    if !missing.is_empty() {
+        let text = format!(
+            "These files are named in the report, but AXIOM could not read them:\n\n{}\n",
+            missing.join("\n")
+        );
+        let path = format!("{root}/missing-files.txt");
+        zip = pack(zip, path, text.into_bytes()).await?;
+    }
+    zip.finish().map_err(ApiError::internal)
+}
+
+async fn content(
+    ctx: &AppContext,
+    owner: Owner,
+    kind: FileKind,
+    name: &str,
+) -> Result<Vec<u8>, ApiError> {
+    let file = files::get_by_name(ctx, owner, kind, name).await?;
+    files::content(ctx, &file).await
+}
+
+/// Adds a file to the archive. Compressing takes a while for large ones: not on the async workers.
+async fn pack(
+    mut zip: zip::ZipWriter,
+    path: String,
+    data: Vec<u8>,
+) -> Result<zip::ZipWriter, ApiError> {
+    let packed = tokio::task::spawn_blocking(move || {
+        let compressed = [&b"\x89PNG"[..], b"\xff\xd8\xff", b"PK\x03\x04"];
+        let method = match compressed.iter().any(|start| data.starts_with(start)) {
+            true => zip::Method::Stored,
+            false => zip::Method::Deflated,
+        };
+        zip.add(&path, &data, method).map(|()| zip)
+    });
+    let packed = packed.await.map_err(ApiError::internal)?;
+    packed.map_err(ApiError::internal)
 }
 
 fn attachment(filename: &str, content_type: &str, data: Vec<u8>) -> Response {
@@ -510,19 +549,29 @@ async fn export(
 ) -> ApiResult<Response> {
     let report = load(&ctx, &auth, project_id).await?;
     let slug = common::slug(&report.project.name, "project");
-    match q.get("format") {
-        Some("md" | "markdown") => Ok(attachment(
-            &format!("{slug}.md"),
-            "text/markdown; charset=utf-8",
-            report.single().into_bytes(),
-        )),
-        None | Some("zip") => Ok(attachment(
-            &format!("{slug}-markdown.zip"),
-            "application/zip",
-            archive(&ctx, &report).await?,
-        )),
-        Some(_) => Err(ApiError::field("format", "Use zip or md.").into()),
-    }
+    let (response, format) = match q.get("format") {
+        Some("md" | "markdown") => {
+            let text = report.single().into_bytes();
+            let ty = "text/markdown; charset=utf-8";
+            (attachment(&format!("{slug}.md"), ty, text), "md")
+        }
+        None | Some("zip") => {
+            let data = archive(&ctx, &report).await?;
+            let name = format!("{slug}-markdown.zip");
+            (attachment(&name, "application/zip", data), "zip")
+        }
+        Some(_) => return Err(ApiError::field("format", "Use zip or md.").into()),
+    };
+    let details = json!({"ids": [project_id], "count": 1, "format": format});
+    audit::record(
+        &ctx,
+        Event::ProjectsExported,
+        Some(&auth.user),
+        None,
+        details,
+    )
+    .await;
+    Ok(response)
 }
 
 pub struct MarkdownExport;

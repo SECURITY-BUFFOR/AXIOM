@@ -3,22 +3,23 @@
 //! A `ReportItem` is one plugin result on one port of one host. Its attributes give the port,
 //! protocol, service name, severity (0 informational … 4 critical), plugin id and name; child
 //! elements carry the texts (`synopsis`, `description`, `solution`), references (`see_also`,
-//! `cve`, `cwe`), CVSS vectors and the `plugin_output` seen on that host.
+//! `cve`, `cwe`), CVSS vectors and the `plugin_output` seen on that host. The results of compliance
+//! checks share one plugin and carry the name of the check in `cm:compliance-check-name`.
 
 use axiom_cvss::Level;
 use roxmltree::Node;
 
-use super::{child_text, children, text_of};
+use super::{ReadError, Results, child_text, children, short_name, text_of};
 use crate::builtin::scans::model::{
-    Observation, Tool, cve_link, cwe_link, level_from_word, valid_vector,
+    Observation, Place, Tool, check_ids, cve_link, cwe_link, level_from_word, valid_vector,
 };
 use crate::builtin::scans::text;
 
 /// Longest plugin output kept per host.
 const MAX_OUTPUT: usize = 4000;
 
-pub fn read(root: Node) -> Vec<Observation> {
-    let mut out = Vec::new();
+pub fn read(root: Node) -> Result<Vec<Observation>, ReadError> {
+    let mut out = Results::default();
     for host in root
         .descendants()
         .filter(|n| n.is_element() && n.tag_name().name() == "ReportHost")
@@ -26,23 +27,23 @@ pub fn read(root: Node) -> Vec<Observation> {
         let name = host_name(host);
         for item in children(host, "ReportItem") {
             if let Some(o) = observation(&name, item) {
-                out.push(o);
+                out.add(o)?;
             }
         }
     }
-    out
+    Ok(out.observations)
 }
 
 /// The host as named in the report (IP or name), else its `host-ip` property.
 fn host_name(host: Node) -> String {
     let attr = host.attribute("name").unwrap_or_default().trim();
     if !attr.is_empty() {
-        return attr.to_string();
+        return short_name(attr);
     }
     children(host, "HostProperties")
         .flat_map(|p| children(p, "tag"))
         .find(|t| matches!(t.attribute("name"), Some("host-ip" | "host-fqdn")))
-        .map(|t| text_of(t).trim().to_string())
+        .map(|t| short_name(&text_of(t)))
         .unwrap_or_else(|| "unknown host".into())
 }
 
@@ -97,30 +98,25 @@ fn location(host: &str, item: Node) -> String {
 
 fn references(item: Node) -> Vec<String> {
     let mut refs: Vec<String> = Vec::new();
-    let mut add = |r: String| {
-        if !r.is_empty() && !refs.contains(&r) {
-            refs.push(r);
-        }
-    };
     for s in children(item, "see_also") {
         for url in text_of(s).split_whitespace() {
             if url.starts_with("http://") || url.starts_with("https://") {
-                add(url.to_string());
+                refs.push(url.to_string());
             }
         }
     }
     for c in children(item, "cve") {
         let id = text_of(c).trim().to_string();
         if !id.is_empty() {
-            add(cve_link(&id));
+            refs.push(cve_link(&id));
         }
     }
     for c in children(item, "cwe") {
         if let Some(l) = cwe_link(&text_of(c)) {
-            add(l);
+            refs.push(l);
         }
     }
-    refs
+    text::unique(refs)
 }
 
 /// Nessus writes `n/a` for texts it does not have.
@@ -133,39 +129,51 @@ fn markdown(item: Node, name: &str) -> String {
     }
 }
 
+/// The name of a compliance check. A host that passed is not affected like those that failed.
+fn compliance_check(item: Node) -> Option<String> {
+    let name = Some(child_text(item, "compliance-check-name")).filter(|n| !n.is_empty())?;
+    let passed = child_text(item, "compliance-result").eq_ignore_ascii_case("passed");
+    Some(if passed {
+        format!("{name} (passed)")
+    } else {
+        name
+    })
+}
+
 fn observation(host: &str, item: Node) -> Option<Observation> {
     let id = item
         .attribute("pluginID")
         .unwrap_or_default()
         .trim()
         .to_string();
-    let title = item
-        .attribute("pluginName")
-        .map(str::to_string)
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| child_text(item, "plugin_name"));
-    if id.is_empty() && title.trim().is_empty() {
+    let compliance = compliance_check(item);
+    let shared = id.is_empty() || compliance.is_some();
+    let title = compliance.unwrap_or_else(|| {
+        item.attribute("pluginName")
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| child_text(item, "plugin_name"))
+    });
+    let check_ids = check_ids(shared, &id, &title);
+    if check_ids.is_empty() {
         return None;
     }
-    let check = if id.is_empty() {
-        title.trim().to_string()
-    } else {
-        id
-    };
     let output = child_text(item, "plugin_output");
     Some(Observation {
         tool: Tool::Nessus,
-        check_ids: vec![check],
-        title: title.trim().to_string(),
+        check_ids,
+        title,
         level: level(item),
         cvss: cvss(item),
-        location: location(host, item),
+        places: vec![Place {
+            location: location(host, item),
+            evidence: (!output.is_empty())
+                .then(|| text::code_block(&text::truncate(&output, MAX_OUTPUT))),
+        }],
         summary: markdown(item, "synopsis"),
         description: markdown(item, "description"),
         remediation: markdown(item, "solution"),
         references: references(item),
-        evidence: (!output.is_empty())
-            .then(|| text::code_block(&text::truncate(&output, MAX_OUTPUT))),
     })
 }
 
@@ -181,6 +189,38 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn compliance_checks_are_findings_of_their_own() {
+        let item = |host: &str, name: &str, result: &str, severity: u8| {
+            format!(
+                "<ReportHost name=\"{host}\"><ReportItem port=\"0\" pluginID=\"21156\" pluginName=\"Windows Compliance Checks\" severity=\"{severity}\">\
+                 <description>{name} : [{result}]</description><cm:compliance-check-name>{name}</cm:compliance-check-name>\
+                 <cm:compliance-result>{result}</cm:compliance-result></ReportItem></ReportHost>"
+            )
+        };
+        let file = format!(
+            "<NessusClientData_v2><Report xmlns:cm=\"http://www.nessus.org/cm\">{}{}{}{}</Report></NessusClientData_v2>",
+            item("a", "1.1 Password history", "FAILED", 3),
+            item("a", "1.2 Password length", "FAILED", 3),
+            item("b", "1.1 Password history", "PASSED", 0),
+            item("c", "1.1 Password history", "FAILED", 3)
+        );
+        let issues = group(read(file.as_bytes()).unwrap().observations);
+        let found: Vec<_> = issues
+            .iter()
+            .map(|i| (i.title.as_str(), i.level, i.locations.join(" ")))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("1.1 Password history", Level::High, "a c".into()),
+                ("1.2 Password length", Level::High, "a".into()),
+                ("1.1 Password history (passed)", Level::Info, "b".into()),
+            ]
+        );
+        assert_eq!(issues[0].check_ids, ["1.1 Password history", "21156"]);
     }
 
     #[test]

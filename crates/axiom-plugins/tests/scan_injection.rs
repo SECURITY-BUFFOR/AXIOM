@@ -56,7 +56,8 @@ async fn scan_text_is_not_evaluated_in_reports() {
     let code = r#"''.constructor.constructor('return "RAN-"+(6+36)')()"#;
     let scan = format!(
         "<issues><issue><name>Banner</name><type>1</type><severity>High</severity><host>http://h</host><path>/</path>\
-         <issueBackground><![CDATA[<p>Banner {{{{ {code} }}}}</p><p>Line {{v-bind:title=&quot;{}&quot;}}</p>]]></issueBackground></issue></issues>",
+         <issueBackground><![CDATA[<p>Banner {{{{ {code} }}}}</p><p>Line {{v-bind:title=&quot;{}&quot;}}</p>\
+         <p>Code <code>a</code><code>b`{{{{ {code} }}}}</code></p>]]></issueBackground></issue></issues>",
         code.replace('"', "`")
     );
     let (s, imported) = c

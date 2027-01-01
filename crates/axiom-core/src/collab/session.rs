@@ -31,6 +31,7 @@ use super::{
 use crate::access::Caller;
 use crate::comments::{CommentFilter, CommentService};
 use crate::designs::DesignService;
+use crate::events;
 use crate::notes::{Actor, NoteService, Notebook, merge_drawing_elements};
 use crate::projects::{Project, ProjectService};
 use crate::reporting::ReportingService;
@@ -921,7 +922,7 @@ impl Session {
         let (written, _) = within(
             self.related,
             false,
-            self.write(ctx, &loc, &current_obj, Value::String(new_text), path),
+            events::live(self.write(ctx, &loc, &current_obj, Value::String(new_text), path)),
         )
         .await;
         written?;
@@ -956,7 +957,7 @@ impl Session {
         let (written, _) = within(
             self.related,
             false,
-            self.write(ctx, &loc, &current, value, path),
+            events::live(self.write(ctx, &loc, &current, value, path)),
         )
         .await;
         let new_obj = written?;

@@ -136,17 +136,16 @@ async fn plugin_api(
                     .map(str::to_string),
                 csrf: axiom_http::session::cookie_value(&headers, "csrftoken"),
             };
-            let w = w.clone();
-            let out =
-                tokio::task::spawn_blocking(move || w.call("handle_http", &input, Some(call)))
-                    .await;
-            match out {
-                Ok(Ok(v)) => wasm_response(v),
-                Ok(Err(e)) => {
+            match w.request(input, call).await {
+                Some(Ok(v)) => wasm_response(v),
+                Some(Err(e)) => {
                     tracing::warn!(plugin = %plugin.manifest.name, "handle_http failed: {e}");
                     error(StatusCode::BAD_GATEWAY, "Plugin error")
                 }
-                Err(_) => error(StatusCode::BAD_GATEWAY, "Plugin error"),
+                None => error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "The plugin is busy. Try again in a moment.",
+                ),
             }
         }
         PluginBackend::Sidecar(s) => {
@@ -181,22 +180,33 @@ async fn plugin_api(
     }
 }
 
+/// Headers of an answer that a plugin may set.
+const PLUGIN_HEADERS: [&str; 5] = [
+    "content-type",
+    "content-disposition",
+    "content-language",
+    "etag",
+    "location",
+];
+
 /// `{status, headers, body, body_base64}` from a WASM plugin.
 fn wasm_response(v: Value) -> Response {
-    let status = v["status"]
-        .as_u64()
-        .and_then(|s| StatusCode::from_u16(s as u16).ok())
-        .unwrap_or(StatusCode::OK);
+    let status = match &v["status"] {
+        Value::Null => Some(StatusCode::OK),
+        s => s
+            .as_u64()
+            .and_then(|s| StatusCode::from_u16(s.try_into().ok()?).ok()),
+    };
+    let Some(status) = status else {
+        return error(StatusCode::BAD_GATEWAY, "Plugin error");
+    };
     let mut b = Response::builder().status(status);
     let mut has_ct = false;
     if let Some(h) = v["headers"].as_object() {
         for (k, val) in h {
-            // Plugins cannot set cookies or security headers.
+            // All others, for example cookies and those for security, are AXIOM's.
             let lk = k.to_lowercase();
-            if lk.starts_with("set-cookie")
-                || lk.starts_with("content-security")
-                || lk.starts_with("access-control")
-            {
+            if !PLUGIN_HEADERS.contains(&lk.as_str()) {
                 continue;
             }
             if let Some(s) = val.as_str() {
@@ -278,4 +288,31 @@ async fn static_file(
         .header(header::CACHE_CONTROL, "no-cache")
         .body(Body::from(data))
         .unwrap_or_else(|_| error(StatusCode::NOT_FOUND, "Not found."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugins_set_only_headers_about_their_content() {
+        let res = wasm_response(json!({
+            "status": 201,
+            "headers": {
+                "Content-Type": "text/csv", "Location": "/x", "X-Frame-Options": "ALLOWALL",
+                "Referrer-Policy": "unsafe-url", "Set-Cookie": "a=b", "Cache-Control": "public",
+            },
+            "body": "a,b",
+        }));
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let mut names: Vec<&str> = res.headers().keys().map(|k| k.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["content-type", "location"]);
+        // 65736 is 200 in 16 bits.
+        for wrong in [json!(65736), json!(7), json!("x")] {
+            let res = wasm_response(json!({"status": wrong}));
+            assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+        }
+        assert_eq!(wasm_response(Value::Null).status(), StatusCode::OK);
+    }
 }
