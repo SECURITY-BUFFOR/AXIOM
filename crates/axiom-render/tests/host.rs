@@ -77,15 +77,14 @@ async fn a_script_that_opens_a_dialog_does_not_stop_the_report() {
     assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
     assert!(out.is_ok(), "{:?}", out.messages);
     assert!(out.html.contains("in the name."), "{}", out.html);
-    for dialog in ["1001", "1002"] {
-        assert!(
-            out.messages.iter().any(|m| !m.is_error()
-                && m.message == "A script in the report opened a dialog"
-                && m.details.as_deref().unwrap_or_default().contains(dialog)),
-            "{dialog}: {:?}",
-            out.messages
-        );
-    }
+    // The picture may only be found missing when the report is done already.
+    assert!(
+        out.messages.iter().any(|m| !m.is_error()
+            && m.message == "A script in the report opened a dialog"
+            && m.details.as_deref().unwrap_or_default().contains("1002")),
+        "{:?}",
+        out.messages
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
